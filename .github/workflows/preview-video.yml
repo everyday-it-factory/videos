@@ -1,0 +1,94 @@
+# 画面（scene.html・scene3d.js）を直している途中に、指定した秒の静止画だけを撮って確かめる（書き出しより速い。数分）。
+#
+# なぜ: Claude の作業環境にはブラウザ（Chrome）がなく、画面を自分で撮れない。動画全体の書き出し（render-video.yml）は
+#       40分以上かかるので、直しのたびには回せない。
+# きっかけ: video/ で始まるブランチ（と作業スレッドの claude/project-thread-*）への push のうち、コミットメッセージに [preview 秒 秒 ...] と書いたもの
+#   例: git commit -m "動画011: 冒頭のレーンを行きと帰りに分ける [preview 1 8 275 405 430]"
+#   その push で scene.html・scene3d.js が変わった動画を対象にする
+# 結果: python render.py sheet で、指定した秒のコマを縮小して1枚にまとめた画像（<動画名>-preview.png）と、
+#       原寸のコマ（<動画名>-preview-<秒>.png）を、下書きのリリース「video-<動画名>」に添付する
+#       （受け取り方は tools/attach_draft_release.sh の説明）
+# サムネイル: コミットメッセージに [thumb] と書いて thumb_draft/ を push すると、thumb_draft/render_drafts.py で
+#   案の PNG（a.png など）と、幅320pxの縮小版を並べた small.png を作り、<動画名>-thumb-<名前>.png として添付する
+# Gemini の API は使わない
+name: preview-video
+
+on:
+  push:
+    branches: ["video/**", "claude/project-thread-*"]
+    paths:
+      - "videos/*/*/scene.html"
+      - "videos/*/*/scene3d.js"
+      - "videos/*/*/thumb_draft/**"
+
+permissions:
+  contents: write   # 静止画を下書きのリリースに添付するため
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 撮る秒と動画を決める
+        id: t
+        env:
+          MSG: ${{ github.event.head_commit.message }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          times=$(printf '%s' "$MSG" | grep -oE '\[preview [0-9. ]+\]' | head -1 | sed -E 's/\[preview ([0-9. ]+)\]/\1/' || true)
+          list=""
+          if [ -n "$times" ] && [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            list=$(git diff --name-only "$BEFORE" HEAD | grep -E '^videos/[^_/][^/]*/[^_/][^/]*/(scene\.html|scene3d\.js)$' | cut -d/ -f1-3 | sort -u | tr '\n' ' ' || true)
+          fi
+          thumbs=""
+          if [[ "$MSG" == *"[thumb]"* ]] && [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            thumbs=$(git diff --name-only "$BEFORE" HEAD | grep -E '^videos/[^_/][^/]*/[^_/][^/]*/thumb_draft/' | cut -d/ -f1-3 | sort -u | tr '\n' ' ' || true)
+          fi
+          echo "秒: ${times:-なし} / 動画: ${list:-なし} / サムネイル: ${thumbs:-なし}"
+          echo "times=$times" >> "$GITHUB_OUTPUT"
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+          echo "thumbs=$thumbs" >> "$GITHUB_OUTPUT"
+          if [ -n "$list$thumbs" ]; then echo "any=true" >> "$GITHUB_OUTPUT"; fi
+      - name: 日本語フォントを入れる（scene.html は Noto Sans CJK JP で描く）
+        if: steps.t.outputs.any == 'true'
+        run: sudo apt-get update -q && sudo apt-get install -y -q fonts-noto-cjk
+      - uses: actions/setup-python@v5
+        if: steps.t.outputs.any == 'true'
+        with:
+          python-version: "3.12"
+      - name: ライブラリを入れる（撮影用の playwright と、3Dの three.js）
+        if: steps.t.outputs.any == 'true'
+        run: |
+          pip install playwright numpy pillow
+          npm ci
+      - name: 静止画を撮って、下書きのリリースに添付する
+        if: steps.t.outputs.list != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          for d in ${{ steps.t.outputs.list }}; do
+            name=$(basename "$d")
+            (cd "$d" && python render.py sheet preview.png ${{ steps.t.outputs.times }} && python render.py preview ${{ steps.t.outputs.times }})
+            tools/attach_draft_release.sh "$name" "$d/preview/preview.png" "$name-preview.png" image/png
+            for f in "$d"/preview/t*.png; do
+              sec=$(basename "$f" .png); sec=${sec#t}
+              tools/attach_draft_release.sh "$name" "$f" "$name-preview-$sec.png" image/png
+            done
+          done
+      - name: サムネイル案を PNG にして、下書きのリリースに添付する
+        if: steps.t.outputs.thumbs != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          for d in ${{ steps.t.outputs.thumbs }}; do
+            name=$(basename "$d")
+            python "$d/thumb_draft/render_drafts.py"
+            for f in "$d"/thumb_draft/*.png; do
+              tools/attach_draft_release.sh "$name" "$f" "$name-thumb-$(basename "$f")" image/png
+            done
+          done

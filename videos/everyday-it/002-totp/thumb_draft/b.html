@@ -1,0 +1,16 @@
+<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><link rel="stylesheet" href="common.css"></head><body>
+<!-- B: QRコードが主役。「このQRに合言葉が入っている」（模様は乱数で、読み取っても何も出ない） -->
+<div class="abs stroke" style="left:56px;top:96px;font-size:90px;font-weight:900;line-height:1.2">認証の6桁、<br>正体は<span class="acc">QRの中</span></div>
+<div class="abs" style="left:60px;top:470px;font-size:38px;font-weight:900;color:#6B7280">なぜ通信なしで一致する？</div>
+<div id="qr" class="abs" style="left:760px;top:120px;transform:rotate(4deg)"></div>
+<svg class="abs" style="left:690px;top:470px;transform:rotate(-8deg)" width="250" height="140" viewBox="0 0 110 60">
+  <circle cx="26" cy="30" r="19" fill="none" stroke="#E4572E" stroke-width="9"/><rect x="43" y="25" width="62" height="10" rx="4" fill="#E4572E"/>
+  <rect x="80" y="33" width="9" height="16" rx="3" fill="#E4572E"/><rect x="94" y="33" width="9" height="12" rx="3" fill="#E4572E"/></svg>
+<div class="abs" style="left:60px;top:590px"><span class="tag" style="background:#2F6FB0">二段階認証のしくみ</span></div>
+<script>
+const n=21,c=19,s=n*c;let seed=5;const r=()=>(seed=(seed*1664525+1013904223)%4294967296)/4294967296;let h="";
+const f=(i,j)=>{for(const[a,b]of[[0,0],[0,n-7],[n-7,0]]){const u=i-a,w=j-b;if(u>=0&&u<7&&w>=0&&w<7)return(u===0||u===6||w===0||w===6||(u>=2&&u<=4&&w>=2&&w<=4))?1:0}return-1};
+for(let i=0;i<n;i++)for(let j=0;j<n;j++){const v=f(i,j);if(v===-1?r()<.45:v===1)h+=`<rect x="${j*c}" y="${i*c}" width="${c+.5}" height="${c+.5}"/>`}
+document.getElementById("qr").innerHTML=`<svg width="${s+44}" height="${s+44}" viewBox="-22 -22 ${s+44} ${s+44}" style="background:#fff;border-radius:26px;border:9px solid #1F2937;box-shadow:0 24px 50px rgba(31,41,55,.25)"><g fill="#1F2937">${h}</g></svg>`;
+</script>
+</body></html>

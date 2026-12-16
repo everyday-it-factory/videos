@@ -1,0 +1,25 @@
+__pycache__/
+node_modules/
+*.pyc
+.DS_Store
+
+# 動画の作業ファイル（動画フォルダは videos/<シリーズ>/<動画>/。どれも作り直せるので入れない）
+videos/**/preview/
+videos/**/parts/
+videos/**/audio/lines/
+videos/**/audio/*.wav
+videos/**/audio/concat.txt
+videos/**/thumbnail.png
+videos/**/thumb_draft/*.png
+
+# 完成動画・書き出し途中のファイルは、どこに置いてもgitに入れない
+# （1本で数百MBになり、gitは消しても履歴に残り続けてリポジトリが重くなるため。台本と画面から作り直せる）
+*.mp4
+*.mov
+*.webm
+
+# BGMなどの素材ファイルは規約で再配布が禁止されているので入れない（このリポジトリは公開する予定）
+assets/bgm/*.mp3
+assets/bgm/*.wav
+assets/bgm/*.m4a
+assets/tachie_src/

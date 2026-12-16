@@ -1,0 +1,15 @@
+* { margin:0; padding:0; box-sizing:border-box; }
+body { width:1280px; height:720px; overflow:hidden; font-family:"Noto Sans CJK JP",sans-serif; color:#1F2937; position:relative; background:#F7F8FA; }
+.abs { position:absolute; }
+.stroke { text-shadow:7px 7px 0 #fff,-7px -7px 0 #fff,7px -7px 0 #fff,-7px 7px 0 #fff,0 7px 0 #fff,7px 0 0 #fff,0 -7px 0 #fff,-7px 0 0 #fff; }
+.dstroke { text-shadow:0 0 18px rgba(7,13,28,.9), 4px 4px 0 #070d1c, -4px -4px 0 #070d1c, 4px -4px 0 #070d1c, -4px 4px 0 #070d1c; }
+.acc { color:#E4572E; }
+.tag { display:inline-block; padding:8px 22px; border-radius:14px; font-size:34px; font-weight:900; color:#fff; background:#E4572E; }
+/* 006: 抽象化した改札機・カード・サーバー */
+.pillar { position:absolute; width:120px; height:330px; background:#fff; border:8px solid #1F2937; border-radius:22px 22px 0 0; }
+.flap { position:absolute; width:80px; height:30px; border-radius:15px; background:#E4572E; }
+.reader { position:absolute; width:96px; height:46px; border-radius:10px; background:#E8F0FA; border:6px solid #2F6FB0; }
+.card { position:absolute; width:170px; height:108px; border-radius:16px; background:#2F6FB0; box-shadow:0 8px 0 #1f4f86; }
+.rack { position:absolute; width:230px; height:92px; border:8px solid #1F2937; border-radius:16px; background:#fff; }
+.rack i { position:absolute; left:30px; top:32px; width:150px; height:14px; border-radius:7px; background:#E4572E; }
+.area { position:absolute; width:150px; height:80px; border-radius:14px; background:#E8F0FA; border:5px solid #2F6FB0; display:flex; align-items:center; justify-content:center; font-size:32px; font-weight:900; color:#2F6FB0; }

@@ -1,0 +1,140 @@
+# Gemini TTS で掛け合い音声を作り、Whisper で文字起こしして、結果をリポジトリに戻す。
+#
+# 対象: voices.json が置いてある動画フォルダ（videos/<シリーズ>/<動画>/voices.json。例: videos/everyday-it/003-phone-listening-ads）
+# きっかけ: 台本・読み・声の設定が push されたとき（どのブランチでも）。手動実行もできる
+#   - push のときは、その push で台本・読み・声の設定が変わった動画だけを作る
+#     （ほかの動画の作りかけが、無料枠を先に使ってしまわないように。ツールだけを変えた push では何も作らない）
+#   - 手動実行（Actions の画面、または gh workflow run gemini-tts.yml -f videos=003-phone-listening-ads）では、
+#     videos に動画フォルダの名前を空白区切りで書く。シリーズ名は省略できる（everyday-it/003-... と書いてもよい）。
+#     空なら voices.json がある動画を全部
+#   - フォルダを動かしただけ（中身が同じままの移動）の push では作らない。git diff の -M100% で「中身が100%同じ移動」を移動として扱い、
+#     --diff-filter=ACM で追加・変更・コピーだけを拾うため
+# 結果: videos/<シリーズ>/<動画>/audio/gemini/ に 章ごとの音声（.flac）と文字起こし（.json）をコミットする
+#       台本を変えていない章は作り直さない（ファイル名が台本の内容から決まるため）
+# 前提: リポジトリの Secrets に GEMINI_API_KEY を登録しておく
+#   2つ目のキー GEMINI_API_KEY2 は、手動実行で key=2 を選んだときだけ使う（push と毎日の定期実行は、いつもキー1）
+#     例: gh workflow run gemini-tts.yml --ref <ブランチ> -f videos=014-message-queue -f key=2 -f max_retry=1 -f max_patch=3
+# 1日の無料枠で作り切れなかった続きは、gemini-tts-daily.yml が毎日 日本時間17:17 に自動で作る（開いている PR のブランチが対象）
+#
+# このあと手元で: python tools/gemini_tts/gemini_dialogue_audio.py align videos/<シリーズ>/<動画>
+name: gemini-tts
+
+on:
+  push:
+    paths:
+      - "videos/*/*/script.md"
+      - "videos/*/*/readings.tsv"
+      - "videos/*/*/voices.json"
+      - "tools/gemini_tts/*.py"
+      - ".github/workflows/gemini-tts.yml"
+  workflow_dispatch:
+    inputs:
+      videos:
+        description: "作る動画フォルダの名前（空白区切り。例: 003-phone-listening-ads、シリーズ名付きの everyday-it/003-phone-listening-ads も可）。空なら全部"
+        required: false
+        default: ""
+      key:
+        description: "使う Gemini のキー。1 = GEMINI_API_KEY（ふだん・毎日の定期実行と同じ）、2 = GEMINI_API_KEY2（2つ目のキー。頼まれたときだけ）"
+        required: false
+        type: choice
+        options: ["1", "2"]
+        default: "1"
+      max_retry:
+        description: "声の取り違えの疑いで、チャンク丸ごとを作り直す回数の上限（空ならツールの既定 2）。枠が少ない日に小さくする"
+        required: false
+        default: ""
+      max_patch:
+        description: "疑いのある行だけを作り直して差し込む回数の上限（空ならツールの既定 4）"
+        required: false
+        default: ""
+
+permissions:
+  contents: write   # 生成した音声をコミットして戻すため
+
+concurrency:
+  group: gemini-tts-${{ github.ref }}
+  cancel-in-progress: false   # 途中で止めると、作った音声が捨てられて無料枠を無駄にするので、順番待ちにする
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 対象の動画を決める
+        id: target
+        env:
+          INPUT_VIDEOS: ${{ github.event.inputs.videos }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # 動画フォルダは videos/<シリーズ>/<動画>/ の2段。名前が _ で始まる雛形（videos/<シリーズ>/_template）は除く。voices.json がない動画も除く
+          all=$(ls -d videos/[!_]*/[!_]*/ 2>/dev/null | sed 's#/$##' | while read d; do [ -f "$d/voices.json" ] && echo "$d" || true; done)
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            if [ -n "$INPUT_VIDEOS" ]; then
+              list=$(for v in $INPUT_VIDEOS; do
+                v=${v#videos/}; v=${v%/}
+                case "$v" in
+                  */*) echo "videos/$v" ;;                              # シリーズ名付き
+                  *)   ls -d videos/[!_]*/"$v" 2>/dev/null || echo "見つかりません: $v" >&2 ;;   # 動画の名前だけ → シリーズを探す
+                esac
+              done)
+            else list="$all"; fi
+          elif [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            list="$all"                                   # 新しいブランチの最初の push
+          else
+            git fetch --no-tags --depth=1 origin "$BEFORE"
+            list=$(git diff --name-only -M100% --diff-filter=ACM "$BEFORE" HEAD | grep -E '^videos/[^_/][^/]*/[^_/][^/]*/(script\.md|readings\.tsv|voices\.json)$' | cut -d/ -f1-3 | sort -u || true)
+          fi
+          list=$(for d in $list; do [ -f "$d/voices.json" ] && echo "$d" || true; done | tr '\n' ' ')
+          echo "対象: ${list:-なし}"
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+          if [ -n "$list" ]; then echo "found=true" >> "$GITHUB_OUTPUT"; else echo "found=false" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: actions/setup-python@v5
+        if: steps.target.outputs.found == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tools/gemini_tts/requirements.txt
+
+      - name: ライブラリを入れる
+        if: steps.target.outputs.found == 'true'
+        run: pip install -r tools/gemini_tts/requirements.txt
+
+      - name: 文字起こしモデルをキャッシュから戻す（毎回ダウンロードしない）
+        if: steps.target.outputs.found == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: whisper-medium-v1
+
+      - name: 声紋のモデルをキャッシュから戻す（毎回ダウンロードしない）
+        if: steps.target.outputs.found == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/everyday-it-factory
+          key: voiceprint-wespeaker-resnet34-v1
+
+      - name: 音声を作って文字起こしする
+        if: steps.target.outputs.found == 'true'
+        env:
+          # 手動実行で key=2 を選んだときだけ2つ目のキー。それ以外（push・key=1）はいつものキー
+          GEMINI_API_KEY: ${{ github.event.inputs.key == '2' && secrets.GEMINI_API_KEY2 || secrets.GEMINI_API_KEY }}
+          GEMINI_MAX_RETRY: ${{ github.event.inputs.max_retry || '2' }}
+          GEMINI_MAX_PATCH: ${{ github.event.inputs.max_patch || '4' }}
+        run: |
+          echo "使うキー: ${{ github.event.inputs.key == '2' && '2つ目（GEMINI_API_KEY2）' || '1つ目（GEMINI_API_KEY）' }}"
+          python tools/gemini_tts/gemini_dialogue_audio.py generate ${{ steps.target.outputs.list }}
+
+      - name: 作った音声をコミットして戻す
+        if: always() && steps.target.outputs.found == 'true'   # 途中で失敗しても、そこまでに作れた音声は戻す（無料枠を無駄にしない）
+        run: |
+          git add videos/*/*/audio/gemini
+          if git diff --cached --quiet; then echo "新しく作ったものはありません"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898699+github-actions[bot]@users.noreply.github.com"
+          git commit -m "動画: Gemini TTSの音声と文字起こしを追加（Actions）"
+          # 実行中に別のコミットが push されていても戻せるよう、取り込んでから push する
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"

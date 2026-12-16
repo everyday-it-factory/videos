@@ -1,0 +1,846 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<script type="importmap">{"imports":{
+  "three": "../../../node_modules/three/build/three.module.js",
+  "three/addons/": "../../../node_modules/three/examples/jsm/"}}</script>
+<script type="module" src="scene3d.js"></script>
+<!--
+  動画002「二段階認証の6桁は、なぜ通信なしで一致する？」の画面（雛形 videos/everyday-it/_template から作成）。render.py が init(data) でデータを渡し、setT(秒) で1コマずつ描く。
+  画面の主役は映像。2人の会話は映像の説明に徹する。字幕は画面に出さない（audio/subtitles.srt をYouTubeの字幕として上げる）
+
+  - 画面（VIEWS）: 「何番目のセリフから表示するか(from)」と、組み立て(build)・描画(draw)の組。
+      V(from, build, draw, crumb) で足す。次の画面の from が来たら 0.35秒でクロスフェードして切り替わる。
+      時刻は L(i)=セリフiの開始, E(i)=終了, P(i,割合)=セリフiの途中 で書く。音声を作り直しても図が追従する。
+      セリフの番号は台本の「解:」「聞:」の行を上から 0, 1, 2… と数えたもの（audio/timeline.json の並び）
+  - 3Dの場面は scene3d.js。canvas をパネル（.panel3d）に入れて G3D.<場面>.draw(t, T3()) を呼ぶ
+  - 配置の決まり: 図は x120〜1800・y100〜860 に描けば、fitView() が場面ごとに画面いっぱい（FIT の枠）へ自動で拡大する。
+    3Dのパネルは画面全体（1920x1080）。3Dの上の文字は、上のヘッダーを避けて top:110px より下に置く
+  - 動きはすべて t（秒）から計算する（同じ t なら毎回同じ絵になる。1コマずつ撮影するため）
+-->
+<style>
+  :root { --ink:#1F2937; --gray:#6B7280; --line:#C9CED6; --acc:#E4572E; --acc-t:#FDECE7; --blue:#2F6FB0; --blue-t:#E8F0FA;
+          --green:#2E8B57; --green-t:#E6F4EC; --bg:#F7F8FA; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { width:1920px; height:1080px; overflow:hidden; background:var(--bg); font-family:"Noto Sans CJK JP","Noto Sans JP",sans-serif; color:var(--ink); }
+  .mono { font-family:"DejaVu Sans Mono","Noto Sans CJK JP",monospace; }
+  .view { position:absolute; inset:0; opacity:0; }
+  .abs { position:absolute; }
+  .center { display:flex; align-items:center; justify-content:center; text-align:center; }
+  .h1 { position:absolute; left:0; right:0; top:120px; text-align:center; font-size:58px; font-weight:700; }
+  .card { position:absolute; background:#fff; border:4px solid var(--ink); border-radius:24px; font-weight:700; }
+  .hl { border-color:var(--acc) !important; box-shadow:0 0 0 10px var(--acc-t); }
+  .note { font-size:28px; color:var(--gray); font-weight:700; }
+  .stamp { position:absolute; border:8px solid var(--acc); color:var(--acc); border-radius:18px; font-weight:900; padding:6px 26px; background:rgba(255,255,255,.92); white-space:nowrap; }
+  .pill { display:inline-block; padding:4px 18px; border-radius:999px; font-size:24px; font-weight:700; color:#fff; }
+  /* 章タイトルと道しるべ（今どの章かを右上に出す。V の4つ目の引数 crumb で光らせる番号を指定） */
+  #chapter { position:absolute; left:56px; top:40px; font-size:30px; font-weight:700; color:var(--gray); letter-spacing:.04em; }
+  #crumb { position:absolute; right:48px; top:36px; display:flex; gap:10px; }
+  #crumb span { font-size:22px; font-weight:700; padding:6px 16px; border-radius:999px; background:#fff; border:2px solid var(--line); color:var(--gray); }
+  #crumb span.on { background:var(--acc); border-color:var(--acc); color:#fff; }
+  /* 字幕（画面には出さない。出したくなったら display:none を外す） */
+  #sub { display:none; position:absolute; left:240px; right:240px; bottom:44px; min-height:128px; background:#fff; border:3px solid var(--line);
+         border-radius:20px; padding:20px 34px 22px; font-size:38px; line-height:1.45; font-weight:700; }
+  #sub .name { position:absolute; top:-24px; left:26px; font-size:24px; color:#fff; padding:3px 18px; border-radius:999px; }
+  /* 3Dのパネル（画面全体。大きさは scene3d.js の W, H と同じ）。上のヘッダーは3Dの上に重なる */
+  .panel3d { position:absolute; left:0; top:0; width:1920px; height:1080px; overflow:hidden; background:#070d1c; }
+  body.dark #chapter { color:#9aa7bd; }
+  .panel3d canvas { display:block; }
+  .p3cap { position:absolute; font-weight:700; color:#fff; text-shadow:0 2px 10px rgba(0,0,0,.6); }
+  .p3tag { position:absolute; font-weight:700; font-size:30px; padding:6px 18px; border-radius:12px; background:rgba(7,13,28,.75); border:2px solid; white-space:nowrap; }
+</style>
+</head>
+<body>
+<svg id="defs" width="0" height="0" style="position:absolute"><defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#6B7280"/></marker>
+  <marker id="ahA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#E4572E"/></marker></defs></svg>
+<div id="views"></div>
+<div id="chapter">認証の6桁は、なぜ通信なしで一致する？</div>
+<div id="crumb"><span>合言葉</span><span>30秒の番号</span><span>混ぜて6桁</span><span>答え合わせ</span></div>
+<div id="sub"><span class="name"></span><span class="text"></span></div>
+
+<script>
+const FPS = 30;
+let D = null;
+// 字幕の色（話者の記号ごと。voices.json の記号と合わせる）
+const SPEAKER_COLOR = { "解": "var(--blue)", "聞": "var(--acc)" };
+
+// ---------- 小道具 ----------
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ease = x => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const seg = (t, a, b) => ease((t - a) / (b - a));       // a秒〜b秒で 0→1 に変わる（なめらかに）
+const lerp = (a, b, k) => a + (b - a) * k;
+function rng(seed) { return () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; }; }
+const L = i => D.L[i], E = i => D.E[i], P = (i, f) => D.L[i] + (D.E[i] - D.L[i]) * f;
+// 出現: 不透明度と、下からふわっと / 拡大しながら
+function show(e, k, dy = 24) { e.style.opacity = k; e.style.transform = `translateY(${(1 - k) * dy}px)`; }
+function pop(e, k) { e.style.opacity = k; e.style.transform = `scale(${0.85 + 0.15 * k})`; }
+// 要素を作る
+function el(parent, html) { const w = document.createElement("div"); w.innerHTML = html.trim(); const e = w.firstChild; parent.appendChild(e); return e; }
+function svg(parent, w, h, inner) { return el(parent, `<svg class="abs" style="left:0;top:0" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${inner}</svg>`); }
+const q = (v, k) => v.querySelector(`[data-k="${k}"]`);
+const qa = (v, k) => [...v.querySelectorAll(`[data-k="${k}"]`)];
+// 矢印（先端の部品は <body> 直下の svg#defs に1つだけ置く。同じidが複数あると、非表示の画面の定義が使われて先端が消えるため）
+const arrowSvg = (d, key, acc = false, dash = false) =>
+  `<path data-k="${key}" d="${d}" stroke="${acc ? "var(--acc)" : "var(--gray)"}" stroke-width="6" fill="none" ${dash ? 'stroke-dasharray="14 10"' : ""} marker-end="url(#${acc ? "ahA" : "ah"})"/>`;
+
+// ---------- 画面の定義 ----------
+const VIEWS = [];
+function V(from, build, draw, crumb = -1) { VIEWS.push({ from, build, draw, crumb }); }
+
+// 3Dのパネル（canvas は scene3d.js が作ったものを入れる）
+function panel3d(v, key) { const p = el(v, `<div class="panel3d"></div>`); p.appendChild(G3D[key].canvas); v.p3 = { p, key }; return p; }
+function use3d(v) { const c = G3D[v.p3.key].canvas; if (c.parentNode !== v.p3.p) v.p3.p.insertBefore(c, v.p3.p.firstChild); }
+const T3 = () => ({ L, E, P });
+// 3Dの上に重ねるラベル。pos は toPanel() の結果（パネル内の座標）
+function tagAt(e, pos, dx = 0, dy = 0) { e.style.left = (pos.x + dx) + "px"; e.style.top = (pos.y + dy) + "px"; }
+
+// ===== 動画002「二段階認証の6桁は、なぜ通信なしで一致する？」の画面 =====
+// セリフの番号は audio/timeline.json の並び（台本の「解:」「聞:」を上から 0, 1, 2…）
+// 道しるべ（crumb）: 0=合言葉, 1=30秒の番号, 2=混ぜて6桁, 3=答え合わせ
+// 色の意味: オレンジ = 合言葉（秘密鍵）、青 = 時刻の番号と6桁
+
+const BYTES = "1f 86 98 69 0e 02 ca 16 61 85 50 ef 7f 19 da 8e 94 5b 55 5a".split(" ");   // RFC 4226 の計算例
+
+// ---------- 部品 ----------
+function stamp(e, k, rot = -8) { e.style.opacity = clamp(k * 3); e.style.transform = `rotate(${rot}deg) scale(${lerp(1.8, 1, k)})`; }
+function phone(x, y, w, h, inner = "", key = "") {
+  return `<div class="abs" ${key ? `data-k="${key}"` : ""} style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;border-radius:${w * .16}px;background:#fff;border:6px solid var(--ink);padding:${w * .1}px ${w * .07}px;overflow:hidden">${inner}</div>`;
+}
+function person(x, y, color, key = "", s = 1) {
+  return `<div class="abs" ${key ? `data-k="${key}"` : ""} style="left:${x}px;top:${y}px;width:${120 * s}px;height:${170 * s}px">
+    <div class="abs" style="left:${30 * s}px;top:0;width:${60 * s}px;height:${60 * s}px;border-radius:50%;background:${color}"></div>
+    <div class="abs" style="left:${10 * s}px;top:${70 * s}px;width:${100 * s}px;height:${100 * s}px;border-radius:${50 * s}px ${50 * s}px ${14 * s}px ${14 * s}px;background:${color}"></div></div>`;
+}
+function server(x, y, w, h, label = "サーバー", key = "") {
+  const rows = [0, 1, 2].map(() => `<div style="height:${(h - 60) / 3 - 8}px;margin-bottom:8px;border-radius:10px;background:#EEF1F5;display:flex;align-items:center;padding-left:14px;gap:8px">
+    <span style="width:12px;height:12px;border-radius:50%;background:var(--green)"></span><span style="width:12px;height:12px;border-radius:50%;background:var(--line)"></span></div>`).join("");
+  return `<div class="abs" ${key ? `data-k="${key}"` : ""} style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;border-radius:18px;background:#fff;border:5px solid var(--ink);padding:12px">
+    ${rows}<div class="center" style="height:40px;font-size:24px;font-weight:700;color:var(--gray)">${label}</div></div>`;
+}
+function keyIcon(s, color, key = "", pos = "") {
+  return `<svg class="abs" ${key ? `data-k="${key}"` : ""} style="${pos}" width="${110 * s}" height="${60 * s}" viewBox="0 0 110 60">
+    <circle cx="26" cy="30" r="19" fill="none" stroke="${color}" stroke-width="9"/><rect x="43" y="25" width="62" height="10" rx="4" fill="${color}"/>
+    <rect x="80" y="33" width="9" height="16" rx="3" fill="${color}"/><rect x="94" y="33" width="9" height="12" rx="3" fill="${color}"/></svg>`;
+}
+// QRコードっぽい模様（乱数。読み取っても何も出ない）
+function qr(x, y, size, key = "", seed = 3) {
+  const n = 21, c = size / n, r = rng(seed); let cells = "";
+  const finder = (i, j) => { for (const [a, b] of [[0, 0], [0, n - 7], [n - 7, 0]]) { const u = i - a, w = j - b; if (u >= 0 && u < 7 && w >= 0 && w < 7) return (u === 0 || u === 6 || w === 0 || w === 6 || (u >= 2 && u <= 4 && w >= 2 && w <= 4)) ? 1 : 0; } return -1; };
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const f = finder(i, j); if (f === -1 ? r() < .45 : f === 1) cells += `<rect x="${j * c}" y="${i * c}" width="${c + .5}" height="${c + .5}"/>`; }
+  return `<svg class="abs" ${key ? `data-k="${key}"` : ""} style="left:${x}px;top:${y}px;background:#fff;border-radius:12px;border:4px solid var(--ink)" width="${size + 2 * c}" height="${size + 2 * c}" viewBox="${-c} ${-c} ${size + 2 * c} ${size + 2 * c}"><g fill="#1F2937">${cells}</g></svg>`;
+}
+// 認証アプリ（6桁＋減っていく円）。数字は説明用
+const CODES = ["872 921", "305 118", "640 257", "129 804", "553 690", "418 362"];
+function authApp(x, y, w, h, key) {
+  return phone(x, y, w, h, `<div style="font-size:${Math.round(w * .085)}px;font-weight:700;color:var(--gray);text-align:center">認証アプリ</div>
+    <div style="margin-top:${h * .12}px;text-align:center"><div class="mono" data-k="${key}d" style="font-size:${Math.round(w * .16)}px;font-weight:700;color:var(--blue);white-space:nowrap">872 921</div>
+    <svg width="${w * .28}" height="${w * .28}" viewBox="0 0 40 40" style="margin-top:${h * .06}px"><circle cx="20" cy="20" r="15" fill="none" stroke="#EEF1F5" stroke-width="6"/>
+    <circle data-k="${key}r" cx="20" cy="20" r="15" fill="none" stroke="var(--blue)" stroke-width="6" stroke-dasharray="94.25" transform="rotate(-90 20 20)"/></svg></div>`, key);
+}
+// 30秒の周期で数字が入れ替わる（phase0 で入れ替わる）
+function tickApp(v, key, t, phase0, idx0 = 0) {
+  const u = (t - phase0) / 30, i = Math.floor(u), remain = 1 - (u - i);
+  q(v, key + "d").textContent = CODES[((i + idx0) % CODES.length + CODES.length) % CODES.length];
+  q(v, key + "r").setAttribute("stroke-dashoffset", 94.25 * (1 - remain));
+}
+
+// 地図（4つの箱）
+const MAP = ["合言葉", "30秒の番号", "混ぜて6桁", "答え合わせ"];
+function buildMap(v, y = 400) {
+  MAP.forEach((n, i) => {
+    el(v, `<div class="card center" data-k="box" style="left:${150 + i * 430}px;top:${y}px;width:330px;height:150px;font-size:42px">${n}</div>`);
+    if (i < 3) el(v, `<div class="abs" data-k="arr" style="left:${150 + i * 430 + 348}px;top:${y + 35}px;font-size:56px;color:var(--gray);font-weight:700">→</div>`);
+  });
+}
+function mapGlow(from, idx, extra) {
+  V(from, v => { el(v, `<div class="h1">今日の順番</div>`); buildMap(v, extra ? 280 : 400); if (extra) extra.build(v); }, (v, t) => {
+    qa(v, "box").forEach((b, i) => {
+      const k = i === idx ? seg(t, L(from) + .2, L(from) + .6) : 0;
+      b.classList.toggle("hl", k > .5);
+      b.style.transform = `scale(${1 + .08 * k})`;
+      b.style.opacity = i === idx ? 1 : lerp(1, .35, seg(t, L(from) + .2, L(from) + .6));
+    });
+    if (extra) extra.draw(v, t);
+  }, idx);
+}
+
+// 3Dのペア（スマホとサーバー）に重ねるラベル
+function pairTags(p) {
+  el(p, `<div class="p3tag mono" data-k="tp" style="color:#cfe0ff;border-color:#3b82d6;font-size:40px;transform:translate(-50%,-100%)">872 921</div>`);
+  el(p, `<div class="p3tag mono" data-k="ts" style="color:#cfe0ff;border-color:#3b82d6;font-size:34px;transform:translate(-50%,-100%)">872 921</div>`);
+  el(p, `<div class="p3cap" data-k="np" style="font-size:26px;color:#9aa7bd;transform:translate(-50%,0)">スマホ</div>`);
+  el(p, `<div class="p3cap" data-k="ns" style="font-size:26px;color:#9aa7bd;transform:translate(-50%,0)">サーバー</div>`);
+}
+function drawPairTags(v, pos, t, codeIdx) {
+  tagAt(q(v, "tp"), pos.phone); tagAt(q(v, "ts"), pos.server);
+  tagAt(q(v, "np"), pos.phone, 0, 8); tagAt(q(v, "ns"), pos.server, 0, 8);
+  q(v, "tp").textContent = q(v, "ts").textContent = CODES[codeIdx];
+  const glow = `0 0 ${10 + 30 * pos.flash}px rgba(59,130,214,${.3 + .7 * pos.flash})`;
+  q(v, "tp").style.boxShadow = q(v, "ts").style.boxShadow = glow;
+}
+const codeAt = (t, ticks, base = 0) => base + ticks.filter(x => t >= x).length;
+
+// ===================================================================
+// 0 つかみ（3D）: 離れた2台が、同時に同じ6桁で光る。間には何も飛ばない
+V(0, v => {
+  const p = panel3d(v, "pair"); pairTags(p);
+  el(p, `<div class="p3cap" data-k="title" style="left:0;right:0;top:122px;text-align:center;font-size:60px">通信していないのに、同じ6桁？</div>`);
+  el(p, `<div class="p3cap" data-k="nothing" style="font-size:30px;color:#9aa7bd;transform:translate(-50%,-50%)">間には、何も飛んでいない</div>`);
+  el(p, `<div class="p3cap" data-k="tele" style="font-size:52px;color:#d9ccff;transform:translate(-50%,-50%)">テレパシー？</div>`);
+  el(p, `<div class="stamp" data-k="no" style="left:700px;top:640px;font-size:60px">テレパシーではない</div>`);
+  el(p, `<div class="p3cap" data-k="half" style="left:0;right:0;bottom:64px;text-align:center;font-size:52px">うわさは <span style="color:#ffb59c">半分本当</span>で、半分ちがう</div>`);
+  el(p, `<div class="p3cap" data-k="ex" style="right:48px;top:122px;font-size:24px;color:#9aa7bd">数字は説明用</div>`);
+}, (v, t) => {
+  use3d(v);
+  const ticks = [L(1) + 1.2, P(2, .7)];
+  const pos = G3D.pair.draw(t, { ...T3(), cue: { t0: 0, keys: "none", ticks, wave: [L(3) + .1, P(4, .25)] } });
+  drawPairTags(v, pos, t, codeAt(t, ticks));
+  q(v, "title").style.opacity = seg(t, .3, 1.1);
+  ["tp", "ts", "np", "ns"].forEach(k => q(v, k).style.opacity = seg(t, .5, 1.2));
+  q(v, "ex").style.opacity = seg(t, .5, 1.2);
+  tagAt(q(v, "nothing"), pos.mid); q(v, "nothing").style.opacity = seg(t, P(2, .35), P(2, .5)) * (1 - seg(t, L(3), L(3) + .3));
+  tagAt(q(v, "tele"), pos.mid, 0, -40); q(v, "tele").style.opacity = seg(t, L(3) + .4, L(3) + .9) * (1 - seg(t, P(4, .25), P(4, .4)));
+  stamp(q(v, "no"), seg(t, P(4, .2), P(4, .32)));
+  show(q(v, "half"), seg(t, P(4, .6), P(4, .72)));
+});
+
+// 5 今日の順番
+V(5, v => {
+  el(v, `<div class="h1">今日の順番</div>`); buildMap(v);
+  el(v, `<div class="card center" data-k="last" style="left:560px;top:620px;width:800px;height:110px;font-size:36px;border-color:var(--line)">最後に：この仕組みの　<span style="color:var(--green)">強さ</span>　と　<span style="color:var(--acc)">弱さ</span></div>`);
+}, (v, t) => {
+  const marks = [P(5, .25), P(5, .38), P(5, .5), P(5, .62)];
+  qa(v, "box").forEach((b, i) => show(b, seg(t, marks[i], marks[i] + .35), 30));
+  qa(v, "arr").forEach((a, i) => a.style.opacity = seg(t, marks[i] + .2, marks[i] + .5));
+  show(q(v, "last"), seg(t, P(5, .8), P(5, .9)));
+});
+
+// 6 6桁には2種類ある
+V(6, v => {
+  el(v, `<div class="h1" style="top:110px;font-size:50px">「認証の6桁」は2種類ある</div>`);
+  el(v, `<div class="card" data-k="L" style="left:300px;top:210px;width:640px;height:480px;border-color:var(--line)">
+    <div class="center" style="height:70px;font-size:36px;margin-top:10px">① SMS・メールで<span style="color:var(--acc)">届く</span></div></div>`);
+  el(v, server(350, 330, 150, 220, "サーバー", "s1"));
+  el(v, phone(760, 320, 130, 240, `<div class="center mono" style="height:100%;font-size:26px;font-weight:700">305118</div>`, "p1"));
+  svg(v, 1920, 1080, arrowSvg("M 520 440 L 740 440", "a1", true));
+  el(v, `<div class="abs center" data-k="env" style="left:560px;top:380px;width:110px;height:50px;border-radius:8px;border:4px solid var(--acc);background:#fff;font-size:22px;font-weight:700;color:var(--acc)">6桁</div>`);
+  el(v, `<div class="abs" data-k="c1" style="left:300px;top:590px;width:640px;text-align:center;font-size:28px;font-weight:700;color:var(--gray);line-height:1.4">作って記録 → 送る → 記録と比べる<br><span style="color:var(--acc)">ふつうに通信している</span></div>`);
+  el(v, `<div class="card" data-k="R" style="left:980px;top:210px;width:640px;height:480px;border-color:var(--line)">
+    <div class="center" style="height:70px;font-size:36px;margin-top:10px">② 認証アプリで<span style="color:var(--blue)">作られる</span></div></div>`);
+  el(v, server(1030, 330, 150, 220, "サーバー", "s2"));
+  el(v, authApp(1410, 310, 160, 270, "app"));
+  el(v, `<div class="abs" data-k="none" style="left:1190px;top:395px;width:200px;text-align:center;font-size:26px;font-weight:700;color:var(--gray);line-height:1.3">何も<br>届かない</div>`);
+  el(v, `<div class="abs" data-k="calc" style="left:1170px;top:480px"><span class="pill" style="background:var(--blue)">スマホが自分で計算</span></div>`);
+  el(v, `<div class="abs" data-k="c2" style="left:980px;top:600px;width:640px;text-align:center;font-size:26px;font-weight:700;color:var(--gray);line-height:1.4">Google Authenticator、<br>Microsoft Authenticator など</div>`);
+  el(v, `<div class="abs" data-k="here" style="left:1170px;top:715px"><span class="pill" style="background:var(--acc);font-size:30px;padding:8px 26px">うわさは、こっちの話</span></div>`);
+}, (v, t) => {
+  const kL = seg(t, P(6, .3), P(6, .7)), kR = seg(t, P(6, .6), P(6, .95));
+  ["L", "s1", "p1", "a1", "c1"].forEach(k => q(v, k).style.opacity = kL);
+  ["R", "s2", "app"].forEach(k => q(v, k).style.opacity = kR);
+  const u = ((t - L(7)) / 2.2) % 1;
+  q(v, "env").style.opacity = t > P(7, .3) ? Math.sin(u * Math.PI) : 0; q(v, "env").style.transform = `translateX(${lerp(-30, 80, u)}px)`;
+  q(v, "L").classList.toggle("hl", t > L(7) + .2 && t < L(9));
+  q(v, "R").classList.toggle("hl", t > L(9) + .2);
+  q(v, "none").style.opacity = seg(t, P(9, .55), P(9, .65));
+  pop(q(v, "calc"), seg(t, P(9, .75), P(9, .85)));
+  q(v, "c2").style.opacity = seg(t, P(9, .1), P(9, .25));
+  tickApp(v, "app", t, L(9) + 3, 2);
+  pop(q(v, "here"), seg(t, L(10) + .1, L(10) + .5));
+});
+
+// 11 TOTP と RFC
+V(11, v => {
+  el(v, `<div class="abs center mono" data-k="ab" style="left:240px;right:240px;top:170px;font-size:120px;font-weight:700;letter-spacing:.06em"><span style="color:var(--blue)">T</span>OTP</div>`);
+  el(v, `<div class="abs center" data-k="full" style="left:240px;right:240px;top:330px;font-size:40px;font-weight:700"><span style="color:var(--blue)">Time-based</span>&nbsp;One-Time Password</div>`);
+  el(v, `<div class="abs center" data-k="ja" style="left:240px;right:240px;top:400px;font-size:36px;font-weight:700;color:var(--gray)"><span style="color:var(--blue)">時刻をもとにした</span>、使い捨てパスワード</div>`);
+  el(v, `<div class="card" data-k="rfc" style="left:560px;top:500px;width:800px;padding:22px 30px;text-align:center;font-size:34px;line-height:1.5;border-color:var(--blue)">RFC 6238（2011年5月）<br><span class="note" style="font-size:26px">インターネットの技術仕様書。誰でも無料で読める</span></div>`);
+}, (v, t) => {
+  pop(q(v, "ab"), seg(t, P(11, .02), P(11, .1)));
+  show(q(v, "full"), seg(t, P(11, .12), P(11, .22))); show(q(v, "ja"), seg(t, P(11, .18), P(11, .28)));
+  show(q(v, "rfc"), seg(t, P(11, .4), P(11, .5)));
+});
+
+// 12 別々に計算して、結果が同じ
+V(12, v => {
+  const side = (x, k, who) => el(v, `<div class="abs" data-k="${k}" style="left:${x}px;top:150px;width:480px">
+    <div class="center" style="height:60px;font-size:36px;font-weight:700">${who}</div>
+    <div class="card center" data-k="${k}m" style="position:relative;height:120px;margin-top:10px;font-size:32px;border-color:var(--line);color:var(--gray)">材料 ？</div>
+    <div class="center" style="height:60px;font-size:44px;color:var(--gray)">↓</div>
+    <div class="card center" style="position:relative;height:100px;font-size:34px;border-color:var(--ink)">同じ手順で計算</div>
+    <div class="center" style="height:60px;font-size:44px;color:var(--gray)">↓</div>
+    <div class="card center mono" style="position:relative;height:100px;font-size:50px;color:var(--blue);border-color:var(--blue)">872921</div></div>`);
+  side(360, "A", "スマホ"); side(1080, "B", "サーバー");
+  el(v, `<div class="abs center" data-k="eq" style="left:860px;top:600px;width:200px;font-size:80px;font-weight:900;color:var(--blue)">＝</div>`);
+  el(v, `<div class="abs" data-k="no" style="left:860px;top:240px;width:200px;text-align:center;font-size:28px;font-weight:700;color:var(--gray);line-height:1.4">連絡を<br>取らない</div>`);
+  el(v, `<div class="card center" data-k="first" style="left:520px;top:360px;width:880px;height:150px;font-size:40px;border-color:var(--acc);line-height:1.4"><div>1つめの材料は、<br>最初の1回で受け取っている</div></div>`);
+}, (v, t) => {
+  show(q(v, "A"), seg(t, P(12, .3), P(12, .45))); show(q(v, "B"), seg(t, P(12, .35), P(12, .5)));
+  q(v, "no").style.opacity = seg(t, P(12, .4), P(12, .5));
+  pop(q(v, "eq"), seg(t, P(12, .8), P(12, .9)));
+  const kq = seg(t, L(13), L(13) + .4);
+  ["Am", "Bm"].forEach(k => q(v, k).classList.toggle("hl", kq > .5));
+  const kf = seg(t, P(14, .25), P(14, .4));
+  pop(q(v, "first"), kf);
+  ["A", "B", "eq", "no"].forEach(k => q(v, k).style.opacity *= 1 - .8 * kf);
+});
+
+// 15 章2の入り口
+mapGlow(15, 0, {
+  build: v => { el(v, qr(820, 500, 220, "qr", 5)); el(v, `<div class="abs" data-k="qq" style="left:1110px;top:580px;font-size:40px;font-weight:700">中身は何？</div>`); },
+  draw: (v, t) => { pop(q(v, "qr"), seg(t, P(15, .5), P(15, .65))); show(q(v, "qq"), seg(t, L(16) + .2, L(16) + .6)); },
+});
+
+// 17 QRコードの中身
+V(17, v => {
+  el(v, qr(300, 170, 230, "qr", 5));
+  svg(v, 1920, 1080, arrowSvg("M 580 295 L 680 295", "ar"));
+  el(v, `<div class="abs" data-k="lb" style="left:710px;top:150px;font-size:30px;font-weight:700;color:var(--gray)">読み取ると、ただの文字列</div>`);
+  const part = (k, text) => `<span data-k="${k}" style="border-radius:8px;padding:2px 0">${text}</span>`;
+  el(v, `<div class="card mono" data-k="uri" style="left:700px;top:210px;width:920px;padding:22px 26px;font-size:34px;line-height:1.6;white-space:nowrap;border-color:var(--line)">${part("u1", "otpauth://totp/")}${part("u2", "Example:alice@google.com")}<br>${part("u3", "?secret=JBSWY3DPEHPK3PXP")}<br>${part("u4", "&amp;issuer=Example")}</div>`);
+  const tag = (k, x, y, text) => el(v, `<div class="abs" data-k="${k}" style="left:${x}px;top:${y}px"><span class="pill" style="background:var(--gray);font-size:26px">${text}</span></div>`);
+  tag("t1", 300, 470, "方式（totp）"); tag("t2", 560, 470, "どのサービスの、どのアカウントか"); tag("t4", 1090, 470, "サービスの名前");
+  el(v, `<div class="card" data-k="sec" style="left:300px;top:560px;width:1320px;padding:20px 30px;display:flex;align-items:center;gap:30px;border-color:var(--acc)">
+    ${keyIcon(1.1, "var(--acc)", "", "position:static")}
+    <div><div class="mono" style="font-size:46px;color:var(--acc)">JBSWY3DPEHPK3PXP</div><div style="font-size:30px;margin-top:4px">スマホとサーバーだけが知っている<span style="color:var(--acc)">秘密鍵（合言葉）</span></div></div></div>`);
+  el(v, `<div class="note abs" data-k="nt" style="left:300px;top:740px;font-size:22px">※ 形式はGoogleがGoogle Authenticator向けに決めたもの。値は説明用の例</div>`);
+}, (v, t) => {
+  pop(q(v, "qr"), seg(t, L(17), L(17) + .4)); q(v, "ar").style.opacity = seg(t, L(17) + .3, L(17) + .6);
+  show(q(v, "lb"), seg(t, L(17) + .3, L(17) + .7)); show(q(v, "uri"), seg(t, P(17, .12), P(17, .22)));
+  const marks = [P(17, .35), P(17, .5), P(17, .75)];
+  ["t1", "t2", "t4"].forEach((k, i) => show(q(v, k), seg(t, marks[i], marks[i] + .3)));
+  ["u1", "u2", "u4"].forEach((k, i) => q(v, k).style.background = t > marks[i] && t < L(18) ? "#EEF1F5" : "transparent");
+  const ks = seg(t, P(18, .1), P(18, .2));
+  q(v, "u3").style.background = ks > .5 ? "var(--acc-t)" : "transparent"; q(v, "u3").style.color = ks > .5 ? "var(--acc)" : "var(--ink)";
+  show(q(v, "sec"), seg(t, P(18, .35), P(18, .45)));
+  q(v, "nt").style.opacity = seg(t, P(18, .6), P(18, .7));
+}, 0);
+
+// 19 Base32 → 21 元のバイト列（Hello! + dead beef）
+V(19, v => {
+  el(v, `<div class="h1" data-k="h" style="top:110px;font-size:50px">Base32：使うのは32文字だけ</div>`);
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".split("").forEach((c, i) => el(v, `<div class="center mono" data-k="ch" style="position:absolute;left:${416 + (i % 16) * 68}px;top:${220 + Math.floor(i / 16) * 80}px;width:60px;height:68px;border-radius:10px;font-size:36px;font-weight:700;background:${i >= 26 ? "var(--blue-t)" : "#fff"};border:3px solid ${i >= 26 ? "var(--blue)" : "var(--line)"}">${c}</div>`));
+  el(v, `<div class="abs" data-k="l1" style="left:416px;top:400px;font-size:28px;font-weight:700;color:var(--gray)">英大文字 A〜Z（26文字）＋ <span style="color:var(--blue)">数字 2〜7（6文字）</span></div>`);
+  el(v, `<div class="card" data-k="ng" style="left:416px;top:480px;width:1088px;padding:22px 30px;display:flex;align-items:center;gap:30px;border-color:var(--acc)">
+    <div class="mono" style="font-size:56px;color:var(--acc)"><s>0</s> <s>1</s></div>
+    <div style="font-size:32px;line-height:1.5">0 と 1 を使わないので、手で打つときに<br><span class="mono">O</span>（オー）や <span class="mono">I</span>（アイ）と取り違えない</div></div>`);
+  el(v, `<div class="card mono" data-k="code" style="left:300px;top:180px;width:1320px;padding:28px 34px;font-size:38px;line-height:1.6;background:#1F2937;color:#E5E7EB;border-color:#1F2937">
+    <span style="color:#9CA3AF">&gt;&gt;&gt;</span> base64.b32decode("JBSWY3DPEHPK3PXP")<br><span data-k="out">b'<span style="color:#A7F3D0">Hello!</span><span data-k="beef" style="border-radius:8px">\\xde\\xad\\xbe\\xef</span>'</span></div>`);
+  el(v, `<div class="abs" data-k="hi" style="left:330px;top:420px;font-size:64px;font-weight:900;color:var(--green)">Hello!</div>`);
+  el(v, `<div class="abs" data-k="dead" style="left:760px;top:420px;display:flex;gap:16px;align-items:center">${["DE", "AD", "BE", "EF"].map(x => `<div class="center mono" style="width:100px;height:90px;border-radius:14px;border:4px solid var(--acc);background:#fff;font-size:44px;font-weight:700;color:var(--acc)">${x}</div>`).join("")}
+    <div class="mono" style="font-size:52px;font-weight:700;color:var(--acc);margin-left:16px">→ dead beef</div></div>`);
+  el(v, `<div class="card" data-k="test" style="left:300px;top:580px;width:1320px;padding:18px 28px;font-size:32px;line-height:1.5;border-color:var(--line)">プログラマーがテスト用によく使う値。<span style="color:var(--acc)">本物のサービスではランダムな値</span>が入る</div>`);
+}, (v, t) => {
+  const s1 = 1 - seg(t, L(21) - .1, L(21) + .2);
+  q(v, "h").style.opacity = seg(t, L(19), L(19) + .4) * s1;
+  qa(v, "ch").forEach((c, i) => { pop(c, seg(t, P(19, .3) + i * .04, P(19, .3) + i * .04 + .25)); c.style.opacity *= s1; });
+  q(v, "l1").style.opacity = seg(t, P(20, .2), P(20, .3)) * s1;
+  show(q(v, "ng"), seg(t, P(20, .5), P(20, .6))); q(v, "ng").style.opacity *= s1;
+  show(q(v, "code"), seg(t, L(21) + .1, L(21) + .5));
+  q(v, "out").style.opacity = seg(t, P(21, .6), E(21));
+  pop(q(v, "hi"), seg(t, L(22) + .1, L(22) + .4));
+  const kb = seg(t, P(22, .4), P(22, .55));
+  q(v, "beef").style.background = kb > .5 ? "var(--acc)" : "transparent"; q(v, "beef").style.color = kb > .5 ? "#fff" : "inherit";
+  show(q(v, "dead"), kb);
+  show(q(v, "test"), seg(t, P(23, .25), P(23, .35)));
+}, 0);
+
+// 24 鍵の長さ
+V(24, v => {
+  el(v, `<div class="h1" style="top:120px;font-size:50px">合言葉（秘密鍵）の長さ</div>`);
+  const bar = (y, k, label, bits, color, note) => el(v, `<div class="abs" data-k="${k}" style="left:420px;top:${y}px;width:1200px">
+    <div style="font-size:30px;font-weight:700">${label}</div>
+    <div style="display:flex;align-items:center;gap:20px;margin-top:8px"><div data-k="${k}b" style="height:60px;width:0;border-radius:10px;background:${color}"></div>
+    <div class="mono" style="font-size:40px;font-weight:700;color:${color}">${bits}ビット</div><div class="note" style="font-size:26px">${note}</div></div></div>`);
+  bar(220, "b1", "RFCが求める長さ", 128, "var(--ink)", "以上");
+  bar(370, "b2", "RFCのおすすめ", 160, "var(--ink)", "");
+  bar(520, "b3", "さっきの例（JBSWY3DPEHPK3PXP）", 80, "var(--acc)", "→ 説明用。本番では短すぎる");
+}, (v, t) => {
+  [["b1", 128, P(24, .15)], ["b2", 160, P(24, .45)], ["b3", 80, P(24, .7)]].forEach(([k, b, s]) => {
+    show(q(v, k), seg(t, s, s + .4)); q(v, k + "b").style.width = b * 4.5 * seg(t, s, s + .7) + "px";
+  });
+}, 0);
+
+// 25 合言葉の受け渡し（3D）: 鍵は最初の1回だけ飛ぶ。そのあとは2台が同時に光るだけ
+V(25, v => {
+  const p = panel3d(v, "pair"); pairTags(p);
+  el(p, `<div class="p3tag" data-k="tk" style="color:#ffd0bf;border-color:#E4572E;transform:translate(-50%,-100%)">合言葉（秘密鍵）</div>`);
+  el(p, `<div class="p3tag" data-k="tq" style="color:#e5e7eb;border-color:#9aa7bd;transform:translate(-50%,-100%)">QRコード</div>`);
+  el(p, `<div class="p3cap" data-k="c1" style="left:72px;bottom:64px;font-size:46px;color:#ffb59c">最初の1回だけ、合言葉を受け渡す</div>`);
+  el(p, `<div class="p3cap" data-k="c2" style="left:72px;bottom:64px;font-size:46px">2回目からは <span style="color:#9cc3f0">通信なし</span>。2台が同時に同じ6桁を作る</div>`);
+  el(p, `<div class="stamp" data-k="half" style="left:1260px;top:190px;font-size:52px">ここが「半分本当」</div>`);
+}, (v, t) => {
+  use3d(v);
+  const cue = { t0: L(25), keys: "share", keyBorn: L(25) + .3, keyFly: L(25) + 1.2, ticks: [P(26, .2), L(28) + .3] };
+  const pos = G3D.pair.draw(t, { ...T3(), cue });
+  drawPairTags(v, pos, t, codeAt(t, cue.ticks, 2));
+  ["tp", "ts", "np", "ns"].forEach(k => q(v, k).style.opacity = seg(t, L(25), L(25) + .5));
+  tagAt(q(v, "tk"), pos.keyS, 110, 10); q(v, "tk").style.opacity = seg(t, cue.keyBorn + .3, cue.keyBorn + .8) * (1 - seg(t, cue.keyFly + 4, cue.keyFly + 4.6));
+  tagAt(q(v, "tq"), pos.mid, 0, -60); q(v, "tq").style.opacity = seg(t, cue.keyFly - .3, cue.keyFly + .2) * (1 - seg(t, cue.keyFly + 3.4, cue.keyFly + 4));
+  const sw = seg(t, L(26), L(26) + .4);
+  show(q(v, "c1"), seg(t, cue.keyFly, cue.keyFly + .6) * (1 - sw)); show(q(v, "c2"), sw);
+  stamp(q(v, "half"), seg(t, P(27, .45), P(27, .6)));
+  q(v, "half").style.opacity *= 1 - seg(t, L(28), L(28) + .4);
+});
+
+// 30 章3の入り口: Unix時間
+mapGlow(30, 1, {
+  build: v => el(v, `<div class="card" data-k="ux" style="left:400px;top:500px;width:1120px;padding:20px 30px;text-align:center;border-color:var(--blue)">
+    <div style="font-size:36px">Unix時間 ＝ 1970年1月1日 0時0分0秒から、何秒たったか</div><div class="note" style="font-size:24px;margin-top:6px">協定世界時（UTC）で数える</div></div>`),
+  draw: (v, t) => show(q(v, "ux"), seg(t, P(30, .3), P(30, .4))),
+});
+
+// 32 Unix時間 ÷ 30
+const UNIX0 = 1796263000;   // 2026年12月ごろのUnix時間（説明用）
+V(32, v => {
+  el(v, `<div class="abs" data-k="l1" style="left:420px;top:150px;font-size:32px;font-weight:700;color:var(--gray)">今のUnix時間（だいたい17億9600万）<span style="font-size:24px">　数字は説明用</span></div>`);
+  el(v, `<div class="abs mono" data-k="n1" style="left:420px;top:200px;font-size:96px;font-weight:700">0</div>`);
+  el(v, `<div class="abs mono" data-k="op" style="left:420px;top:340px;font-size:52px;font-weight:700;color:var(--blue)">÷ 30 → 小数点以下を切り捨て</div>`);
+  el(v, `<div class="abs mono" data-k="n2" style="left:420px;top:430px;font-size:96px;font-weight:700;color:var(--blue)">0</div>`);
+  el(v, `<div class="abs" data-k="l2" style="left:1060px;top:470px;font-size:32px;font-weight:700;color:var(--gray)">← 30秒ごとの番号</div>`);
+}, (v, t) => {
+  show(q(v, "l1"), seg(t, L(32) + .1, L(32) + .5)); show(q(v, "n1"), seg(t, L(32) + .1, L(32) + .5));
+  const now = UNIX0 + Math.floor(t);
+  q(v, "n1").textContent = now.toLocaleString();
+  show(q(v, "op"), seg(t, P(32, .5), P(32, .6)));
+  show(q(v, "n2"), seg(t, P(32, .75), P(32, .85))); q(v, "n2").textContent = Math.floor(now / 30).toLocaleString();
+  q(v, "l2").style.opacity = seg(t, P(32, .85), P(32, .95));
+}, 1);
+
+// 33 30秒ごとの番号＋カウントダウンの円
+V(33, v => {
+  el(v, `<div class="h1" style="top:110px;font-size:50px">30秒ごとに1つ増える番号</div>`);
+  const x0 = 400, w = 280;
+  [0, 1, 2, 3].forEach(i => el(v, `<div class="card center" data-k="blk" style="left:${x0 + i * w + 6}px;top:260px;width:${w - 12}px;height:110px;flex-direction:column;border-color:var(--line)"><div class="note" style="font-size:24px">番号</div><div class="mono" style="font-size:52px">${i}</div></div>`));
+  [0, 30, 60, 90, 120].forEach((s, i) => el(v, `<div class="abs center mono" data-k="tk" style="left:${x0 + i * w - 50}px;top:385px;width:100px;font-size:28px;font-weight:700;color:var(--gray)">${s}秒</div>`));
+  const mk = (k, s, n, color, dx) => el(v, `<div class="abs" data-k="${k}" style="left:${x0 + s / 30 * w - 3}px;top:230px;width:6px;height:170px;background:${color}">
+    <div class="abs" style="left:${dx < 0 ? -190 : 16}px;top:-46px;width:180px;text-align:${dx < 0 ? "right" : "left"};font-size:28px;font-weight:700;color:${color}">${s}秒 → ${n}</div></div>`);
+  mk("m59", 59, 1, "var(--gray)", -1); mk("m60", 60, 2, "var(--blue)", 1);
+  el(v, authApp(560, 450, 200, 340, "app"));
+  el(v, `<div class="abs" data-k="cd" style="left:800px;top:540px;font-size:34px;font-weight:700;line-height:1.5">減っていく円 ＝<br><span style="color:var(--blue)">次の番号までのカウントダウン</span><br><span class="note" style="font-size:26px">円がなくなると番号が進み、6桁が入れ替わる</span></div>`);
+}, (v, t) => {
+  const b = qa(v, "blk");
+  b.forEach((x, i) => show(x, seg(t, L(33) + i * .2, L(33) + .4 + i * .2)));
+  qa(v, "tk").forEach((x, i) => x.style.opacity = seg(t, L(33) + .3 + i * .1, L(33) + .6 + i * .1));
+  const k59 = seg(t, P(33, .15), P(33, .25)), k60 = seg(t, P(33, .35), P(33, .45));
+  pop(q(v, "m59"), k59); pop(q(v, "m60"), k60);
+  b[1].classList.toggle("hl", k59 > .5 && k60 < .5); b[2].classList.toggle("hl", k60 > .5 && t < L(34));
+  show(q(v, "app"), seg(t, L(34), L(34) + .4)); show(q(v, "cd"), seg(t, P(34, .4), P(34, .55)));
+  const flip = P(35, .45);   // 円がなくなって番号が進む瞬間
+  tickApp(v, "app", t, flip - 30, 3);
+  if (t > L(34)) { b[2].classList.toggle("hl", t < flip); b[3].classList.toggle("hl", t >= flip); }
+}, 1);
+
+// 36 世界共通 → 37 2038年
+V(36, v => {
+  el(v, `<div class="h1" data-k="h" style="top:120px;font-size:46px">Unix時間は世界共通（UTCで数える）</div>`);
+  const side = (x, k, who, extra) => el(v, `<div class="card" data-k="${k}" style="left:${x}px;top:240px;width:500px;height:300px;padding:26px;text-align:center;border-color:var(--line)">
+    <div style="font-size:36px">${who}</div><div class="note" style="font-size:24px;margin-top:6px">${extra}</div>
+    <div class="note" style="font-size:26px;margin-top:30px">今の番号</div><div class="mono" data-k="${k}n" style="font-size:56px;color:var(--blue)">0</div></div>`);
+  side(400, "A", "日本のスマホ", "タイムゾーン：日本"); side(1020, "B", "海外のサーバー", "タイムゾーン：どこでも");
+  el(v, `<div class="abs center" data-k="eq" style="left:900px;top:360px;width:120px;font-size:80px;font-weight:900;color:var(--blue)">＝</div>`);
+  el(v, `<div class="abs center" data-k="m" style="left:240px;right:240px;top:600px;font-size:36px;font-weight:700">時計さえ合っていれば、<span style="color:var(--blue)">同じ番号</span>になる</div>`);
+  el(v, `<div class="card" data-k="y38" style="left:400px;top:190px;width:1120px;padding:30px 36px;border-color:var(--acc)">
+    <div style="font-size:36px">32ビットの符号付き整数で秒を数えると…</div>
+    <div class="mono" style="font-size:60px;color:var(--acc);margin-top:14px">2,147,483,647 秒で満杯</div>
+    <div style="font-size:34px;margin-top:10px">→ <span style="color:var(--acc)">2038年</span>にあふれる</div>
+    <div style="font-size:30px;margin-top:24px;color:var(--blue)">RFC 6238：32ビットより大きい整数を扱えなければならない</div></div>`);
+}, (v, t) => {
+  const off = 1 - seg(t, L(37) - .1, L(37) + .2);
+  q(v, "h").style.opacity = off;
+  show(q(v, "A"), seg(t, P(36, .2), P(36, .3))); show(q(v, "B"), seg(t, P(36, .3), P(36, .4)));
+  const n = Math.floor((UNIX0 + Math.floor(t)) / 30).toLocaleString(); q(v, "An").textContent = q(v, "Bn").textContent = n;
+  pop(q(v, "eq"), seg(t, P(36, .6), P(36, .7))); show(q(v, "m"), seg(t, P(36, .7), P(36, .8)));
+  ["A", "B", "eq", "m"].forEach(k => q(v, k).style.opacity *= off);
+  show(q(v, "y38"), seg(t, L(37) + .2, L(37) + .6));
+}, 1);
+
+// 39 時刻はみんな知っている → 合言葉と混ぜる
+V(39, v => {
+  el(v, `<div class="abs" data-k="crowd" style="left:400px;top:170px;width:1120px;height:260px"></div>`);
+  const c = q(v, "crowd");
+  for (let i = 0; i < 9; i++) el(c, person(i * 125, 40, "#B8BEC8", "", .9));
+  el(v, `<div class="abs center" data-k="cq" style="left:240px;right:240px;top:410px;font-size:40px;font-weight:700">時刻はみんな知っている → <span style="color:var(--acc)">誰でも同じ6桁を作れる？</span></div>`);
+  el(v, `<div class="abs" data-k="eq" style="left:240px;top:220px;width:1440px;display:flex;align-items:center;justify-content:center;gap:22px">
+    <div class="card center" style="position:relative;width:300px;height:170px;flex-direction:column;border-color:var(--blue)"><div style="font-size:40px;color:var(--blue)">時刻</div><div class="note" style="font-size:24px">みんな知っている</div></div>
+    <div style="font-size:64px;font-weight:900">＋</div>
+    <div class="card center" style="position:relative;width:300px;height:170px;flex-direction:column;border-color:var(--acc)"><div style="font-size:40px;color:var(--acc)">合言葉</div><div class="note" style="font-size:24px">2人だけが知っている</div></div>
+    <div style="font-size:64px;font-weight:900">＝</div>
+    <div class="card" style="position:relative;width:360px;height:170px;padding:18px;text-align:center;font-size:30px;line-height:1.4;border-color:var(--ink)">今この瞬間、<br>鍵を持つ人にしか<br>作れない6桁</div></div>`);
+  el(v, `<div class="abs center" data-k="how" style="left:240px;right:240px;top:470px;font-size:44px;font-weight:700">どうやって<span style="color:var(--acc)">混ぜる</span>？</div>`);
+}, (v, t) => {
+  const off = 1 - seg(t, L(40) - .1, L(40) + .2);
+  show(q(v, "crowd"), seg(t, P(39, .2), P(39, .35))); q(v, "crowd").style.opacity *= off;
+  show(q(v, "cq"), seg(t, P(39, .5), P(39, .6))); q(v, "cq").style.opacity *= off;
+  q(v, "eq").style.opacity = seg(t, L(40), L(40) + .3);
+  [...q(v, "eq").children].forEach((c, i) => c.style.opacity = seg(t, P(40, .1 + i * .08), P(40, .18 + i * .08)));
+  pop(q(v, "how"), seg(t, L(41), L(41) + .4));
+}, 1);
+
+// 42 HMAC とミキサーのたとえ
+V(42, v => {
+  el(v, `<div class="card center" data-k="key" style="left:400px;top:200px;width:300px;height:120px;font-size:36px;border-color:var(--acc);color:var(--acc)">鍵</div>`);
+  el(v, `<div class="card center" data-k="dat" style="left:400px;top:360px;width:300px;height:120px;font-size:36px;border-color:var(--blue);color:var(--blue)">データ</div>`);
+  el(v, `<div class="card center" data-k="hm" style="left:820px;top:240px;width:320px;height:200px;flex-direction:column;background:var(--ink);color:#fff;border-color:var(--ink)"><div style="font-size:48px">HMAC</div><div style="font-size:24px;color:#C9CED6">鍵つきのミキサー</div></div>`);
+  el(v, `<div class="card" data-k="out" style="left:1260px;top:280px;width:300px;height:120px;padding-top:20px;text-align:center;font-size:30px;border-color:var(--line);line-height:1.3">決まった長さの<br>データ</div>`);
+  svg(v, 1920, 1080, arrowSvg("M 710 260 L 805 310", "a1") + arrowSvg("M 710 420 L 805 370", "a2") + arrowSvg("M 1150 340 L 1245 340", "a3"));
+  el(v, `<div class="abs" data-k="ana" style="left:300px;top:540px;width:1320px;display:flex;gap:40px">
+    <div class="card" style="position:relative;flex:1;padding:18px 24px;font-size:32px;line-height:1.5;border-color:var(--green)">同じ果物 → <span style="color:var(--green)">何度でも同じジュース</span></div>
+    <div class="card" style="position:relative;flex:1;padding:18px 24px;font-size:32px;line-height:1.5;border-color:var(--acc)">ジュース → 果物には<span style="color:var(--acc)">戻せない</span></div></div>`);
+  el(v, `<div class="card" data-k="rev" style="left:300px;top:680px;width:1320px;padding:16px 24px;text-align:center;font-size:32px;border-color:var(--line)">6桁がネットを流れても、<span style="color:var(--acc)">合言葉は割り出せない</span>（現実的な時間では）</div>`);
+}, (v, t) => {
+  show(q(v, "hm"), seg(t, P(42, .1), P(42, .25)));
+  show(q(v, "key"), seg(t, P(42, .5), P(42, .6))); show(q(v, "dat"), seg(t, P(42, .55), P(42, .65)));
+  const ka = seg(t, P(42, .6), P(42, .7)); q(v, "a1").style.opacity = q(v, "a2").style.opacity = ka;
+  const kb = seg(t, P(42, .8), P(42, .9)); q(v, "a3").style.opacity = kb; show(q(v, "out"), kb);
+  const shake = t > L(43) && t < E(43) ? Math.sin(t * 40) * 2 : 0;
+  q(v, "hm").style.transform += ` rotate(${shake}deg)`;
+  const cards = [...q(v, "ana").children];
+  q(v, "ana").style.opacity = 1;
+  cards.forEach((c, i) => c.style.opacity = seg(t, P(43, .1 + i * .5), P(43, .2 + i * .5)));
+  show(q(v, "rev"), seg(t, P(45, .3), P(45, .45)));
+}, 2);
+
+// 46 HMAC-SHA1 → 20バイト
+V(46, v => {
+  el(v, `<div class="card center" data-k="k" style="left:300px;top:250px;width:280px;height:110px;font-size:34px;border-color:var(--acc);color:var(--acc)">合言葉（鍵）</div>`);
+  el(v, `<div class="card center" data-k="c" style="left:300px;top:410px;width:280px;height:110px;font-size:34px;border-color:var(--blue);color:var(--blue)">30秒の番号</div>`);
+  el(v, `<div class="card center" data-k="h" style="left:680px;top:300px;width:300px;height:170px;background:var(--ink);color:#fff;border-color:var(--ink);font-size:38px">HMAC-SHA1</div>`);
+  el(v, `<div class="abs" data-k="b" style="left:1060px;top:290px;width:560px"><div style="display:flex;flex-wrap:wrap;gap:8px">${"1f 86 98 69 0e 02 ca 16 61 85 50 ef 7f 19 da 8e 94 5b 55 5a".split(" ").map(x => `<div class="center mono" style="width:100px;height:50px;border-radius:8px;border:3px solid var(--line);background:#fff;font-size:28px;font-weight:700">${x}</div>`).join("")}</div>
+    <div class="note" style="font-size:26px;margin-top:10px">20バイト（0〜255の数が20個）</div></div>`);
+  svg(v, 1920, 1080, arrowSvg("M 590 305 L 665 350", "a1") + arrowSvg("M 590 465 L 665 420", "a2") + arrowSvg("M 990 385 L 1045 385", "a3"));
+  el(v, `<div class="stamp" data-k="no" style="left:1120px;top:640px;font-size:40px">20個は打てない</div>`);
+}, (v, t) => {
+  show(q(v, "k"), seg(t, P(46, .12), P(46, .2))); show(q(v, "c"), seg(t, P(46, .2), P(46, .28)));
+  const kh = seg(t, P(46, .4), P(46, .5)); show(q(v, "h"), kh); q(v, "a1").style.opacity = q(v, "a2").style.opacity = kh;
+  q(v, "a3").style.opacity = seg(t, P(46, .6), P(46, .7));
+  [...q(v, "b").firstChild.children].forEach((c, i) => c.style.opacity = seg(t, P(46, .6) + i * .07, P(46, .62) + i * .07 + .2));
+  q(v, "b").lastElementChild.style.opacity = seg(t, P(46, .8), P(46, .9));
+  stamp(q(v, "no"), seg(t, P(47, .4), P(47, .55)));
+}, 2);
+
+// 48 動的切り詰め（3D）
+V(48, v => {
+  const p = panel3d(v, "trunc");
+  el(p, `<div class="p3cap" data-k="title" style="left:72px;top:122px;font-size:38px">HMACの結果（20バイト）<span style="font-size:24px;color:#9aa7bd">　RFC 4226 の計算例</span></div>`);
+  BYTES.forEach((b, i) => el(p, `<div class="p3cap mono" data-k="hx" style="font-size:22px;color:#cfe0ff;transform:translate(-50%,0)">${b}</div>`));
+  BYTES.forEach((b, i) => el(p, `<div class="p3cap mono" data-k="ix" style="font-size:16px;color:#6f7f9c;transform:translate(-50%,0)">${i}</div>`));
+  el(p, `<div class="p3tag" data-k="c5a" style="left:880px;top:190px;color:#ffd0bf;border-color:#E4572E;font-size:32px">最後の <span class="mono">5a</span> → 下4ビット <span class="mono">a</span> → <span class="mono">10</span>番目</div>`);
+  el(p, `<div class="p3tag mono" data-k="cbar" style="color:#cfe0ff;border-color:#3b82d6;font-size:34px;transform:translate(-50%,-100%)">50 ef 7f 19 → 1,357,872,921</div>`);
+  el(p, `<div class="p3tag" data-k="cmod" style="color:#cfe0ff;border-color:#3b82d6;font-size:30px;transform:translate(-50%,-100%)">100万で割った余り</div>`);
+  el(p, `<div class="p3cap mono" data-k="ans" style="font-size:96px;color:#fff;text-shadow:0 0 30px rgba(59,130,214,.9);transform:translate(-50%,-100%)">872921</div>`);
+  el(p, `<div class="p3cap" data-k="dyn" style="left:72px;bottom:64px;font-size:46px;color:#ffb59c">取り出す場所を、計算結果そのものが決める ＝ 動的切り詰め</div>`);
+}, (v, t) => {
+  use3d(v);
+  const cue = { t0: L(48), last: P(49, .1), beam: P(49, .55), lift: L(51) + .2, join: P(51, .55), mod: P(52, .4) };
+  const pos = G3D.trunc.draw(t, { ...T3(), cue });
+  q(v, "title").style.opacity = seg(t, L(48), L(48) + .5);
+  const fadeRest = 1 - seg(t, cue.lift, cue.lift + 1);
+  qa(v, "hx").forEach((e, i) => { tagAt(e, pos.cubes[i]); const pick = i >= 10 && i <= 13; e.style.opacity = seg(t, L(48) + .3 + i * .05, L(48) + .6 + i * .05) * (pick ? 1 - seg(t, cue.join - .4, cue.join) : fadeRest); });
+  qa(v, "ix").forEach((e, i) => { tagAt(e, pos.cubes[i], 0, 30); e.style.opacity = seg(t, P(48, .6), P(48, .8)) * fadeRest * (i === 10 ? 1 : .9); e.style.color = i === 10 && t > cue.beam + .6 ? "#ffb59c" : "#6f7f9c"; e.style.fontSize = i === 10 && t > cue.beam + .6 ? "26px" : "16px"; });
+  show(q(v, "c5a"), seg(t, cue.last + .3, cue.last + .8)); q(v, "c5a").style.opacity *= 1 - seg(t, cue.lift, cue.lift + .6);
+  tagAt(q(v, "cbar"), pos.bar, 0, -10); q(v, "cbar").style.opacity = seg(t, cue.join + .3, cue.join + .8) * (1 - seg(t, cue.mod, cue.mod + .4));
+  tagAt(q(v, "cmod"), pos.bar, 0, 120); q(v, "cmod").style.opacity = seg(t, cue.mod, cue.mod + .4) * (1 - seg(t, cue.mod + 1.5, cue.mod + 2));
+  tagAt(q(v, "ans"), pos.ans, 0, -6); pop(q(v, "ans"), seg(t, cue.mod + 1.4, cue.mod + 1.9));
+  q(v, "ans").style.transform = `translate(-50%,-100%) scale(${.85 + .15 * seg(t, cue.mod + 1.4, cue.mod + 1.9)})`;
+  show(q(v, "dyn"), seg(t, P(54, .3), P(54, .45)));
+}, 2);
+
+// 55 Pythonで10行
+V(55, v => {
+  const code = [
+    ["import base64, hashlib, hmac, struct, time", ""],
+    ["", ""],
+    ["def totp(secret_b32, now=None, step=30, digits=6):", ""],
+    ["    key = base64.b32decode(secret_b32)", "合言葉"],
+    ["    t = time.time() if now is None else now", ""],
+    ["    counter = int(t // step)", "30秒の番号"],
+    ["    msg = struct.pack(\">Q\", counter)", ""],
+    ["    mac = hmac.new(key, msg, hashlib.sha1).digest()", "HMAC"],
+    ["    offset = mac[-1] & 0x0F", "最後の下4ビット"],
+    ["    num = struct.unpack(\">I\", mac[offset:offset + 4])[0] & 0x7FFFFFFF", ""],
+    ["    return str(num % 10**digits).zfill(digits)", "100万で割った余り"],
+  ];
+  el(v, `<div class="card mono" data-k="code" style="left:240px;top:110px;width:1440px;padding:20px 30px;font-size:25px;line-height:1.55;background:#1F2937;color:#E5E7EB;border-color:#1F2937">
+    ${code.map(([c, n]) => `<div data-k="ln" style="display:flex;justify-content:space-between;white-space:pre"><span>${c.replace(/&/g, "&amp;").replace(/</g, "&lt;") || " "}</span>${n ? `<span style="color:#FDBA74;font-family:'Noto Sans CJK JP';font-weight:700">← ${n}</span>` : ""}</div>`).join("")}</div>`);
+  el(v, `<div class="card" data-k="chk" style="left:240px;top:590px;width:1440px;padding:18px 30px;border-color:var(--green)">
+    <div class="mono" style="font-size:30px">totp(鍵 "12345678901234567890", now=59, digits=8) → <span style="color:var(--green);font-size:40px;font-weight:700">94287082</span></div>
+    <div style="font-size:28px;margin-top:6px;color:var(--green)">✓ RFC 6238 に載っている検証用の値と一致</div></div>`);
+}, (v, t) => {
+  show(q(v, "code"), seg(t, L(55) + .1, L(55) + .5));
+  qa(v, "ln").forEach((l, i) => l.style.opacity = seg(t, P(55, .05) + i * .12, P(55, .05) + i * .12 + .2));
+  show(q(v, "chk"), seg(t, P(55, .55), P(55, .65)));
+}, 2);
+
+// 57 章5の入り口: サーバーの答え合わせ
+mapGlow(57, 3, {
+  build: v => el(v, `<div class="card" data-k="cmp" style="left:400px;top:490px;width:1120px;padding:20px 30px;text-align:center;font-size:32px;line-height:1.5;border-color:var(--blue)">
+    サーバーも同じ計算：保存した<span style="color:var(--acc)">合言葉</span> ＋ 自分の時計 → <span class="mono" style="color:var(--blue)">872921</span><br>送られてきた <span class="mono" style="color:var(--blue)">872921</span> と比べるだけ</div>`),
+  draw: (v, t) => show(q(v, "cmp"), seg(t, P(57, .3), P(57, .4))),
+});
+
+// 58 前後の番号を大目に見る
+V(58, v => {
+  el(v, `<div class="h1" style="top:110px;font-size:46px">切り替わる直前に打つと…</div>`);
+  const x0 = 400, w = 370;
+  ["1つ前の番号", "今の番号（サーバー）", "次の番号"].forEach((n, i) => el(v, `<div class="card center" data-k="blk" style="left:${x0 + i * w + 8}px;top:260px;width:${w - 16}px;height:130px;flex-direction:column;border-color:var(--line)"><div style="font-size:30px">${n}</div><div class="mono" style="font-size:40px;color:var(--gray)">${["640257", "129804", "553690"][i]}</div></div>`));
+  el(v, `<div class="abs" data-k="you" style="left:${x0 + w - 70}px;top:196px"><span class="pill" style="background:var(--blue)">ここで打つ</span></div>`);
+  svg(v, 1920, 1080, `<circle data-k="tok" r="14" fill="var(--blue)"/>`);
+  el(v, `<div class="abs" data-k="arr" style="left:${x0 + w + 30}px;top:410px;font-size:28px;font-weight:700;color:var(--gray)">届いたときには、もう次の番号</div>`);
+  el(v, `<div class="card" data-k="r1" style="left:400px;top:480px;width:540px;padding:16px 22px;font-size:28px;line-height:1.5;border-color:var(--acc)">RFC 6238 のおすすめ<br><span style="color:var(--acc)">通信の遅れとして、1つ前まで認める</span></div>`);
+  el(v, `<div class="card" data-k="r2" style="left:980px;top:480px;width:540px;padding:16px 22px;font-size:28px;line-height:1.5;border-color:var(--blue)">実装によっては<br><span style="color:var(--blue)">前後1つずつ、計3つ</span>を受け付ける</div>`);
+  el(v, `<div class="card" data-k="r3" style="left:400px;top:650px;width:1120px;padding:16px 22px;font-size:28px;border-color:var(--green)">何番号ぶんずれていたかを記録 → <span style="color:var(--green)">次から補正して計算</span>（RFC 6238）</div>`);
+}, (v, t) => {
+  const b = qa(v, "blk");
+  b.forEach((x, i) => show(x, seg(t, L(58) + i * .15, L(58) + .4 + i * .15)));
+  pop(q(v, "you"), seg(t, P(58, .2), P(58, .3)));
+  const u = seg(t, P(58, .35), P(58, .8)), tok = q(v, "tok");
+  tok.setAttribute("cx", lerp(400 + 370 - 30, 400 + 370 + 185, u)); tok.setAttribute("cy", 243); tok.setAttribute("opacity", t > P(58, .25) ? 1 : 0);
+  show(q(v, "arr"), seg(t, P(58, .75), P(58, .85)));
+  b[1].classList.toggle("hl", t > P(58, .8) && t < L(59) + .5);
+  const k1 = seg(t, P(59, .15), P(59, .25));
+  b[0].style.borderColor = k1 > .5 ? "var(--acc)" : "var(--line)"; b[0].style.background = k1 > .5 ? "var(--acc-t)" : "#fff";
+  show(q(v, "r1"), k1);
+  const k2 = seg(t, P(59, .6), P(59, .7));
+  b[2].style.borderStyle = k2 > .5 ? "dashed" : "solid"; b[2].style.borderColor = k2 > .5 ? "var(--blue)" : "var(--line)";
+  b[1].style.background = k2 > .5 ? "var(--blue-t)" : "#fff";
+  show(q(v, "r2"), k2);
+  show(q(v, "r3"), seg(t, P(60, .3), P(60, .4)));
+}, 3);
+
+// 61 のぞき見 → 使用済み
+V(61, v => {
+  el(v, person(440, 300, "#B8BEC8", "pa", 1.3));
+  el(v, person(300, 260, "#7C8594", "pz", 1.3));
+  el(v, authApp(650, 230, 200, 340, "app"));
+  el(v, `<div class="abs" data-k="eye" style="left:290px;top:180px;font-size:40px;font-weight:900;color:var(--gray)">のぞき見…</div>`);
+  el(v, server(1300, 240, 240, 330, "サーバー", "srv"));
+  svg(v, 1920, 1080, arrowSvg("M 880 330 L 1280 330", "a1") + arrowSvg("M 880 450 L 1280 450", "a2", true, true));
+  el(v, `<div class="abs" data-k="l1" style="left:910px;top:280px;font-size:28px;font-weight:700;color:var(--gray)">本人：872921 → 成功</div>`);
+  el(v, `<div class="abs" data-k="l2" style="left:910px;top:400px;font-size:28px;font-weight:700;color:var(--acc)">のぞいた人：872921</div>`);
+  el(v, `<div class="stamp" data-k="ng" style="left:1300px;top:450px;font-size:44px">使用済み</div>`);
+  el(v, `<div class="card" data-k="rule" style="left:300px;top:640px;width:1320px;padding:18px 26px;font-size:32px;text-align:center;border-color:var(--acc)">一度通った6桁は、有効な時間内でも<span style="color:var(--acc)">二度と受け付けない</span><br><span class="note" style="font-size:24px">RFC 6238 ／ NIST SP 800-63B-4</span></div>`);
+}, (v, t) => {
+  show(q(v, "pa"), seg(t, L(61), L(61) + .4)); show(q(v, "app"), seg(t, L(61), L(61) + .4)); tickApp(v, "app", t, L(61) - 5, 0);
+  show(q(v, "pz"), seg(t, P(61, .2), P(61, .3))); show(q(v, "eye"), seg(t, P(61, .25), P(61, .35)));
+  show(q(v, "srv"), seg(t, P(61, .5), P(61, .6)));
+  const k1 = seg(t, P(61, .6), P(61, .7)); q(v, "a1").style.opacity = k1; q(v, "l1").style.opacity = k1;
+  const k2 = seg(t, P(61, .8), P(61, .9)); q(v, "a2").style.opacity = k2; q(v, "l2").style.opacity = k2;
+  stamp(q(v, "ng"), seg(t, L(62) + .2, L(62) + .4), 10);
+  show(q(v, "rule"), seg(t, P(62, .3), P(62, .4)));
+}, 3);
+
+// 63 100万通りと100回（3D）
+V(63, v => {
+  const p = panel3d(v, "field");
+  el(p, `<div class="p3cap" data-k="cell" style="left:72px;top:122px;font-size:36px">1マス ＝ 1通りの6桁</div>`);
+  el(p, `<div class="p3tag mono" data-k="cnt" style="color:#cfe0ff;border-color:#3b82d6;transform:translate(-50%,-100%)">0 / 100回</div>`);
+  el(p, `<div class="p3cap" data-k="p3" style="left:72px;bottom:64px;font-size:46px">1回で当たる確率：<span style="color:#9cc3f0">100万分の3</span><span style="font-size:24px;color:#9aa7bd">（前後の番号も受け付けるとき）</span></div>`);
+  el(p, `<div class="p3cap" data-k="nist" style="left:72px;bottom:64px;font-size:46px">NIST：連続して失敗できるのは <span style="color:#9cc3f0">最大100回</span></div>`);
+  el(p, `<div class="p3cap" data-k="all" style="left:0;right:0;top:122px;text-align:center;font-size:46px">000000〜999999 ＝ <span style="color:#9cc3f0">100万通り</span></div>`);
+  el(p, `<div class="abs" data-k="ring" style="width:70px;height:70px;border-radius:50%;border:4px solid #9cc3f0;transform:translate(-50%,-50%)"></div>`);
+  el(p, `<div class="p3tag" data-k="here" style="color:#cfe0ff;border-color:#3b82d6;font-size:28px">100回試せるのは、この一角だけ</div>`);
+  el(p, `<div class="p3cap" data-k="pct" style="left:0;right:0;top:190px;text-align:center;font-size:40px">当たる確率は <span style="color:#9cc3f0">0.03%</span></div>`);
+}, (v, t) => {
+  use3d(v);
+  const cue = { go: P(65, .45), stop: P(65, .45) + 3, pull: P(65, .88) };
+  const pos = G3D.field.draw(t, { ...T3(), cue });
+  const kp = pos.pulled;
+  show(q(v, "cell"), seg(t, L(63) + .3, L(63) + .8)); q(v, "cell").style.opacity *= 1 - seg(t, cue.pull, cue.pull + .6);
+  tagAt(q(v, "cnt"), pos.corner, 0, -30);
+  const n = Math.max(0, Math.min(100, Math.floor((t - cue.go) / (cue.stop - cue.go) * 100) + 1));
+  q(v, "cnt").textContent = `${t > cue.go ? n : 0} / 100回`; q(v, "cnt").style.opacity = seg(t, cue.go - .5, cue.go) * (1 - seg(t, cue.pull, cue.pull + .5));
+  show(q(v, "p3"), seg(t, P(64, .5), P(64, .6)) * (1 - seg(t, L(65), L(65) + .3)));
+  show(q(v, "nist"), seg(t, L(65) + .2, L(65) + .6) * (1 - seg(t, cue.pull + 1, cue.pull + 1.5)));
+  q(v, "all").style.opacity = seg(t, cue.pull + 2.5, cue.pull + 3.2);
+  tagAt(q(v, "here"), pos.corner, 50, -70);
+  tagAt(q(v, "ring"), pos.corner); q(v, "ring").style.opacity = seg(t, cue.pull + 3, cue.pull + 3.6); q(v, "ring").style.transform = `translate(-50%,-50%) scale(${1 + .25 * Math.sin(t * 5)})`; q(v, "here").style.opacity = seg(t, cue.pull + 3, cue.pull + 3.6);
+  show(q(v, "pct"), seg(t, cue.pull + 4, cue.pull + 4.6));
+}, 3);
+
+// 67 まとめ（3D）: 2台とも同じ手順 → 打ち込んだ6桁だけが飛ぶ
+V(67, v => {
+  const p = panel3d(v, "pair"); pairTags(p);
+  el(p, `<div class="p3cap" data-k="tele" style="left:0;right:0;top:122px;text-align:center;font-size:44px"><s style="color:#c8b6ff">テレパシー</s> → <span style="color:#9cc3f0">同じ計算をしているだけ</span></div>`);
+  el(p, `<div class="p3cap" data-k="recipe" style="left:72px;bottom:64px;font-size:46px">同じレシピ（<span style="color:#ffb59c">合言葉</span>＋<span style="color:#9cc3f0">今の番号</span>）なら、同じ味（6桁）</div>`);
+  el(p, `<div class="p3tag mono" data-k="pk" style="color:#cfe0ff;border-color:#3b82d6;transform:translate(-50%,-100%)">6桁</div>`);
+  el(p, `<div class="p3cap" data-k="flow" style="left:72px;bottom:64px;font-size:46px">流れるのは <span style="color:#9cc3f0">6桁</span> だけ。<span style="color:#ffb59c">合言葉</span>は外に出ない</div>`);
+}, (v, t) => {
+  use3d(v);
+  const cue = { t0: L(67), keys: "always", ticks: [P(68, .35), P(68, .8)], send: P(69, .15) };
+  const pos = G3D.pair.draw(t, { ...T3(), cue });
+  drawPairTags(v, pos, t, codeAt(t, cue.ticks, 3));
+  ["tp", "ts", "np", "ns"].forEach(k => q(v, k).style.opacity = seg(t, L(67), L(67) + .5));
+  q(v, "tele").style.opacity = seg(t, L(67) + .3, L(67) + .8);
+  show(q(v, "recipe"), seg(t, P(68, .5), P(68, .6)) * (1 - seg(t, L(69), L(69) + .3)));
+  tagAt(q(v, "pk"), pos.pkt); q(v, "pk").style.opacity = t > cue.send && t < cue.send + 2.6 ? 1 : 0;
+  show(q(v, "flow"), seg(t, P(69, .3), P(69, .4)));
+});
+
+// 70 SMSとの比較 → 無敵？
+V(70, v => {
+  el(v, `<div class="card" data-k="sms" style="left:300px;top:200px;width:620px;padding:26px 30px;font-size:34px;line-height:1.6;border-color:var(--line)">SMSの6桁<br><span class="note" style="font-size:28px">電話網を通って届く</span><br><span style="color:var(--acc)">NIST：「制限付き」の手段</span><br><span class="note" style="font-size:24px">代わりの手段を用意すること、などを求める</span></div>`);
+  el(v, `<div class="card" data-k="app" style="left:1000px;top:200px;width:620px;padding:26px 30px;font-size:34px;line-height:1.6;border-color:var(--blue)">認証アプリの6桁<br><span class="note" style="font-size:28px">どこからも届かない</span><br><span style="color:var(--blue)">生まれる場所は、スマホの中だけ</span></div>`);
+  el(v, `<div class="stamp" data-k="mu" style="left:1200px;top:520px;font-size:60px;border-color:var(--green);color:var(--green)">無敵？</div>`);
+  el(v, `<div class="abs center" data-k="but" style="left:240px;right:240px;top:640px;font-size:44px;font-weight:700">弱いところも、<span style="color:var(--acc)">通信しないこと</span>が原因</div>`);
+}, (v, t) => {
+  show(q(v, "sms"), seg(t, L(70) + .2, L(70) + .6)); show(q(v, "app"), seg(t, P(70, .75), P(70, .85)));
+  stamp(q(v, "mu"), seg(t, L(71) + .2, L(71) + .4), 8); q(v, "mu").style.opacity *= 1 - seg(t, L(72), L(72) + .3);
+  show(q(v, "but"), seg(t, P(72, .4), P(72, .55)));
+});
+
+// 73 偽サイトのリレー（3D）
+V(73, v => {
+  const p = panel3d(v, "pair"); pairTags(p);
+  el(p, `<div class="p3tag" data-k="tf" style="color:#ffb3a6;border-color:#a0463a;transform:translate(-50%,-100%)">偽サイト</div>`);
+  el(p, `<div class="p3tag" data-k="tb" style="color:#d1d5db;border-color:#6b6b80;transform:translate(-50%,-100%)">犯人</div>`);
+  el(p, `<div class="p3tag mono" data-k="pk" style="color:#cfe0ff;border-color:#3b82d6;transform:translate(-50%,-100%)">6桁</div>`);
+  el(p, `<div class="p3cap" data-k="c1" style="left:72px;bottom:64px;font-size:46px">スマホは、画面が本物か偽物かを知らない</div>`);
+  el(p, `<div class="p3cap" data-k="c2" style="left:72px;bottom:64px;font-size:46px"><span style="color:#9cc3f0">30秒以内</span>なら、受け取った6桁はそのまま通る</div>`);
+  el(p, `<div class="p3cap" data-k="sms" style="left:72px;top:122px;font-size:30px;color:#9aa7bd">銀行を装ったSMS → 偽のログイン画面へ</div>`);
+}, (v, t) => {
+  use3d(v);
+  const cue = { t0: L(73), keys: "always", ticks: [], relay: { show: L(73) + .3, go: P(74, .5) } };
+  const pos = G3D.pair.draw(t, { ...T3(), cue });
+  drawPairTags(v, pos, t, 4);
+  ["np", "ns"].forEach(k => q(v, k).style.opacity = 1); ["tp", "ts"].forEach(k => q(v, k).style.opacity = 0);
+  tagAt(q(v, "tf"), pos.fake); q(v, "tf").style.opacity = seg(t, cue.relay.show + .5, cue.relay.show + 1);
+  tagAt(q(v, "tb"), pos.bad); q(v, "tb").style.opacity = seg(t, cue.relay.show + .7, cue.relay.show + 1.2);
+  tagAt(q(v, "pk"), pos.pkt); q(v, "pk").style.opacity = t > cue.relay.go && t < cue.relay.go + 5.5 ? 1 : 0;
+  show(q(v, "c1"), seg(t, L(73) + .5, L(73) + 1) * (1 - seg(t, cue.relay.go + 3.5, cue.relay.go + 4)));
+  show(q(v, "c2"), seg(t, cue.relay.go + 4, cue.relay.go + 4.5));
+  show(q(v, "sms"), seg(t, L(74) + .2, L(74) + .6));
+});
+
+// 76 注意喚起とNIST → 確かめるのは人間
+V(76, v => {
+  el(v, `<div class="card" data-k="gov" style="left:300px;top:180px;width:620px;padding:22px 28px;font-size:32px;line-height:1.5;border-color:var(--line)">金融庁・警察庁<br><span class="note" style="font-size:26px">ワンタイムパスワードまで盗んで不正送金する手口に、注意を呼びかけ</span></div>`);
+  el(v, `<div class="card" data-k="nist" style="left:1000px;top:180px;width:620px;padding:22px 28px;font-size:32px;line-height:1.5;border-color:var(--line)">NIST SP 800-63B-4<br><span class="note" style="font-size:26px">使い捨てパスワード（OTP）の認証は「フィッシングに強くない」</span></div>`);
+  el(v, `<div class="card" data-k="you" style="left:460px;top:470px;width:1000px;padding:30px;text-align:center;font-size:44px;line-height:1.5;border-color:var(--acc)">6桁を入れる画面は本物か？<br><span style="color:var(--acc)">確かめるのは、人間の仕事</span></div>`);
+}, (v, t) => {
+  show(q(v, "gov"), seg(t, L(76) + .2, L(76) + .6)); show(q(v, "nist"), seg(t, P(76, .6), P(76, .7)));
+  pop(q(v, "you"), seg(t, L(77) + .3, L(77) + .7));
+});
+
+// 79 うわさの答え
+V(79, v => {
+  el(v, `<div class="card" data-k="bub" style="left:510px;top:130px;width:900px;padding:20px 34px;font-size:38px;line-height:1.5;border-radius:50px;text-align:center">「認証の6桁って、通信して<br>答え合わせしてないらしいよ」</div>`);
+  el(v, `<div class="card" data-k="a" style="left:300px;top:350px;width:620px;padding:22px 26px;font-size:32px;line-height:1.5;border-color:var(--blue)">認証アプリの6桁<br><span style="color:var(--blue);font-size:40px">◯ 本当</span><br><span class="note" style="font-size:24px">最初に合言葉を分けたあとは、同じ計算をするだけ</span></div>`);
+  el(v, `<div class="card" data-k="b" style="left:1000px;top:350px;width:620px;padding:22px 26px;font-size:32px;line-height:1.5;border-color:var(--line)">SMSの6桁<br><span style="color:var(--gray);font-size:40px">✕ ふつうに通信</span><br><span class="note" style="font-size:24px">サーバーが作って、送ってくる</span></div>`);
+  el(v, `<div class="stamp" data-k="half" style="left:770px;top:620px;font-size:60px">半分本当</div>`);
+}, (v, t) => {
+  pop(q(v, "bub"), seg(t, L(79) + .1, L(79) + .5));
+  show(q(v, "a"), seg(t, P(80, .05), P(80, .15))); show(q(v, "b"), seg(t, P(80, .55), P(80, .65)));
+  stamp(q(v, "half"), seg(t, P(80, .85), P(80, .95)));
+});
+
+// 81 話さなくても通じ合う
+V(81, v => {
+  el(v, authApp(500, 220, 220, 380, "app"));
+  el(v, server(1200, 240, 240, 340, "サーバー", "srv"));
+  el(v, `<div class="abs center" data-k="heart" style="left:820px;top:280px;width:280px;font-size:150px;color:var(--acc);line-height:1">♥</div>`);
+  el(v, `<div class="abs center" data-k="lbl" style="left:700px;top:480px;width:520px;font-size:34px;font-weight:700">話さなくても通じ合う</div>`);
+}, (v, t) => {
+  show(q(v, "app"), seg(t, L(81), L(81) + .4)); show(q(v, "srv"), seg(t, L(81) + .1, L(81) + .5)); tickApp(v, "app", t, L(81) - 8, 0);
+  const kh = seg(t, P(81, .3), P(81, .45));
+  pop(q(v, "heart"), kh); q(v, "heart").style.transform += ` scale(${1 + .08 * Math.max(0, Math.sin(t * 6))})`; q(v, "lbl").style.opacity = kh;
+});
+
+// 82 QRコードを見せて → この動画には映せません
+V(82, v => {
+  el(v, qr(810, 150, 280, "qr", 11));
+  const hash = i => { const x = Math.sin(i * 12.9898 + 4.1) * 43758.5453; return x - Math.floor(x); };
+  el(v, `<div class="abs" data-k="mz" style="left:810px;top:150px;width:301px;height:301px;display:flex;flex-wrap:wrap;border-radius:12px;overflow:hidden">${Array.from({ length: 49 }, (_, i) => `<div style="width:43px;height:43px;background:hsl(220,8%,${30 + hash(i) * 60}%)"></div>`).join("")}</div>`);
+  el(v, `<div class="stamp" data-k="ng" style="left:660px;top:250px;font-size:56px">この動画には映せません</div>`);
+  el(v, `<div class="abs center" data-k="m" style="left:240px;right:240px;top:520px;font-size:64px;font-weight:700">QRコードは、<span style="color:var(--acc)">合言葉そのもの</span></div>`);
+  el(v, `<div class="abs center" data-k="cr" style="left:240px;right:240px;top:680px;font-size:26px;font-weight:700;color:var(--gray)">BGM：「昼下がり気分」KK（OpenTracks）</div>`);
+}, (v, t) => {
+  pop(q(v, "qr"), seg(t, P(82, .3), P(82, .5)));
+  q(v, "mz").style.opacity = seg(t, P(83, .1), P(83, .2));
+  stamp(q(v, "ng"), seg(t, P(83, .15), P(83, .27)));
+  pop(q(v, "m"), seg(t, L(84) + .2, L(84) + .6));
+  q(v, "cr").style.opacity = seg(t, E(84), E(84) + .6);
+});
+
+// ---------- 初期化 ----------
+function init(data) {
+  D = data;
+  const root = document.getElementById("views");
+  VIEWS.sort((a, b) => a.from - b.from);
+  VIEWS.forEach((w, i) => { w.el = el(root, `<div class="view"></div>`); w.build(w.el); w.next = VIEWS[i + 1] ? VIEWS[i + 1].from : null; });
+  // .center（横並びのflex）の直下に<br>があると、行が横に並んでしまう。中身を1つのdivに包んで普通の改行にする
+  document.querySelectorAll("#views .center").forEach(e => {
+    if ([...e.childNodes].some(n => n.nodeName === "BR")) { const w = document.createElement("div"); while (e.firstChild) w.appendChild(e.firstChild); e.appendChild(w); }
+  });
+  return VIEWS.length;
+}
+
+// ---------- 2Dの場面を画面いっぱいに広げる ----------
+// 字幕を出さないので、ヘッダーの下〜画面の下端まで使える。場面ごとに「実際に見えている中身の範囲」を測り、
+// その範囲が FIT の枠に収まる最大の倍率で拡大して、枠の中央に置く（場面ごとに座標を手で直さなくて済む）
+const FIT = { x0: 72, x1: 1848, y0: 116, y1: 1036, max: 1.45 };
+function visibleOpacity(e, root) { let o = 1; for (let n = e; n && n !== root; n = n.parentNode) { if (n.nodeType !== 1) continue; const cs = getComputedStyle(n); if (cs.display === "none" || cs.visibility === "hidden") return 0; o *= +cs.opacity; } return o; }
+function visibleBox(v) {
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  const add = (r, m = 0) => { if (r.width < 1 && r.height < 1) return; b.x0 = Math.min(b.x0, r.left - m); b.y0 = Math.min(b.y0, r.top - m); b.x1 = Math.max(b.x1, r.right + m); b.y1 = Math.max(b.y1, r.bottom + m); };
+  // SVGの図形（線の太さは含まれないので少し余白を足す）
+  v.querySelectorAll("path,circle,ellipse,rect,line,polyline,polygon,text,image").forEach(e => { if (visibleOpacity(e, v) > .05) add(e.getBoundingClientRect(), 8); });
+  // HTMLの文字（要素の箱ではなく、文字そのものの範囲）
+  const w = document.createTreeWalker(v, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode());) { if (!n.textContent.trim() || n.parentNode.closest("svg")) continue; if (visibleOpacity(n.parentNode, v) <= .05) continue; const r = document.createRange(); r.selectNodeContents(n); [...r.getClientRects()].forEach(x => add(x)); }
+  // 枠線や背景のあるHTMLの箱（カードなど）
+  v.querySelectorAll("*").forEach(e => { if (e.closest("svg")) return; const cs = getComputedStyle(e); const deco = parseFloat(cs.borderTopWidth) > 0 || (cs.backgroundColor !== "rgba(0, 0, 0, 0)" && cs.backgroundColor !== "transparent") || cs.backgroundImage !== "none"; if (deco && visibleOpacity(e, v) > .05) add(e.getBoundingClientRect(), parseFloat(cs.boxShadow.match(/(\d+)px\s+[^,]*$/)?.[1] || 0)); });
+  return b;
+}
+function fitView(w) {
+  if (w.fit !== undefined) return;
+  w.fit = null;
+  if (w.el.querySelector(".panel3d")) return;          // 3Dはパネル自体が全面なので拡大しない
+  const v = w.el, s = w.from === 0 ? 0 : L(w.from), n = w.next === null ? E(D.E.length - 1) + 1.5 : L(w.next);
+  v.style.transform = ""; v.style.display = "block";
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (let k = 0; k <= 16; k++) { const t = lerp(s + .35, n - .05, k / 16); w.draw(v, t); const x = visibleBox(v); b.x0 = Math.min(b.x0, x.x0); b.y0 = Math.min(b.y0, x.y0); b.x1 = Math.max(b.x1, x.x1); b.y1 = Math.max(b.y1, x.y1); }
+  if (!isFinite(b.x0)) return;
+  const k = Math.min((FIT.x1 - FIT.x0) / (b.x1 - b.x0), (FIT.y1 - FIT.y0) / (b.y1 - b.y0), FIT.max);
+  const tx = (FIT.x0 + FIT.x1) / 2 - k * (b.x0 + b.x1) / 2, ty = (FIT.y0 + FIT.y1) / 2 - k * (b.y0 + b.y1) / 2;
+  w.fit = { k, tx, ty, box: b };
+  v.style.transformOrigin = "0 0"; v.style.transform = `translate(${tx}px, ${ty}px) scale(${k})`;
+}
+
+// 時刻 t に話している（または直前に話した）セリフの番号
+function lastLineBefore(t) { let idx = -1; D.L.forEach((s, i) => { if (s <= t + 1e-6) idx = i; }); return idx; }
+
+// ---------- 1コマ描く ----------
+function setT(t) {
+  let crumb = -1, dark = false;
+  for (const w of VIEWS) {
+    const s = w.from === 0 ? -1 : L(w.from), n = w.next === null ? Infinity : L(w.next);
+    const fadeIn = w.from === 0 ? seg(t, 0, .6) : seg(t, s - .05, s + .3);
+    const fadeOut = n === Infinity ? 0 : seg(t, n - .05, n + .3);   // 最後の画面は消さない（Infinity-Infinity=NaN になるのを避ける）
+    const op = fadeIn * (1 - fadeOut);
+    const on = op > 0.001;
+    if (on) fitView(w);
+    w.el.style.opacity = op; w.el.style.display = on ? "block" : "none";
+    if (on) w.draw(w.el, t);
+    if (t >= s && t < n) { crumb = w.crumb; dark = !!w.el.querySelector(".panel3d"); }
+  }
+  document.body.classList.toggle("dark", dark);
+  const cr = document.getElementById("crumb");
+  cr.style.opacity = crumb >= 0 ? 1 : 0;
+  [...cr.children].forEach((s, i) => s.classList.toggle("on", i === crumb));
+
+  // 字幕（#sub は display:none で出していない。出したくなったら CSS の display:none を外す）
+  const i = lastLineBefore(t), sub = document.getElementById("sub");
+  if (i < 0 || t > D.E[D.E.length - 1] + .6) { sub.style.opacity = 0; return; }
+  sub.style.opacity = 1;
+  const who = D.who[i], color = SPEAKER_COLOR[who] || "var(--gray)";
+  sub.querySelector(".name").textContent = D.names[who] || who;
+  sub.querySelector(".name").style.background = color;
+  sub.style.borderColor = color;
+  sub.querySelector(".text").textContent = D.texts[i];
+}
+</script>
+</body>
+</html>

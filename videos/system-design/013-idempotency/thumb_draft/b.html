@@ -1,0 +1,33 @@
+<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><link rel="stylesheet" href="common.css"></head><body>
+<!-- B: 第3章のひっくり返し。1回しか押していないのに、返事だけが消えて送り直され、硬貨が2枚出る -->
+<svg class="abs" style="left:0;top:0" width="1280" height="720">
+  <defs><marker id="ab" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2F6FE4"/></marker>
+  <marker id="ag" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2BA36B"/></marker></defs>
+  <rect x="0" y="600" width="1280" height="120" fill="#E9EDF3"/>
+  <!-- スマホ -->
+  <rect x="60" y="330" width="170" height="320" rx="30" fill="#1F2937"/>
+  <rect x="72" y="358" width="146" height="264" rx="14" fill="#fff"/>
+  <rect x="88" y="530" width="114" height="52" rx="26" fill="#2F6FE4"/>
+  <!-- サーバー（ラック） -->
+  <rect x="560" y="340" width="170" height="300" rx="14" fill="#1F2937"/>
+  <rect x="580" y="370" width="130" height="58" rx="8" fill="#374151"/><rect x="580" y="448" width="130" height="58" rx="8" fill="#374151"/><rect x="580" y="526" width="130" height="58" rx="8" fill="#374151"/>
+  <circle cx="690" cy="399" r="8" fill="#3CC47E"/><circle cx="690" cy="477" r="8" fill="#3CC47E"/><circle cx="690" cy="555" r="8" fill="#3CC47E"/>
+  <!-- 行き（青）2本：1回目と送り直し -->
+  <line x1="245" y1="400" x2="540" y2="400" stroke="#2F6FE4" stroke-width="14" stroke-linecap="round" marker-end="url(#ab)"/>
+  <!-- 帰り（緑）が途中で切れる -->
+  <line x1="545" y1="560" x2="440" y2="560" stroke="#2BA36B" stroke-width="14" stroke-linecap="round"/>
+  <line x1="350" y1="560" x2="260" y2="560" stroke="#2BA36B" stroke-width="14" stroke-linecap="round" stroke-dasharray="4 22" opacity="0.5"/>
+  <path d="M398,515 L414,545 L382,560 L418,575 L402,600" fill="none" stroke="#E4572E" stroke-width="12" stroke-linejoin="round" stroke-linecap="round"/>
+  <!-- サーバー → 硬貨 -->
+  <line x1="745" y1="490" x2="880" y2="490" stroke="#2F6FE4" stroke-width="14" stroke-linecap="round" marker-end="url(#ab)"/>
+  <!-- 硬貨2枚（2枚目がオレンジ） -->
+  <circle cx="1000" cy="470" r="80" fill="#F2C14E" stroke="#C99A2E" stroke-width="8"/>
+  <circle cx="1150" cy="500" r="80" fill="#E4572E" stroke="#B8401F" stroke-width="8"/>
+</svg>
+<div class="abs t" style="left:950px;top:428px;width:100px;text-align:center;font-size:76px;color:#8A6416">¥</div>
+<div class="abs t" style="left:1100px;top:458px;width:100px;text-align:center;font-size:76px;color:#fff">¥</div>
+<div class="abs t" style="left:1090px;top:592px;width:120px;text-align:center;font-size:36px;color:#E4572E">2枚目</div>
+<div class="abs t" style="left:296px;top:610px;font-size:34px;color:#E4572E">返事が消えた</div>
+<div class="abs t stroke" style="left:56px;top:40px;font-size:88px">1回しか押してないのに</div>
+<div class="abs t stroke" style="left:50px;top:160px;font-size:128px"><span class="acc">2回</span>引かれた？</div>
+</body></html>

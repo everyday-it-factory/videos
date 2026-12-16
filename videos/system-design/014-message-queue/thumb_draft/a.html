@@ -1,0 +1,31 @@
+<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><link rel="stylesheet" href="common.css"></head><body>
+<!-- A（決定）: 題名どおりの問い。右に抽象化したスマホ（「ご注文ありがとうございます」がすぐ出る）と、遅れて届く封筒（冒頭の画面と同じ絵） -->
+<svg class="abs" style="left:0;top:0" width="1280" height="720">
+  <rect x="0" y="560" width="1280" height="160" fill="#E9EDF3"/>
+  <!-- スマホ -->
+  <rect x="760" y="60" width="280" height="600" rx="46" fill="#1F2937"/>
+  <rect x="778" y="102" width="244" height="516" rx="22" fill="#fff"/>
+  <rect x="860" y="76" width="80" height="12" rx="6" fill="#4B5563"/>
+  <!-- すぐ出る「完了」のチェック -->
+  <circle cx="900" cy="230" r="64" fill="#2E9E5B"/>
+  <path d="M868 230 l22 24 l44 -48" fill="none" stroke="#fff" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- 遅れて届く封筒 -->
+  <g transform="translate(1060,400)">
+    <rect x="0" y="0" width="180" height="124" rx="14" fill="#fff" stroke="#E4572E" stroke-width="8"/>
+    <path d="M8 10 L90 72 L172 10" fill="none" stroke="#E4572E" stroke-width="8" stroke-linejoin="round"/>
+  </g>
+  <!-- 時計（少しあと） -->
+  <circle cx="1150" cy="300" r="52" fill="#fff" stroke="#1F2937" stroke-width="8"/>
+  <path d="M1150 300 L1150 266 M1150 300 L1176 312" stroke="#1F2937" stroke-width="8" stroke-linecap="round"/>
+</svg>
+<div class="abs t" style="left:778px;top:318px;width:244px;text-align:center;font-size:34px">ご注文</div>
+<div class="abs t" style="left:778px;top:362px;width:244px;text-align:center;font-size:34px">ありがとう</div>
+<div class="abs t" style="left:778px;top:406px;width:244px;text-align:center;font-size:34px">ございます</div>
+<div class="abs t" style="left:800px;top:500px;width:200px;text-align:center;font-size:40px;color:#2E9E5B">すぐ</div>
+<div class="abs t" style="left:1050px;top:536px;width:200px;text-align:center;font-size:40px;color:#E4572E">少しあと</div>
+<div class="abs" style="left:56px;top:34px"><span class="tag">システムデザイン</span></div>
+<div class="abs t stroke" style="left:56px;top:124px;font-size:92px">注文メールが</div>
+<div class="abs t stroke" style="left:50px;top:236px;font-size:118px"><span class="acc">少し遅れて</span></div>
+<div class="abs t stroke" style="left:50px;top:378px;font-size:118px">届くのは？</div>
+<div class="abs" style="left:60px;top:568px"><span class="tag navy">メッセージキューと非同期処理</span></div>
+</body></html>

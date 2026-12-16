@@ -1,0 +1,11 @@
+* { margin:0; padding:0; box-sizing:border-box; }
+body { width:1280px; height:720px; overflow:hidden; font-family:"Noto Sans CJK JP",sans-serif; color:#1F2937; position:relative; background:#F7F8FA; }
+.abs { position:absolute; }
+.stroke { text-shadow:7px 7px 0 #fff,-7px -7px 0 #fff,7px -7px 0 #fff,-7px 7px 0 #fff,0 7px 0 #fff,7px 0 0 #fff,0 -7px 0 #fff,-7px 0 0 #fff; }
+.acc { color:#E4572E; }
+.blue { color:#2F6FE4; }
+.tag { display:inline-block; padding:8px 22px; border-radius:14px; font-size:40px; font-weight:900; color:#fff; background:#E4572E; white-space:nowrap; }
+.tag.navy { background:#1F2937; }
+.t { font-weight:900; white-space:nowrap; line-height:1.15; }
+.tag.green { background:#2E9E5B; }
+.green { color:#2E9E5B; }

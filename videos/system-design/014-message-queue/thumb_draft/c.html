@@ -1,0 +1,24 @@
+<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><link rel="stylesheet" href="common.css"></head><body>
+<!-- C: 7章の壊れ方「保存と積むの間で落ちる」。注文の表には行があるのに、封筒は×。意外さで引く -->
+<svg class="abs" style="left:0;top:0" width="1280" height="720">
+  <rect x="0" y="560" width="1280" height="160" fill="#E9EDF3"/>
+  <!-- 注文の表（データベース） -->
+  <ellipse cx="1110" cy="110" rx="110" ry="32" fill="#2F6FE4"/>
+  <rect x="1000" y="110" width="220" height="200" fill="#2F6FE4"/>
+  <ellipse cx="1110" cy="310" rx="110" ry="32" fill="#2F6FE4"/>
+  <ellipse cx="1110" cy="110" rx="110" ry="32" fill="#5B8EEB"/>
+  <path d="M1040 190 l26 28 l52 -56" fill="none" stroke="#fff" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- 封筒と大きな× -->
+  <g transform="translate(1040,420)">
+    <rect x="0" y="0" width="200" height="136" rx="14" fill="#fff" stroke="#9CA3AF" stroke-width="8"/>
+    <path d="M8 10 L100 80 L192 10" fill="none" stroke="#9CA3AF" stroke-width="8" stroke-linejoin="round"/>
+  </g>
+  <path d="M1080 430 L1200 550 M1200 430 L1080 550" stroke="#E4572E" stroke-width="20" stroke-linecap="round"/>
+</svg>
+<div class="abs t" style="left:1000px;top:236px;width:220px;text-align:center;font-size:44px;color:#fff">注文あり</div>
+<div class="abs t" style="left:1040px;top:566px;width:200px;text-align:center;font-size:40px;color:#E4572E">メールなし</div>
+<div class="abs" style="left:56px;top:34px"><span class="tag">システムデザイン</span></div>
+<div class="abs t stroke" style="left:56px;top:130px;font-size:100px">注文はあるのに</div>
+<div class="abs t stroke" style="left:50px;top:262px;font-size:100px"><span class="acc">メールが来ない？</span></div>
+<div class="abs" style="left:60px;top:568px"><span class="tag navy">メッセージキューと送信箱</span></div>
+</body></html>

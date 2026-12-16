@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<script type="importmap">{"imports":{
+  "three": "../../../node_modules/three/build/three.module.js",
+  "three/addons/": "../../../node_modules/three/examples/jsm/"}}</script>
+<script type="module" src="scene3d.js"></script>
+<!--
+  動画003「スマホは会話を盗み聞きしてる？」の画面（雛形 videos/everyday-it/_template から作成）。render.py が init(data) でデータを渡し、setT(秒) で1コマずつ描く。
+  画面の主役は映像。2人の会話は映像の説明に徹する。字幕は画面に出さない（audio/subtitles.srt をYouTubeの字幕として上げる）
+
+  - 画面（VIEWS）: 「何番目のセリフから表示するか(from)」と、組み立て(build)・描画(draw)の組。
+      V(from, build, draw, crumb) で足す。次の画面の from が来たら 0.35秒でクロスフェードして切り替わる。
+      時刻は L(i)=セリフiの開始, E(i)=終了, P(i,割合)=セリフiの途中 で書く。音声を作り直しても図が追従する。
+      セリフの番号は台本の「解:」「聞:」の行を上から 0, 1, 2… と数えたもの（audio/timeline.json の並び）
+  - 3Dの場面は scene3d.js。canvas をパネル（.panel3d）に入れて G3D.<場面>.draw(t, T3()) を呼ぶ
+  - 配置の決まり: 図は x120〜1800・y100〜860 に描けば、fitView() が場面ごとに画面いっぱい（FIT の枠）へ自動で拡大する。
+    3Dのパネルは画面全体（1920x1080）。3Dの上の文字は、上のヘッダーを避けて top:110px より下に置く
+  - 動きはすべて t（秒）から計算する（同じ t なら毎回同じ絵になる。1コマずつ撮影するため）
+-->
+<style>
+  :root { --ink:#1F2937; --gray:#6B7280; --line:#C9CED6; --acc:#E4572E; --acc-t:#FDECE7; --blue:#2F6FB0; --blue-t:#E8F0FA;
+          --green:#2E8B57; --green-t:#E6F4EC; --bg:#F7F8FA; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { width:1920px; height:1080px; overflow:hidden; background:var(--bg); font-family:"Noto Sans CJK JP","Noto Sans JP",sans-serif; color:var(--ink); }
+  .mono { font-family:"DejaVu Sans Mono","Noto Sans CJK JP",monospace; }
+  .view { position:absolute; inset:0; opacity:0; }
+  .abs { position:absolute; }
+  .center { display:flex; align-items:center; justify-content:center; text-align:center; }
+  .h1 { position:absolute; left:0; right:0; top:120px; text-align:center; font-size:58px; font-weight:700; }
+  .card { position:absolute; background:#fff; border:4px solid var(--ink); border-radius:24px; font-weight:700; }
+  .hl { border-color:var(--acc) !important; box-shadow:0 0 0 10px var(--acc-t); }
+  .note { font-size:28px; color:var(--gray); font-weight:700; }
+  .pill { display:inline-block; padding:4px 18px; border-radius:999px; font-size:24px; font-weight:700; color:#fff; }
+  /* 章タイトルと道しるべ（今どの章かを右上に出す。V の4つ目の引数 crumb で光らせる番号を指定） */
+  #chapter { position:absolute; left:56px; top:40px; font-size:30px; font-weight:700; color:var(--gray); letter-spacing:.04em; }
+  #crumb { position:absolute; right:48px; top:36px; display:flex; gap:10px; }
+  #crumb span { font-size:22px; font-weight:700; padding:6px 16px; border-radius:999px; background:#fff; border:2px solid var(--line); color:var(--gray); }
+  #crumb span.on { background:var(--acc); border-color:var(--acc); color:#fff; }
+  /* 字幕（画面には出さない。出したくなったら display:none を外す） */
+  #sub { display:none; position:absolute; left:240px; right:240px; bottom:44px; min-height:128px; background:#fff; border:3px solid var(--line);
+         border-radius:20px; padding:20px 34px 22px; font-size:38px; line-height:1.45; font-weight:700; }
+  #sub .name { position:absolute; top:-24px; left:26px; font-size:24px; color:#fff; padding:3px 18px; border-radius:999px; }
+  /* 3Dのパネル（画面全体。大きさは scene3d.js の W, H と同じ）。上のヘッダーは3Dの上に重なる */
+  .panel3d { position:absolute; left:0; top:0; width:1920px; height:1080px; overflow:hidden; background:#070d1c; }
+  body.dark #chapter { color:#9aa7bd; }
+  .panel3d canvas { display:block; }
+  .p3cap { position:absolute; font-weight:700; color:#fff; text-shadow:0 2px 10px rgba(0,0,0,.6); }
+  .p3tag { position:absolute; font-weight:700; font-size:30px; padding:6px 18px; border-radius:12px; background:rgba(7,13,28,.75); border:2px solid; white-space:nowrap; }
+</style>
+</head>
+<body>
+<svg id="defs" width="0" height="0" style="position:absolute"><defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#6B7280"/></marker>
+  <marker id="ahA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#E4572E"/></marker></defs></svg>
+<div id="views"></div>
+<div id="chapter">スマホは会話を盗み聞きしてる？</div>
+<div id="crumb"><span>マイク</span><span>広告の手がかり</span><span>おすすめ</span><span>脳のクセ</span></div>
+<div id="sub"><span class="name"></span><span class="text"></span></div>
+
+<script>
+const FPS = 30;
+let D = null;
+// 字幕の色（話者の記号ごと。voices.json の記号と合わせる）
+const SPEAKER_COLOR = { "解": "var(--blue)", "聞": "var(--acc)" };
+
+// ---------- 小道具 ----------
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ease = x => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const seg = (t, a, b) => ease((t - a) / (b - a));       // a秒〜b秒で 0→1 に変わる（なめらかに）
+const lerp = (a, b, k) => a + (b - a) * k;
+function rng(seed) { return () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; }; }
+const L = i => D.L[i], E = i => D.E[i], P = (i, f) => D.L[i] + (D.E[i] - D.L[i]) * f;
+// 出現: 不透明度と、下からふわっと / 拡大しながら
+function show(e, k, dy = 24) { e.style.opacity = k; e.style.transform = `translateY(${(1 - k) * dy}px)`; }
+function pop(e, k) { e.style.opacity = k; e.style.transform = `scale(${0.85 + 0.15 * k})`; }
+// 要素を作る
+function el(parent, html) { const w = document.createElement("div"); w.innerHTML = html.trim(); const e = w.firstChild; parent.appendChild(e); return e; }
+function svg(parent, w, h, inner) { return el(parent, `<svg class="abs" style="left:0;top:0" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${inner}</svg>`); }
+const q = (v, k) => v.querySelector(`[data-k="${k}"]`);
+const qa = (v, k) => [...v.querySelectorAll(`[data-k="${k}"]`)];
+// 矢印（先端の部品は <body> 直下の svg#defs に1つだけ置く。同じidが複数あると、非表示の画面の定義が使われて先端が消えるため）
+const arrowSvg = (d, key, acc = false, dash = false) =>
+  `<path data-k="${key}" d="${d}" stroke="${acc ? "var(--acc)" : "var(--gray)"}" stroke-width="6" fill="none" ${dash ? 'stroke-dasharray="14 10"' : ""} marker-end="url(#${acc ? "ahA" : "ah"})"/>`;
+
+// ---------- 画面の定義 ----------
+const VIEWS = [];
+function V(from, build, draw, crumb = -1) { VIEWS.push({ from, build, draw, crumb }); }
+
+// 3Dのパネル（canvas は scene3d.js が作ったものを入れる）
+function panel3d(v, key) { const p = el(v, `<div class="panel3d"></div>`); p.appendChild(G3D[key].canvas); v.p3 = { p, key }; return p; }
+function use3d(v) { const c = G3D[v.p3.key].canvas; if (c.parentNode !== v.p3.p) v.p3.p.insertBefore(c, v.p3.p.firstChild); }
+const T3 = () => ({ L, E, P });
+// 3Dの上に重ねるラベル。pos は toPanel() の結果（パネル内の座標）
+function tagAt(e, pos, dx = 0, dy = 0) { e.style.left = (pos.x + dx) + "px"; e.style.top = (pos.y + dy) + "px"; }
+
+// ===== 動画003の画面 =====
+// 3Dの色の意味（scene3d.js と同じ）: 青 = 音、オレンジ = 広告と、広告につながる手がかり
+
+// ---------- 部品 ----------
+const MAP = ["マイク", "広告の手がかり", "おすすめ", "脳のクセ"];
+function buildMap(v, y = 400, captions = null) {
+  MAP.forEach((n, i) => {
+    el(v, `<div class="card center" data-k="box" style="left:${150 + i * 420}px;top:${y}px;width:360px;height:150px;font-size:42px">${n}</div>`);
+    if (i < 3) el(v, `<div class="abs" data-k="arr" style="left:${150 + i * 420 + 368}px;top:${y + 38}px;font-size:52px;color:var(--gray);font-weight:700">→</div>`);
+    if (captions) el(v, `<div class="abs" data-k="cap" style="left:${150 + i * 420 - 10}px;top:${y + 180}px;width:380px;text-align:center;font-size:30px;font-weight:700;color:var(--acc);line-height:1.45">${captions[i]}</div>`);
+  });
+}
+function mapGlow(from, idx, extra) {
+  V(from, v => { el(v, `<div class="h1">今日の順番</div>`); buildMap(v, extra ? 300 : 400); if (extra) extra.build(v); }, (v, t) => {
+    qa(v, "box").forEach((b, i) => {
+      const k = i === idx ? seg(t, L(from) + .2, L(from) + .6) : 0;
+      b.classList.toggle("hl", k > .5);
+      b.style.transform = `scale(${1 + .08 * k})`;
+      b.style.opacity = i === idx ? 1 : lerp(1, .35, seg(t, L(from) + .2, L(from) + .6));
+    });
+    if (extra) extra.draw(v, t);
+  }, idx);
+}
+// 寝かせていない、正面から見たスマホ（2Dの図用）
+function phone2d(x, y, w, h, inner = "", key = "") {
+  return `<div class="abs" ${key ? `data-k="${key}"` : ""} style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;border-radius:${w * .16}px;background:#fff;border:6px solid var(--ink);padding:${w * .1}px ${w * .07}px;overflow:hidden">${inner}</div>`;
+}
+function feedCard(text = "", hl = false, key = "", extra = "") {
+  return `<div ${key ? `data-k="${key}"` : ""} style="height:80px;margin-bottom:12px;border-radius:12px;border:3px solid ${hl ? "var(--acc)" : "var(--line)"};background:${hl ? "var(--acc-t)" : "#fff"};padding:10px 14px;font-size:24px;font-weight:700;color:var(--acc);${extra}">
+    ${text || `<div style="height:12px;width:70%;background:#E5E7EB;border-radius:6px;margin-top:8px"></div><div style="height:12px;width:45%;background:#E5E7EB;border-radius:6px;margin-top:12px"></div>`}</div>`;
+}
+const flowBox = (x, y, w, k, html, extra = "") =>
+  `<div class="card center" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;height:150px;font-size:34px;line-height:1.35;${extra}">${html}</div>`;
+
+// 0 つかみ（3D: 暗い部屋。声の波紋がスマホに届く → 次の日、広告が浮かぶ）
+V(0, v => {
+  const p = panel3d(v, "room");
+  el(p, `<div class="p3tag" data-k="vl" style="border-color:#7fb0ff;color:#cfe0ff;transform:translate(-50%,-100%)">声</div>`);
+  el(p, `<div class="p3tag" data-k="vr" style="border-color:#7fb0ff;color:#cfe0ff;transform:translate(-50%,-100%)">声</div>`);
+  el(p, `<div class="p3tag" data-k="me" style="border-color:#7fb0ff;color:#cfe0ff;transform:translate(-50%,0)">スリープ中のスマホ</div>`);
+  el(p, `<div class="p3cap" data-k="day" style="left:72px;top:118px;font-size:42px">次の日</div>`);
+  el(p, `<div class="p3tag" data-k="ad" style="border-color:${"#E4572E"};color:#ffd9cc;transform:translate(-50%,-100%)">ゲーミングチェアのポスト</div>`);
+}, (v, t) => {
+  use3d(v);
+  const r = G3D.room.draw(t, T3());
+  const k1 = seg(t, .4, 1) * (1 - seg(t, P(0, .6), P(0, .68)));
+  tagAt(q(v, "vl"), r.voiceL); tagAt(q(v, "vr"), r.voiceR); q(v, "vl").style.opacity = q(v, "vr").style.opacity = k1;
+  tagAt(q(v, "me"), r.me); q(v, "me").style.opacity = seg(t, .8, 1.4) * (1 - seg(t, P(0, .6), P(0, .68)));
+  q(v, "day").style.opacity = seg(t, P(0, .62), P(0, .72));
+  tagAt(q(v, "ad"), r.ad); q(v, "ad").style.opacity = seg(t, P(0, .88), P(0, .98));
+});
+
+// 3 「聞いています」と売った会社まで
+V(3, v => {
+  el(v, `<div class="card" data-k="a" style="left:220px;top:260px;width:660px;padding:34px;text-align:center;font-size:40px;line-height:1.5"><div class="note">あったこと 1</div>実際に確かめた研究</div>`);
+  el(v, `<div class="card" data-k="b" style="left:960px;top:260px;width:740px;padding:34px;text-align:center;font-size:38px;line-height:1.5;border-color:var(--acc)"><div class="note">あったこと 2</div>「会話を聞いて広告に使えます」<br>と売った会社</div>`);
+}, (v, t) => { show(q(v, "a"), seg(t, L(3) + .2, L(3) + .6)); show(q(v, "b"), seg(t, P(3, .4), P(3, .5))); });
+
+// 5 今日の順番
+V(5, v => { el(v, `<div class="h1">今日の順番</div>`); buildMap(v); }, (v, t) => {
+  qa(v, "box").forEach((b, i) => show(b, seg(t, P(5, .38 + i * .12), P(5, .44 + i * .12)), 30));
+  qa(v, "arr").forEach((a, i) => a.style.opacity = seg(t, P(5, .44 + i * .12), P(5, .5 + i * .12)));
+});
+
+// 6 章1の入り口
+mapGlow(6, 0, {
+  build: v => el(v, `<div class="card center" data-k="qq" style="left:460px;top:560px;width:1000px;height:120px;font-size:38px;border-color:var(--line)">スリープ中のマイクは、止まっている？</div>`),
+  draw: (v, t) => show(q(v, "qq"), seg(t, P(6, .3), P(6, .45))),
+});
+
+// 7 合言葉を待っている
+V(7, v => {
+  el(v, `<div class="card center" data-k="say" style="left:330px;top:300px;width:460px;height:140px;font-size:52px;border-radius:70px">「Hey Siri」</div>`);
+  el(v, phone2d(1000, 200, 260, 480, `<div class="center" style="height:100%;font-size:28px;font-weight:700;color:var(--gray)">スリープ中</div>`, "ph"));
+  svg(v, 1920, 1080, `<g data-k="wave">${[0, 1, 2].map(i => `<path d="M ${830 + i * 50} 310 Q ${858 + i * 50} 370 ${830 + i * 50} 430" stroke="var(--blue)" stroke-width="9" fill="none" stroke-linecap="round"/>`).join("")}</g>`);
+  el(v, `<div class="abs" data-k="ear" style="left:1320px;top:330px;width:400px;font-size:40px;font-weight:700;color:var(--blue);line-height:1.45">マイクは<br>合言葉を<br>待っている</div>`);
+}, (v, t) => {
+  show(q(v, "ph"), seg(t, L(7) + .2, L(7) + .6));
+  const k = seg(t, P(7, .25), P(7, .35)); pop(q(v, "say"), k);
+  q(v, "wave").style.opacity = k * (.6 + .4 * Math.sin(t * 6));
+  show(q(v, "ear"), seg(t, P(7, .6), P(7, .7)));
+}, 0);
+
+// 8 3D: スマホの中（マイク → 小さなチップ → 本体）
+V(8, v => {
+  const p = panel3d(v, "siri");
+  el(p, `<div class="p3cap" data-k="ttl" style="left:72px;top:118px;font-size:38px">スマホの中</div>`);
+  el(p, `<div class="p3tag" data-k="mic" style="border-color:#7fb0ff;color:#cfe0ff;transform:translate(-50%,0)">マイク</div>`);
+  el(p, `<div class="p3tag" data-k="flow" style="border-color:#7fb0ff;color:#cfe0ff;font-size:26px;transform:translate(-10%,0)">音 → 1秒に16,000個の数値</div>`);
+  el(p, `<div class="p3tag" data-k="aop" style="border-color:#7fb0ff;color:#cfe0ff;transform:translate(-50%,-100%);text-align:center;line-height:1.35">小さなチップ（AOP）<br><span style="font-size:24px">いつも起きている見張り番</span></div>`);
+  el(p, `<div class="p3tag" data-k="cpu" style="border-color:#7fb0ff;color:#cfe0ff;transform:translate(-50%,-100%);text-align:center;line-height:1.35">本体のプロセッサ<br><span data-k="cpus" style="font-size:24px">ふだんは眠っている</span></div>`);
+  el(p, `<div class="p3cap" data-k="key" style="left:72px;bottom:60px;font-size:32px;color:#cfe0ff">合言葉っぽいときだけ、本体が確かめ直す</div>`);
+  el(p, `<div class="p3cap" data-k="bat" style="right:72px;bottom:60px;font-size:32px;color:#ffd9cc">待つ係だけを小さなチップに → 電池を節約</div>`);
+}, (v, t) => {
+  use3d(v);
+  const r = G3D.siri.draw(t, T3());
+  q(v, "ttl").style.opacity = seg(t, L(8), L(8) + .5);
+  [["mic", r.mic, P(8, .15)], ["flow", r.flow, P(8, .35)], ["aop", r.aop, P(8, .6)], ["cpu", r.cpu, L(10)]].forEach(([k, pos, at]) => {
+    tagAt(q(v, k), pos); q(v, k).style.opacity = seg(t, at, at + .5);
+  });
+  q(v, "cpus").textContent = t > P(11, .7) ? "確認係が確かめ直す" : "ふだんは眠っている";
+  q(v, "key").style.opacity = seg(t, P(11, .3), P(11, .5)) * (1 - seg(t, L(13), L(13) + .4));
+  q(v, "bat").style.opacity = seg(t, P(13, .5), P(13, .65));
+}, 0);
+
+// 14 誤検知の流れ
+V(14, v => {
+  el(v, `<div class="h1" data-k="h">誤検知：合言葉ではない音を、合言葉と聞き間違える</div>`);
+  el(v, flowBox(200, 330, 420, "a", `<div>合言葉に<br>似た音</div>`));
+  el(v, flowBox(750, 330, 420, "b", `<div>合言葉だと<br>聞き間違える</div>`));
+  el(v, flowBox(1300, 330, 420, "c", `<div>起動して<br>録音が送られる</div>`, "border-color:var(--acc)"));
+  svg(v, 1920, 1080, arrowSvg("M 630 405 L 735 405", "a1") + arrowSvg("M 1180 405 L 1285 405", "a2", true));
+}, (v, t) => {
+  show(q(v, "h"), seg(t, L(15), L(15) + .5));
+  const ks = [P(15, .2), P(15, .45), P(15, .7)];
+  ["a", "b", "c"].forEach((k, i) => show(q(v, k), seg(t, ks[i], ks[i] + .4)));
+  q(v, "a1").style.opacity = seg(t, ks[1], ks[1] + .3); q(v, "a2").style.opacity = seg(t, ks[2], ks[2] + .3);
+}, 0);
+
+// 16 和解（違法行為は認めていない）
+V(16, v => {
+  const c = (x, k, who, when, amt) => el(v, `<div class="card" data-k="${k}" style="left:${x}px;top:140px;width:620px;height:320px;padding:28px;text-align:center"><div style="font-size:40px">${who}</div>
+    <div class="note" style="margin-top:6px">${when}</div><div class="mono" style="font-size:68px;color:var(--acc);margin-top:10px">${amt}</div><div data-k="${k}x" style="font-size:28px;color:var(--gray);margin-top:8px">違法行為は認めていない</div></div>`);
+  c(290, "ap", "Apple", "2025年1月　集団訴訟で和解", "9,500万ドル");
+  c(1010, "go", "Google", "2026年　同じ種類の訴訟で和解に合意", "6,800万ドル");
+  el(v, `<div class="abs" data-k="st" style="left:290px;top:485px;width:620px;text-align:center;font-size:28px;font-weight:700;color:var(--blue);line-height:1.5">Siriのデータを広告のプロフィール作りに<br>使ったことはない（Appleの声明）</div>`);
+  el(v, `<div class="card" data-k="ok" style="left:290px;top:620px;width:620px;padding:22px;text-align:center;font-size:31px;border-color:var(--acc)">問われた：聞き間違えて録音が送られた</div>`);
+  el(v, `<div class="card" data-k="ng" style="left:1010px;top:620px;width:620px;padding:22px;text-align:center;font-size:31px;color:var(--gray);border-color:var(--line)"><s>ずっと盗み聞きしていた</s></div>`);
+}, (v, t) => {
+  show(q(v, "ap"), seg(t, L(16) + .2, L(16) + .7)); show(q(v, "go"), seg(t, P(16, .55), P(16, .65)));
+  const k = seg(t, L(18) + .2, L(18) + .8); q(v, "apx").style.opacity = q(v, "gox").style.opacity = k;
+  show(q(v, "st"), seg(t, P(18, .2), P(18, .3)));
+  show(q(v, "ok"), seg(t, P(18, .55), P(18, .65))); show(q(v, "ng"), seg(t, P(18, .8), P(18, .9)));
+}, 0);
+
+// 19 マイクの許可と使用中の表示
+V(19, v => {
+  el(v, `<div class="card" data-k="dlg" style="left:300px;top:230px;width:620px;padding:34px;text-align:center;border-color:var(--line)">
+    <div style="font-size:36px;line-height:1.5">「○○」がマイクへの<br>アクセスを求めています</div>
+    <div style="display:flex;gap:18px;margin-top:28px"><div class="center" style="flex:1;height:70px;border-radius:12px;background:#EEF1F5;font-size:30px">許可しない</div><div class="center" style="flex:1;height:70px;border-radius:12px;background:var(--blue-t);color:var(--blue);font-size:30px">許可</div></div></div>`);
+  el(v, `<div class="abs" data-k="dl" style="left:300px;top:540px;width:620px;text-align:center;font-size:34px;font-weight:700">許可がないと、マイクに触れない</div>`);
+  const ph = (x, k, color, shape, label) => el(v, `<div class="abs" data-k="${k}" style="left:${x}px;top:180px;width:250px">${phone2d(0, 0, 250, 440, `<div style="position:absolute;right:24px;top:20px;width:${shape}px;height:18px;border-radius:9px;background:${color}"></div>`)}
+    <div class="abs" style="left:-30px;top:460px;width:310px;text-align:center;font-size:28px;font-weight:700;line-height:1.4">${label}</div></div>`);
+  ph(1080, "ios", "#F28C28", 18, "iPhone（iOS 14以降）<br><span style='color:#F28C28'>オレンジの点</span>");
+  ph(1420, "and", "#2E8B57", 46, "Android（12以降）<br><span style='color:var(--green)'>緑の表示</span>");
+  el(v, `<div class="abs" data-k="m" style="left:300px;top:640px;width:620px;text-align:center;font-size:36px;font-weight:700;color:var(--acc)">使っている間は、画面に出る</div>`);
+}, (v, t) => {
+  pop(q(v, "dlg"), seg(t, P(20, .05), P(20, .15))); show(q(v, "dl"), seg(t, P(20, .25), P(20, .35)));
+  show(q(v, "ios"), seg(t, P(20, .55), P(20, .65))); show(q(v, "and"), seg(t, P(20, .75), P(20, .85)));
+  show(q(v, "m"), seg(t, L(21), L(21) + .4));
+}, 0);
+
+// 22 1万7260個のアプリ（ノースイースタン大学）
+V(22, v => {
+  el(v, `<div class="abs center" data-k="q" style="left:240px;right:240px;top:330px;font-size:72px;font-weight:700">本当に、聞いていない？</div>`);
+  el(v, `<div class="abs" data-k="who" style="left:300px;top:130px;font-size:34px;font-weight:700;color:var(--gray)">ノースイースタン大学の研究チーム（2018年）</div>`);
+  el(v, `<div class="abs" data-k="what" style="left:300px;top:190px;font-size:40px;font-weight:700">カメラかマイクの権限を求めるAndroidアプリを、自動で操作</div>`);
+  v.cells = [];
+  for (let i = 0; i < 330; i++) v.cells.push(el(v, `<div class="abs" style="left:${300 + (i % 33) * 40}px;top:${280 + Math.floor(i / 33) * 34}px;width:30px;height:26px;border-radius:7px;background:var(--blue-t);border:2px solid var(--blue)"></div>`));
+  el(v, `<div class="abs" data-k="num" style="left:300px;top:640px"><span class="mono" data-k="n" style="font-size:100px;font-weight:700;color:var(--acc)">0</span><span style="font-size:46px;font-weight:700"> 個</span></div>`);
+}, (v, t) => {
+  q(v, "q").style.opacity = seg(t, L(22) + .1, L(22) + .5) * (1 - seg(t, L(23), L(23) + .4));
+  show(q(v, "who"), seg(t, P(23, .25), P(23, .35))); show(q(v, "what"), seg(t, P(23, .45), P(23, .55)));
+  const k = seg(t, P(23, .6), E(23));
+  v.cells.forEach((c, i) => c.style.opacity = k * 330 > i ? 1 : 0);
+  q(v, "num").style.opacity = seg(t, P(23, .6), P(23, .65));
+  q(v, "n").textContent = Math.round(17260 * k).toLocaleString();
+}, 0);
+
+// 24 見つかったもの・見つからなかったもの
+V(24, v => {
+  el(v, `<div class="h1">17,260個を調べた結果</div>`);
+  el(v, `<div class="card" data-k="a" style="left:240px;top:240px;width:680px;padding:34px;text-align:center;border-color:var(--line)"><div style="font-size:36px;line-height:1.5">音声をこっそり送るアプリ</div><div data-k="ar" style="font-size:60px;color:var(--gray);margin-top:18px">見つからず</div></div>`);
+  el(v, `<div class="card" data-k="b" style="left:1000px;top:240px;width:680px;padding:34px;text-align:center;border-color:var(--acc)"><div style="font-size:34px;line-height:1.5">画面のスクリーンショットや録画を<br>知らせずに外部の会社へ送るアプリ</div><div style="font-size:60px;color:var(--acc);margin-top:18px">見つかった</div></div>`);
+  el(v, `<div class="abs" data-k="pw" style="left:1000px;top:560px;width:680px;text-align:center;font-size:32px;font-weight:700;color:var(--acc)">画面には、パスワードやカード番号も映りうる</div>`);
+  el(v, `<div class="note abs" data-k="nt" style="left:240px;right:240px;top:690px;text-align:center;font-size:32px">ただし対象はAndroidだけ。「聞いていない」と証明したわけではない</div>`);
+}, (v, t) => {
+  show(q(v, "a"), seg(t, L(24) + .5, L(24) + 1)); show(q(v, "b"), seg(t, P(24, .55), P(24, .65))); q(v, "ar").style.opacity = seg(t, P(24, .3), P(24, .38));
+  show(q(v, "pw"), seg(t, L(26) + .2, L(26) + .7)); show(q(v, "nt"), seg(t, P(26, .6), P(26, .7)));
+}, 0);
+
+// 27 Wanderaの実験（2つの部屋）
+V(27, v => {
+  el(v, `<div class="abs" data-k="who" style="left:240px;top:120px;font-size:36px;font-weight:700;color:var(--gray)">Wanderaの実験（2019年）　3日間くらべる</div>`);
+  const room = (x, k, title, sound) => el(v, `<div class="card" data-k="${k}" style="left:${x}px;top:200px;width:680px;height:340px;border-color:var(--line)">
+    <div class="center" style="height:80px;font-size:38px">${title}</div>${phone2d(300, 110, 110, 200, "")}
+    ${sound ? `<div class="abs center" style="left:70px;top:130px;width:150px;height:150px;border-radius:50%;background:var(--acc-t);font-size:30px;color:var(--acc);line-height:1.3">CM<br>1日30分</div>` : ""}</div>`);
+  room(240, "a", "ペットフードのCMを流す部屋", true);
+  room(1000, "b", "静かな部屋", false);
+  el(v, `<div class="card" data-k="r" style="left:240px;top:590px;width:1440px;padding:26px;text-align:center;font-size:38px;border-color:var(--blue)">ペットフードの広告は出ず　／　通信量・電池の減り方にもほとんど差なし</div>`);
+}, (v, t) => {
+  show(q(v, "who"), seg(t, L(27) + .2, L(27) + .7));
+  show(q(v, "a"), seg(t, P(27, .45), P(27, .55))); show(q(v, "b"), seg(t, P(27, .7), P(27, .8)));
+  show(q(v, "r"), seg(t, L(29) + .2, L(29) + .7));
+}, 0);
+
+// 30 一日中送ると何GB？
+V(30, v => {
+  el(v, `<div class="h1" style="top:110px;font-size:54px">会話を一日中送ると…</div>`);
+  el(v, `<div class="abs mono" data-k="f" style="left:240px;top:210px;font-size:34px;font-weight:700;color:var(--gray)">16,000個/秒 × 2バイト × 86,400秒（1日）</div>`);
+  el(v, `<div class="abs" data-k="l1" style="left:240px;top:290px;font-size:32px;font-weight:700">無圧縮のまま</div>`);
+  el(v, `<div class="abs" style="left:240px;top:340px;width:1160px;height:76px"><div data-k="b1" style="height:100%;width:0;background:var(--acc);border-radius:10px"></div></div>`);
+  el(v, `<div class="abs mono" data-k="v1" style="left:1420px;top:346px;font-size:48px;font-weight:700">約2.8GB</div>`);
+  el(v, `<div class="abs" data-k="l2" style="left:240px;top:450px;font-size:32px;font-weight:700">音声用に強く圧縮（16kbps）</div>`);
+  el(v, `<div class="abs" style="left:240px;top:500px;width:1160px;height:76px"><div data-k="b2" style="height:100%;width:0;background:var(--acc);border-radius:10px"></div></div>`);
+  el(v, `<div class="abs mono" data-k="v2" style="left:330px;top:506px;font-size:48px;font-weight:700">約170MB</div>`);
+  el(v, `<div class="card" data-k="tx" style="left:240px;top:620px;width:1440px;padding:22px 30px;font-size:34px;line-height:1.5;border-style:dashed;border-color:var(--line)">端末で文字に起こしてから送る → 通信は小さいが、音声認識を一日中動かすので <span style="color:var(--acc)">電池</span> に跡が残る</div>`);
+}, (v, t) => {
+  show(q(v, "f"), seg(t, P(31, .2), P(31, .3)));
+  q(v, "l1").style.opacity = seg(t, P(31, .3), P(31, .35));
+  q(v, "b1").style.width = 1160 * seg(t, P(31, .35), P(31, .55)) + "px"; q(v, "v1").style.opacity = seg(t, P(31, .5), P(31, .58));
+  q(v, "l2").style.opacity = seg(t, P(31, .62), P(31, .7));
+  q(v, "b2").style.width = 1160 * 0.06 * seg(t, P(31, .75), P(31, .88)) + "px"; q(v, "v2").style.opacity = seg(t, P(31, .85), P(31, .95));
+  show(q(v, "tx"), seg(t, L(33) + .2, L(33) + .7));
+}, 0);
+
+// 34 CMG「Active Listening」: 宣伝と実際
+V(34, v => {
+  el(v, `<div class="abs" data-k="ttl" style="left:240px;top:110px;font-size:38px;font-weight:700">CMG（Cox Media Group）の「Active Listening」</div>`);
+  const row = (y, k, label, items, acc) => el(v, `<div class="abs" data-k="${k}" style="left:240px;top:${y}px;width:1440px;display:flex;align-items:center;gap:22px">
+    <div style="width:170px;font-size:36px;font-weight:700;color:${acc ? "var(--acc)" : "var(--gray)"}">${label}</div>
+    ${items.map((x, i) => `${i ? '<div style="font-size:48px;color:var(--gray);font-weight:700">→</div>' : ""}<div class="card center" data-k="${k}${i}" style="position:relative;width:360px;height:120px;font-size:30px;line-height:1.35;${acc ? "border-color:var(--acc);background:var(--acc-t)" : ""}">${x}</div>`).join("")}</div>`);
+  row(190, "ad", "宣伝", ["会話", "マイクで聞く", "広告に使う"], false);
+  row(390, "re", "実際", ["データ業者から<br>買ったメールアドレス", "リストを", "高値で転売"], true);
+  el(v, `<div class="note abs" data-k="ftc" style="left:430px;top:530px;font-size:26px">（FTCの主張）</div>`);
+  svg(v, 1920, 1080, `<g data-k="x"><path d="M 830 215 L 950 295 M 950 215 L 830 295" stroke="var(--acc)" stroke-width="12" stroke-linecap="round"/></g>`);
+  el(v, `<div class="abs" data-k="tl" style="left:240px;top:600px;width:1440px;display:flex;flex-direction:column;gap:14px;font-size:30px;font-weight:700">
+    <div data-k="t1"><span style="color:var(--gray)">2024年</span>　404 Mediaが営業資料を報じる → GoogleがCMGをパートナープログラムから外す</div>
+    <div data-k="t2"><span style="color:var(--acc)">2026年5月</span>　FTCが発表：CMGと協力会社2社が顧客をだましていたとして、合計 <span style="color:var(--acc)">93万ドル</span> で和解</div></div>`);
+}, (v, t) => {
+  show(q(v, "ttl"), seg(t, L(34) + .3, L(34) + .8));
+  q(v, "ad").style.opacity = seg(t, P(35, .45), P(35, .5));
+  [0, 1, 2].forEach(i => show(q(v, "ad" + i), seg(t, P(35, .5 + i * .12), P(35, .56 + i * .12))));
+  show(q(v, "t1"), seg(t, L(36) + .2, L(36) + .6)); show(q(v, "t2"), seg(t, P(36, .45), P(36, .55)));
+  [0, 1, 2].forEach(i => show(q(v, "re" + i), seg(t, P(38, .3 + i * .15), P(38, .36 + i * .15))));
+  q(v, "re").style.opacity = seg(t, P(38, .25), P(38, .3)); q(v, "ftc").style.opacity = seg(t, P(38, .2), P(38, .3));
+  q(v, "x").style.opacity = seg(t, P(38, .1), P(38, .2));
+}, 0);
+
+// 40 章3の入り口
+mapGlow(40, 1, {
+  build: v => el(v, `<div class="card center" data-k="pf" style="left:460px;top:560px;width:1000px;height:120px;font-size:38px;border-color:var(--line)">話した商品の広告は、どこから来る？</div>`),
+  draw: (v, t) => show(q(v, "pf"), seg(t, P(40, .3), P(40, .45))),
+});
+
+// 41 広告が選ばれるまで
+V(41, v => {
+  el(v, `<div class="h1">広告が選ばれるまで</div>`);
+  [["手がかり", "検索・閲覧・購入…"], ["興味のプロフィール", "例：キャンプに興味がありそう"], ["オークション", "広告枠が空くと一瞬で"], ["表示", ""]].forEach(([h, s], i) => {
+    el(v, `<div class="card center" data-k="s" style="left:${150 + i * 420}px;top:300px;width:360px;height:190px;flex-direction:column"><div style="font-size:${i === 1 ? 34 : 40}px">${h}</div><div class="note" style="font-size:24px;margin-top:12px">${s}</div></div>`);
+    if (i < 3) el(v, `<div class="abs" data-k="ar" style="left:${150 + i * 420 + 368}px;top:355px;font-size:52px;color:var(--gray);font-weight:700">→</div>`);
+  });
+  el(v, `<div class="abs" data-k="m" style="left:240px;right:240px;top:600px;text-align:center;font-size:42px;font-weight:700">カギは、プロフィールの材料になる <span style="color:var(--acc)">手がかり</span></div>`);
+}, (v, t) => {
+  const s = qa(v, "s"), at = [P(41, .3), P(41, .35), P(41, .75), P(41, .85)];
+  s.forEach((b, i) => show(b, seg(t, at[i], at[i] + .4)));
+  qa(v, "ar").forEach((a, i) => a.style.opacity = seg(t, at[i + 1], at[i + 1] + .3));
+  const k = seg(t, L(42), L(42) + .4); s[0].classList.toggle("hl", k > .5); show(q(v, "m"), k);
+}, 1);
+
+// 42 手がかり: アプリの中 / ネットショップ（Meta Pixel）
+V(42, v => {
+  el(v, `<div class="card" data-k="in" style="left:240px;top:130px;width:1440px;padding:26px 34px;border-color:var(--acc)"><div style="font-size:36px">アプリの中での自分の行動 <span class="pill" style="background:var(--acc);font-size:24px">いちばん大きい</span></div>
+    <div style="display:flex;gap:22px;margin-top:20px">${["検索した言葉", "いいね", "指を止めて眺めた秒数"].map(x => `<div data-k="ch" class="center" style="padding:12px 28px;border-radius:12px;background:var(--acc-t);font-size:34px;color:var(--acc)">${x}</div>`).join("")}</div></div>`);
+  el(v, `<div class="abs" data-k="out" style="left:240px;top:400px;font-size:36px;font-weight:700">アプリの外の行動も届く</div>`);
+  el(v, `<div class="card center" data-k="shop" style="left:240px;top:470px;width:420px;height:170px;flex-direction:column;border-color:var(--line)"><div style="font-size:36px">ネットショップ</div><div class="pill" style="background:var(--blue);margin-top:14px;font-size:26px">Meta Pixel を埋め込み</div></div>`);
+  el(v, `<div class="card center" data-k="meta" style="left:1260px;top:470px;width:420px;height:170px;font-size:42px;border-color:var(--blue)">Meta</div>`);
+  svg(v, 1920, 1080, arrowSvg("M 690 555 L 1240 555", "ar"));
+  el(v, `<div class="note abs" data-k="al" style="left:800px;top:495px;font-size:30px">開いた・買った</div>`);
+  svg(v, 1920, 1080, `<circle data-k="tok" r="16" fill="var(--acc)"/>`);
+  el(v, `<div class="abs" data-k="m" style="left:240px;right:240px;top:700px;text-align:center;font-size:36px;font-weight:700;color:var(--gray)">よくあるのは：会話の前後に、その商品をちょっと調べていた</div>`);
+}, (v, t) => {
+  show(q(v, "in"), seg(t, P(42, .3), P(42, .4)));
+  qa(v, "ch").forEach((c, i) => pop(c, seg(t, P(42, .6 + i * .12), P(42, .66 + i * .12))));
+  show(q(v, "out"), seg(t, L(43) + .1, L(43) + .5));
+  show(q(v, "shop"), seg(t, P(43, .2), P(43, .3))); show(q(v, "meta"), seg(t, P(43, .75), P(43, .85)));
+  const ka = seg(t, P(43, .75), P(43, .85)); q(v, "ar").style.opacity = ka; q(v, "al").style.opacity = ka;
+  const u = ((t - P(43, .85)) / 1.6) % 1, tok = q(v, "tok");
+  tok.setAttribute("cx", lerp(710, 1220, u)); tok.setAttribute("cy", 555); tok.setAttribute("opacity", t > P(43, .85) ? Math.sin(u * Math.PI) : 0);
+  show(q(v, "m"), seg(t, L(44) + .3, L(44) + .8));
+}, 1);
+
+// 46 3D: 同じWi-Fiの家（推測）
+V(46, v => {
+  const p = panel3d(v, "wifi");
+  el(p, `<div class="p3cap" data-k="ttl" style="left:72px;top:118px;font-size:38px">同じWi-Fiの家</div>`);
+  const tag = (k, txt, c) => el(p, `<div class="p3tag" data-k="${k}" style="border-color:${c};color:${c === "#E4572E" ? "#ffd9cc" : "#cfe0ff"};transform:translate(-50%,0);text-align:center;line-height:1.35">${txt}</div>`);
+  tag("fr", "話した相手のスマホ", "#7fb0ff"); tag("me", "あなたのスマホ", "#7fb0ff");
+  el(p, `<div class="p3tag" data-k="router" style="border-color:#7fb0ff;color:#cfe0ff;transform:translate(-50%,-130%)">ルーター</div>`);
+  el(p, `<div class="p3tag" data-k="exit" style="border-color:#7fb0ff;color:#cfe0ff;transform:translate(-50%,10%);text-align:center;line-height:1.35;font-size:26px">外からは<br>同じIPアドレス</div>`);
+  el(p, `<div class="p3tag" data-k="srv" style="border-color:#E4572E;color:#ffd9cc;transform:translate(-50%,-110%)">広告の仕組み</div>`);
+  el(p, `<div class="p3cap" data-k="ftc" style="left:72px;bottom:60px;width:760px;font-size:28px;line-height:1.45;color:#cfe0ff">FTCの報告書（2017年）：IPアドレスや位置情報から、<br>別々の端末を「同じ人・同じ家」と推測して結びつける技術</div>`);
+  el(p, `<div class="p3tag" data-k="guess" style="right:72px;top:118px;border-color:#fff;color:#fff;font-size:32px">ここからは推測</div>`);
+  el(p, `<div class="p3cap" data-k="nt" style="right:72px;bottom:60px;font-size:28px;color:#cfe0ff">どの会社がどこまでやっているかは公開されていない</div>`);
+}, (v, t) => {
+  use3d(v);
+  const r = G3D.wifi.draw(t, T3());
+  q(v, "ttl").style.opacity = seg(t, L(46) + .2, L(46) + .7);
+  [["fr", P(47, .1)], ["me", P(47, .15)], ["router", P(47, .3)], ["exit", P(47, .45)], ["srv", P(48, .15)]].forEach(([k, at]) => {
+    tagAt(q(v, k), r[k]); q(v, k).style.opacity = seg(t, at, at + .5);
+  });
+  q(v, "ftc").style.opacity = seg(t, P(48, .2), P(48, .3)) * (1 - seg(t, L(49), L(49) + .4));
+  q(v, "guess").style.opacity = seg(t, L(49), L(49) + .4);
+  q(v, "nt").style.opacity = seg(t, L(51) + .2, L(51) + .7);
+}, 1);
+
+// 52 Meta AIとの会話
+V(52, v => {
+  el(v, `<div class="abs" data-k="d" style="left:240px;top:140px;font-size:40px;font-weight:700">Meta　<span style="color:var(--acc)">2025年12月16日から</span></div>`);
+  el(v, `<div class="card" data-k="c" style="left:240px;top:240px;width:620px;padding:28px;border-color:var(--blue)"><div style="font-size:36px">Meta AIとの会話</div>
+    <div style="margin-top:18px;display:flex;flex-direction:column;gap:14px"><div style="align-self:flex-end;padding:12px 24px;border-radius:22px;background:var(--blue-t);font-size:30px">文字で話す</div><div style="align-self:flex-start;padding:12px 24px;border-radius:22px;background:var(--blue-t);font-size:30px">音声で話す</div></div></div>`);
+  svg(v, 1920, 1080, arrowSvg("M 890 380 L 1080 380", "ar", true));
+  el(v, `<div class="card center" data-k="r" style="left:1100px;top:290px;width:580px;height:180px;font-size:40px;line-height:1.4;border-color:var(--acc)"><div>投稿や広告の<br>おすすめに使う</div></div>`);
+  el(v, `<div class="abs" data-k="m" style="left:240px;right:240px;top:620px;text-align:center;font-size:42px;font-weight:700;line-height:1.5">こっそり聞くのではなく、<span style="color:var(--acc)">自分からAIに話した内容</span>を、告知のうえで使う</div>`);
+}, (v, t) => {
+  show(q(v, "d"), seg(t, P(52, .15), P(52, .25))); show(q(v, "c"), seg(t, P(52, .35), P(52, .45)));
+  const k = seg(t, P(52, .6), P(52, .7)); q(v, "ar").style.opacity = k; show(q(v, "r"), k);
+  show(q(v, "m"), seg(t, L(54) + .3, L(54) + .8));
+}, 1);
+
+// 55 章4の入り口
+mapGlow(55, 2, {
+  build: v => el(v, `<div class="card center" data-k="pf" style="left:460px;top:560px;width:1000px;height:120px;font-size:38px;border-color:var(--line)">広告ではない、ふつうの投稿は？</div>`),
+  draw: (v, t) => show(q(v, "pf"), seg(t, P(55, .5), P(55, .6))),
+});
+
+// 56 フィードの4ステップ
+V(56, v => {
+  el(v, `<div class="abs" data-k="who" style="left:240px;top:120px;font-size:34px;font-weight:700;color:var(--gray)">Instagramの公式ブログ（2023年）が説明する4ステップ</div>`);
+  [["① 候補を集める", ""], ["② シグナルを集める", "判断材料が数千種類"], ["③ 反応を予測する", ""], ["④ 並べる", ""]].forEach(([h, s], i) =>
+    el(v, `<div class="card" data-k="s" style="left:240px;top:${190 + i * 125}px;width:1440px;height:105px;padding:0 34px;display:flex;align-items:center;gap:34px"><div style="font-size:40px;width:440px">${h}</div><div style="font-size:30px;color:var(--gray)">${s}</div></div>`));
+  el(v, `<div class="abs" data-k="pr" style="left:760px;top:463px;display:flex;gap:16px">${["数秒見る？", "いいね？", "コメント？", "シェア？"].map(x => `<span class="pill" style="background:var(--acc);font-size:28px;padding:8px 22px">${x}</span>`).join("")}</div>`);
+}, (v, t) => {
+  show(q(v, "who"), seg(t, P(56, .2), P(56, .3)));
+  const s = qa(v, "s"), marks = [P(56, .45), P(56, .55), P(56, .8), P(56, .9)];
+  const base = seg(t, P(56, .38), P(56, .45));
+  s.forEach((b, i) => { const k = seg(t, marks[i], marks[i] + .35); b.style.opacity = base * (.3 + .7 * k); b.style.transform = `translateY(${(1 - base) * 24}px)`; });
+  const k = seg(t, L(58), L(58) + .4); s[2].classList.toggle("hl", k > .5); show(q(v, "pr"), k);
+}, 2);
+
+// 59 スコアを付けて並べる（数字は説明用の例）→ 指が止まると、チェアの投稿が上へ
+V(59, v => {
+  el(v, `<div class="abs" style="left:240px;top:110px;font-size:40px;font-weight:700">スコア ＝ 予測した確率 × 重み の合計</div>`);
+  const rows = [["数秒見る", "0.60", "1", "0.60"], ["いいね", "0.08", "5", "0.40"], ["コメント", "0.01", "20", "0.20"], ["シェア", "0.02", "30", "0.60"]];
+  rows.forEach((r, i) => el(v, `<div class="abs" data-k="row" style="left:240px;top:${190 + i * 84}px;width:800px;height:70px;border-radius:14px;background:#fff;border:3px solid var(--line);display:flex;align-items:center;font-size:34px;font-weight:700;padding-left:22px">
+    <span style="width:230px">${r[0]}</span><span class="mono" style="width:160px;text-align:right">${r[1]}</span><span class="mono" style="width:180px;text-align:right;color:var(--blue)">× ${r[2]}</span><span class="mono" style="width:180px;text-align:right;color:var(--acc)">${r[3]}</span></div>`));
+  el(v, `<div class="abs" data-k="sum" style="left:240px;top:540px;width:800px;text-align:right;font-size:44px;font-weight:700">合計 <span class="mono" style="color:var(--acc);font-size:64px">1.8</span></div>`);
+  el(v, `<div class="note abs" style="left:240px;top:640px;font-size:26px">※ 数字は説明用の例</div>`);
+  // 右: フィード。スコア（棒の長さ）の大きい順に並ぶ
+  el(v, `<div class="abs" data-k="fh" style="left:1160px;top:110px;font-size:34px;font-weight:700">スコアの大きい順に並べる</div>`);
+  v.posts = [["", .9], ["", .7], ["ゲーミングチェア", .45], ["", .3]].map(([txt, s], i) => {
+    const e = el(v, `<div class="abs" style="left:1160px;width:520px;height:110px;border-radius:16px;border:3px solid ${txt ? "var(--acc)" : "var(--line)"};background:${txt ? "var(--acc-t)" : "#fff"};padding:14px 20px">
+      <div style="font-size:28px;font-weight:700;color:var(--acc);height:34px">${txt}${txt ? "" : '<div style="height:12px;width:60%;background:#E5E7EB;border-radius:6px;margin-top:10px"></div>'}</div>
+      <div style="margin-top:16px;height:20px;background:#EEF1F5;border-radius:10px"><div data-k="bar" style="height:100%;width:${s * 100}%;border-radius:10px;background:${txt ? "var(--acc)" : "var(--gray)"}"></div></div></div>`);
+    e.s0 = s; e.chair = !!txt; return e;
+  });
+  el(v, `<div class="abs" data-k="fing" style="left:1600px;top:0;width:56px;height:180px;border-radius:28px;background:#F2C9A8;border:4px solid #C98E6A"></div>`);
+  el(v, `<div class="abs" data-k="dw" style="left:1160px;top:690px"><span class="pill" style="background:var(--acc);font-size:30px;padding:8px 22px">指が止まった：数秒見る ↑</span></div>`);
+}, (v, t) => {
+  qa(v, "row").forEach((x, i) => show(x, seg(t, P(59, .15 + i * .1), P(59, .2 + i * .1))));
+  show(q(v, "sum"), seg(t, P(59, .6), P(59, .7)));
+  show(q(v, "fh"), seg(t, P(59, .8), P(59, .9)));
+  // 指が止まる（62行目）→ チェアの投稿のスコアが伸びて、上へ並べ替わる
+  const stop = seg(t, P(62, .1), P(62, .25)), grow = seg(t, P(62, .3), P(62, .45)), sort = seg(t, P(62, .5), P(62, .7));
+  const order = [0, 1, 2, 3], newOrder = [1, 2, 0, 3];   // 新しい順位: チェアが1番上
+  v.posts.forEach((e, i) => {
+    show(e, seg(t, P(59, .85) + i * .1, P(59, .9) + i * .1));
+    const y0 = 180 + order[i] * 128, y1 = 180 + newOrder[i] * 128;
+    e.style.top = lerp(y0, y1, sort) + "px";
+    if (e.chair) e.querySelector('[data-k="bar"]').style.width = lerp(e.s0, 1, grow) * 100 + "%";
+  });
+  const f = q(v, "fing");
+  f.style.opacity = stop * (1 - seg(t, P(62, .45), P(62, .5)));
+  f.style.top = lerp(150, 180 + 2 * 128 + 20, stop) + "px";
+  show(q(v, "dw"), seg(t, P(62, .25), P(62, .35)));
+  qa(v, "row")[0].style.borderColor = t > P(61, .2) ? "var(--acc)" : "var(--line)";
+  qa(v, "row")[0].style.background = t > P(61, .2) ? "var(--acc-t)" : "#fff";
+}, 2);
+
+// 63 章5の入り口
+mapGlow(63, 3);
+
+// 64 買おうか迷っている車を、急に街で見かける
+V(64, v => {
+  el(v, `<div class="h1">気づいたものは、急に増えたように見える</div>`);
+  v.cars = Array.from({ length: 21 }, (_, i) => el(v, `<div class="abs" style="left:${300 + (i % 7) * 190}px;top:${270 + Math.floor(i / 7) * 130}px;width:150px;height:70px;border-radius:30px 30px 12px 12px;background:${[2, 10, 15].includes(i) ? "var(--acc)" : "#C9CED6"}"></div>`));
+  v.hit = [2, 10, 15];
+  el(v, `<div class="card" data-k="nm" style="left:300px;top:250px;width:1320px;padding:36px;text-align:center"><div style="font-size:72px">頻度錯覚</div><div class="note" style="font-size:30px;margin-top:8px">言語学者アーノルド・ズウィッキー氏が2005年に命名</div>
+    <div style="font-size:38px;margin-top:22px">一度気づいたものが、しょっちゅう起きているように感じる</div></div>`);
+}, (v, t) => {
+  const nm = seg(t, L(66) + .2, L(66) + .7);
+  v.cars.forEach((c, i) => { const hit = v.hit.includes(i); c.style.opacity = seg(t, P(64, .4) + i * .05, P(64, .45) + i * .05) * (hit ? 1 : .8) * (1 - nm); c.style.transform = `scale(${hit ? 1 + .12 * Math.max(0, Math.sin(t * 4)) : 1})`; });
+  pop(q(v, "nm"), nm);
+}, 3);
+
+// 67 3D: 流れ去る広告
+V(67, v => {
+  const p = panel3d(v, "ads");
+  el(p, `<div class="p3cap" data-k="calc" style="left:72px;top:118px;font-size:38px">1日100件 × 30日 ＝ <span style="color:#ffb59c">3,000</span>件の広告</div>`);
+  el(p, `<div class="p3cap" data-k="cnt" style="right:72px;top:118px;font-size:34px;color:#cfe0ff"><span data-k="n" class="mono">0</span> 件目</div>`);
+  el(p, `<div class="p3tag" data-k="k0" style="border-color:#E4572E;color:#ffd9cc;transform:translate(-50%,-100%)">話した商品</div>`);
+  el(p, `<div class="p3tag" data-k="k1" style="border-color:#E4572E;color:#ffd9cc;transform:translate(-50%,-100%)">話した商品</div>`);
+  el(p, `<div class="p3cap" data-k="fg" style="left:72px;bottom:60px;font-size:34px;color:#cfe0ff">残りの 2,998件 は、思い出せない</div>`);
+  el(p, `<div class="p3cap" data-k="nt" style="right:72px;bottom:60px;font-size:24px;color:#8fa6cc">※ 件数は説明用の例</div>`);
+}, (v, t) => {
+  use3d(v);
+  const r = G3D.ads.draw(t, T3());
+  q(v, "calc").style.opacity = seg(t, P(67, .1), P(67, .25));
+  q(v, "n").textContent = Math.round(3000 * clamp((t - L(67)) / (E(68) - L(67)))).toLocaleString();
+  q(v, "cnt").style.opacity = seg(t, L(67), L(67) + .5);
+  [0, 1].forEach(i => { tagAt(q(v, "k" + i), r.keep[i]); q(v, "k" + i).style.opacity = seg(t, P(67, .7 + i * .15) + 1, P(67, .7 + i * .15) + 1.5); });
+  q(v, "fg").style.opacity = seg(t, P(68, .5), P(68, .65));
+  q(v, "nt").style.opacity = seg(t, L(67) + .5, L(67) + 1);
+}, 3);
+
+// 70 流行という同じ原因
+V(70, v => {
+  el(v, `<div class="card center" data-k="c" style="left:740px;top:150px;width:440px;height:160px;flex-direction:column;border-color:var(--blue)"><div style="font-size:44px">流行</div><div class="note" style="font-size:26px;margin-top:8px">季節の商品・話題の新製品</div></div>`);
+  el(v, `<div class="card center" data-k="t" style="left:360px;top:520px;width:400px;height:140px;font-size:44px">会話</div>`);
+  el(v, `<div class="card center" data-k="a" style="left:1160px;top:520px;width:400px;height:140px;font-size:44px">広告</div>`);
+  svg(v, 1920, 1080, arrowSvg("M 860 320 L 620 505", "l") + arrowSvg("M 1060 320 L 1300 505", "r") + arrowSvg("M 780 590 L 1140 590", "x", false, true)
+    + `<g data-k="xx"><path d="M 930 560 L 990 620 M 990 560 L 930 620" stroke="var(--acc)" stroke-width="12" stroke-linecap="round"/></g>`);
+  el(v, `<div class="note abs" data-k="nl" style="left:450px;top:380px;font-size:30px">きっかけになる</div>`);
+  el(v, `<div class="note abs" data-k="nr" style="left:1260px;top:380px;font-size:30px">宣伝される</div>`);
+}, (v, t) => {
+  show(q(v, "c"), seg(t, P(70, .2), P(70, .3)));
+  const k1 = seg(t, P(70, .3), P(70, .4)); q(v, "l").style.opacity = k1; q(v, "nl").style.opacity = k1; show(q(v, "t"), k1);
+  const k2 = seg(t, P(70, .45), P(70, .55)); q(v, "r").style.opacity = k2; q(v, "nr").style.opacity = k2; show(q(v, "a"), k2);
+  q(v, "x").style.opacity = seg(t, P(70, .65), P(70, .72)); q(v, "xx").style.opacity = seg(t, P(70, .72), P(70, .8));
+}, 3);
+
+// 71 まとめ（地図に戻る）
+V(71, v => { el(v, `<div class="h1">まとめ</div>`); buildMap(v, 320, ["合言葉を待つだけ<br>誤作動の録音はあった", "検索・閲覧・同じWi-Fi<br>AIとの会話", "反応を予測して並べる<br>（数秒見るも手がかり）", "当たった広告だけ<br>覚えている"]); }, (v, t) => {
+  const marks = [P(72, .05), P(72, .3), P(72, .55), P(72, .8)];
+  qa(v, "box").forEach((b, i) => { const k = seg(t, marks[i], marks[i] + .4); b.style.opacity = lerp(.4, 1, k); b.classList.toggle("hl", i === 0 && t > P(72, .05)); });
+  qa(v, "cap").forEach((c, i) => show(c, seg(t, marks[i] + .2, marks[i] + .6)));
+  qa(v, "arr").forEach(a => a.style.opacity = .6);
+});
+
+// 73 盗み聞きが割に合わない2つの理由
+V(73, v => {
+  el(v, `<div class="h1">盗み聞きは、広告の手がかりとして割に合わない</div>`);
+  el(v, `<div class="card" data-k="a" style="left:240px;top:250px;width:680px;padding:34px;text-align:center"><div style="font-size:42px">跡が残る</div><div style="font-size:32px;color:var(--gray);margin-top:16px;line-height:1.5">通信量・電池・OSの表示</div></div>`);
+  el(v, `<div class="card" data-k="b" style="left:1000px;top:250px;width:680px;padding:34px;text-align:center"><div style="font-size:42px">会話はあいまい</div><div style="font-size:32px;color:var(--gray);margin-top:16px;line-height:1.5">「あのお店よかったね」<br>どの店？ 買う気は？</div></div>`);
+  el(v, `<div class="card" data-k="c" style="left:240px;top:560px;width:1440px;padding:26px;text-align:center;font-size:38px;border-color:var(--acc);background:var(--acc-t)">検索や購入は意図がはっきりしていて、すでにサービスの中に集まっている</div>`);
+}, (v, t) => {
+  show(q(v, "a"), seg(t, P(73, .1), P(73, .2))); show(q(v, "b"), seg(t, P(73, .3), P(73, .4))); show(q(v, "c"), seg(t, P(73, .75), P(73, .85)));
+});
+
+// 74 毎日渡している手がかり
+V(74, v => {
+  el(v, `<div class="abs" data-k="t" style="left:240px;right:240px;top:130px;text-align:center;font-size:46px;font-weight:700">組み合わせるだけで、聞かれたと錯覚するほど当たる</div>`);
+  ["検索", "閲覧", "位置", "同じWi-Fiにいた人の行動", "AIとの会話"].forEach((x, i) =>
+    el(v, `<div class="card center" data-k="c" style="left:${[330, 760, 1190, 330, 1010][i]}px;top:${i < 3 ? 270 : 430}px;width:${i < 3 ? 400 : 580}px;height:120px;font-size:40px;border-color:var(--acc)">${x}</div>`));
+  el(v, `<div class="abs" data-k="m" style="left:240px;right:240px;top:640px;text-align:center;font-size:42px;font-weight:700;color:var(--acc)">気にするべきは、マイクより毎日渡している手がかり</div>`);
+}, (v, t) => {
+  qa(v, "c").forEach((c, i) => pop(c, seg(t, P(75, .03 + i * .07), P(75, .08 + i * .07))));
+  show(q(v, "t"), seg(t, P(75, .45), P(75, .55))); show(q(v, "m"), seg(t, P(75, .7), P(75, .8)));
+});
+
+// 76 自分で確かめる
+V(76, v => {
+  el(v, `<div class="h1">広告の手がかりを、自分で確かめる</div>`);
+  el(v, `<div class="card" data-k="a" style="left:240px;top:260px;width:680px;padding:34px;text-align:center"><div style="font-size:40px;line-height:1.5">Googleの<br>「マイアドセンター」</div><div class="mono note" style="font-size:28px;margin-top:14px">myadcenter.google.com</div></div>`);
+  el(v, `<div class="card" data-k="b" style="left:1000px;top:260px;width:680px;padding:34px;text-align:center"><div style="font-size:36px;line-height:1.5">Instagram・Facebookの広告の<br>右上メニュー</div><div style="font-size:36px;margin-top:14px;color:var(--acc)">「この広告が表示される理由」</div></div>`);
+}, (v, t) => { show(q(v, "a"), seg(t, P(76, .2), P(76, .3))); show(q(v, "b"), seg(t, P(76, .45), P(76, .55))); });
+
+// 77 3D: 冒頭の部屋が戻ってくる（声は使われず、広告は別の道から届く）
+V(77, v => {
+  const p = panel3d(v, "room");
+  el(p, `<div class="p3tag" data-k="vl" style="border-color:#7fb0ff;color:#cfe0ff;transform:translate(-15%,-100%)">声は届いても、使われない</div>`);
+  el(p, `<div class="p3tag" data-k="fr" style="border-color:#E4572E;color:#ffd9cc;transform:translate(-50%,-140%)">相手があとで検索</div>`);
+  el(p, `<div class="p3tag" data-k="rt" style="border-color:#E4572E;color:#ffd9cc;transform:translate(-50%,-140%)">同じWi-Fi</div>`);
+  el(p, `<div class="p3tag" data-k="fi" style="border-color:#E4572E;color:#ffd9cc;transform:translate(0,-100%)">つい止めた指</div>`);
+  el(p, `<div class="p3cap" data-k="fg" style="left:72px;bottom:60px;font-size:32px;color:#cfe0ff">外れた広告は、覚えていないだけかもしれない</div>`);
+}, (v, t) => {
+  use3d(v);
+  const r = G3D.room.draw(t, T3());
+  tagAt(q(v, "vl"), r.voiceL); q(v, "vl").style.opacity = seg(t, P(77, .2), P(77, .4)) * (1 - seg(t, P(78, .05), P(78, .15)));
+  tagAt(q(v, "fr"), r.friend); q(v, "fr").style.opacity = seg(t, P(78, .02), P(78, .1));
+  tagAt(q(v, "rt"), r.router); q(v, "rt").style.opacity = seg(t, P(78, .15), P(78, .25));
+  tagAt(q(v, "fi"), r.finger); q(v, "fi").style.opacity = seg(t, P(78, .5), P(78, .6));
+  q(v, "fg").style.opacity = seg(t, P(78, .75), P(78, .85));
+});
+
+// 80 しめの一言とクレジット
+V(80, v => {
+  el(v, `<div class="abs" data-k="a" style="left:240px;right:240px;top:270px;text-align:center;font-size:88px;font-weight:700">スマホは、<span style="color:var(--gray)">耳</span>より<span style="color:var(--acc)">目</span>がいい</div>`);
+  el(v, `<div class="abs" data-k="cr" style="left:240px;right:240px;top:540px;text-align:center;font-size:26px;font-weight:700;color:var(--gray);line-height:1.6">BGM：「昼下がり気分」KK（OpenTracks）</div>`);
+}, (v, t) => { pop(q(v, "a"), seg(t, L(80) + .3, P(80, .4))); q(v, "cr").style.opacity = seg(t, E(80), E(80) + .6); });
+
+// ---------- 初期化 ----------
+function init(data) {
+  D = data;
+  const root = document.getElementById("views");
+  VIEWS.sort((a, b) => a.from - b.from);
+  VIEWS.forEach((w, i) => { w.el = el(root, `<div class="view"></div>`); w.build(w.el); w.next = VIEWS[i + 1] ? VIEWS[i + 1].from : null; });
+  // .center（横並びのflex）の直下に<br>があると、行が横に並んでしまう。中身を1つのdivに包んで普通の改行にする
+  document.querySelectorAll("#views .center").forEach(e => {
+    if ([...e.childNodes].some(n => n.nodeName === "BR")) { const w = document.createElement("div"); while (e.firstChild) w.appendChild(e.firstChild); e.appendChild(w); }
+  });
+  return VIEWS.length;
+}
+
+// ---------- 2Dの場面を画面いっぱいに広げる ----------
+// 字幕を出さないので、ヘッダーの下〜画面の下端まで使える。場面ごとに「実際に見えている中身の範囲」を測り、
+// その範囲が FIT の枠に収まる最大の倍率で拡大して、枠の中央に置く（場面ごとに座標を手で直さなくて済む）
+const FIT = { x0: 72, x1: 1848, y0: 116, y1: 1036, max: 1.45 };
+function visibleOpacity(e, root) { let o = 1; for (let n = e; n && n !== root; n = n.parentNode) { if (n.nodeType !== 1) continue; const cs = getComputedStyle(n); if (cs.display === "none" || cs.visibility === "hidden") return 0; o *= +cs.opacity; } return o; }
+function visibleBox(v) {
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  const add = (r, m = 0) => { if (r.width < 1 && r.height < 1) return; b.x0 = Math.min(b.x0, r.left - m); b.y0 = Math.min(b.y0, r.top - m); b.x1 = Math.max(b.x1, r.right + m); b.y1 = Math.max(b.y1, r.bottom + m); };
+  // SVGの図形（線の太さは含まれないので少し余白を足す）
+  v.querySelectorAll("path,circle,ellipse,rect,line,polyline,polygon,text,image").forEach(e => { if (visibleOpacity(e, v) > .05) add(e.getBoundingClientRect(), 8); });
+  // HTMLの文字（要素の箱ではなく、文字そのものの範囲）
+  const w = document.createTreeWalker(v, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode());) { if (!n.textContent.trim() || n.parentNode.closest("svg")) continue; if (visibleOpacity(n.parentNode, v) <= .05) continue; const r = document.createRange(); r.selectNodeContents(n); [...r.getClientRects()].forEach(x => add(x)); }
+  // 枠線や背景のあるHTMLの箱（カードなど）
+  v.querySelectorAll("*").forEach(e => { if (e.closest("svg")) return; const cs = getComputedStyle(e); const deco = parseFloat(cs.borderTopWidth) > 0 || (cs.backgroundColor !== "rgba(0, 0, 0, 0)" && cs.backgroundColor !== "transparent") || cs.backgroundImage !== "none"; if (deco && visibleOpacity(e, v) > .05) add(e.getBoundingClientRect(), parseFloat(cs.boxShadow.match(/(\d+)px\s+[^,]*$/)?.[1] || 0)); });
+  return b;
+}
+function fitView(w) {
+  if (w.fit !== undefined) return;
+  w.fit = null;
+  if (w.el.querySelector(".panel3d")) return;          // 3Dはパネル自体が全面なので拡大しない
+  const v = w.el, s = w.from === 0 ? 0 : L(w.from), n = w.next === null ? E(D.E.length - 1) + 1.5 : L(w.next);
+  v.style.transform = ""; v.style.display = "block";
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (let k = 0; k <= 16; k++) { const t = lerp(s + .35, n - .05, k / 16); w.draw(v, t); const x = visibleBox(v); b.x0 = Math.min(b.x0, x.x0); b.y0 = Math.min(b.y0, x.y0); b.x1 = Math.max(b.x1, x.x1); b.y1 = Math.max(b.y1, x.y1); }
+  if (!isFinite(b.x0)) return;
+  const k = Math.min((FIT.x1 - FIT.x0) / (b.x1 - b.x0), (FIT.y1 - FIT.y0) / (b.y1 - b.y0), FIT.max);
+  const tx = (FIT.x0 + FIT.x1) / 2 - k * (b.x0 + b.x1) / 2, ty = (FIT.y0 + FIT.y1) / 2 - k * (b.y0 + b.y1) / 2;
+  w.fit = { k, tx, ty, box: b };
+  v.style.transformOrigin = "0 0"; v.style.transform = `translate(${tx}px, ${ty}px) scale(${k})`;
+}
+
+// 時刻 t に話している（または直前に話した）セリフの番号
+function lastLineBefore(t) { let idx = -1; D.L.forEach((s, i) => { if (s <= t + 1e-6) idx = i; }); return idx; }
+
+// ---------- 1コマ描く ----------
+function setT(t) {
+  let crumb = -1, dark = false;
+  for (const w of VIEWS) {
+    const s = w.from === 0 ? -1 : L(w.from), n = w.next === null ? Infinity : L(w.next);
+    const fadeIn = w.from === 0 ? seg(t, 0, .6) : seg(t, s - .05, s + .3);
+    const fadeOut = n === Infinity ? 0 : seg(t, n - .05, n + .3);   // 最後の画面は消さない（Infinity-Infinity=NaN になるのを避ける）
+    const op = fadeIn * (1 - fadeOut);
+    const on = op > 0.001;
+    if (on) fitView(w);
+    w.el.style.opacity = op; w.el.style.display = on ? "block" : "none";
+    if (on) w.draw(w.el, t);
+    if (t >= s && t < n) { crumb = w.crumb; dark = !!w.el.querySelector(".panel3d"); }
+  }
+  document.body.classList.toggle("dark", dark);
+  const cr = document.getElementById("crumb");
+  cr.style.opacity = crumb >= 0 ? 1 : 0;
+  [...cr.children].forEach((s, i) => s.classList.toggle("on", i === crumb));
+
+  // 字幕（#sub は display:none で出していない。出したくなったら CSS の display:none を外す）
+  const i = lastLineBefore(t), sub = document.getElementById("sub");
+  if (i < 0 || t > D.E[D.E.length - 1] + .6) { sub.style.opacity = 0; return; }
+  sub.style.opacity = 1;
+  const who = D.who[i], color = SPEAKER_COLOR[who] || "var(--gray)";
+  sub.querySelector(".name").textContent = D.names[who] || who;
+  sub.querySelector(".name").style.background = color;
+  sub.style.borderColor = color;
+  sub.querySelector(".text").textContent = D.texts[i];
+}
+</script>
+</body>
+</html>

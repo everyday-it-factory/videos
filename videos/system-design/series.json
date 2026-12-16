@@ -1,0 +1,14 @@
+{
+ "_説明": "シリーズ「システムデザイン」（面接・技術面接の対策をするエンジニア向け）の動画の設定。tools/prepare_bgm.py が読む。曲を変えるときはここだけ直す（コードには曲名を書かない）",
+ "name": "システムデザイン",
+ "bgm": {
+  "file": null,
+  "_file": "【未定】曲が決まったら assets/bgm/ に置き、ここに \"assets/bgm/<ファイル名>.mp3\" と書く（assets/bgm/README.md に出典も書く）。null のままだと prepare_bgm.py は止まって知らせる",
+  "below": 18,
+  "_below": "声より何dB小さくするか",
+  "xfade": 4,
+  "_xfade": "ループのつなぎ目を重ねる秒数",
+  "credit": null,
+  "_credit": "【未定】概要欄（description.md）に書くクレジット"
+ }
+}

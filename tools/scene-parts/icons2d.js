@@ -1,0 +1,82 @@
+// 動画の2Dの図（構成図）で使う共通の部品。両シリーズで共有する。
+// scene.html から <script src="../../../tools/scene-parts/icons2d.js"></script> で読み込み、window.PARTS2D を使う。
+//
+// 見た目は「アイコンで描く構成図」（2026-12-11、ユーザーが比較ページで選んだ案C）
+// - 部品の種類は形で見分けられるようにする。形は3Dの部品（tools/scene-parts/parts3d.js）と同じ「形の辞書」
+//     サーバー = 前面に段が並ぶラック / データベース = 円柱 / キャッシュ = メモリのチップと稲妻
+//     利用者の端末 = ノートPCとスマホ / ロードバランサー = 1本が2本に分かれる矢印 / キュー = 箱が並んだ受け皿
+//     外のサービス（カード会社など、自分たちの外にあるシステム） = 雲
+//     レートリミッター（数えて、超えた分を止める係） = 門（2本の柱・上の梁に回数のランプ・横に渡した縞の遮断棒）。動画016で追加
+// - 色で役割（種類ごとに固定）、文字で名前。名札には役割と製品名の両方を書いてよい（例: 「キャッシュ」＋「Redis」）
+// 新しい種類が要るときは、ここと parts3d.js の両方に足してから使う
+(function () {
+  const INK = '#1F2937';
+  // 種類ごとの色（parts3d.js の TYPE と同じ）と、淡い塗りの色
+  const TYPE = {
+    device: { name: '利用者の端末', c: '#6B7280', t: '#F3F4F6' },
+    lb:     { name: 'ロードバランサー', c: '#7C5CBF', t: '#EFEAF8' },
+    server: { name: 'サーバー', c: '#2F6FB0', t: '#E8F0FA' },
+    cache:  { name: 'キャッシュ', c: '#D99A1E', t: '#FDF3DC' },
+    db:     { name: 'データベース', c: '#2E8B57', t: '#E6F4EC' },
+    queue:  { name: 'キュー', c: '#0E7C86', t: '#E1F3F4' },
+    ext:    { name: '外のサービス', c: '#A0527A', t: '#F6E9F0' },
+    limiter:{ name: 'レートリミッター', c: '#8B5E3C', t: '#F3EBE3' },
+  };
+  // アイコンの中身（64x64 の座標）
+  const DRAW = {
+    server: (c, t) => `<rect x="14" y="5" width="36" height="54" rx="4" fill="${t}" stroke="${INK}" stroke-width="2.5"/>
+      ${[10, 26, 42].map(y => `<rect x="18" y="${y}" width="28" height="12" rx="2" fill="#fff" stroke="${INK}" stroke-width="1.8"/>
+      <line x1="21" y1="${y + 4}" x2="30" y2="${y + 4}" stroke="#6B7280" stroke-width="1.6"/><line x1="21" y1="${y + 8}" x2="30" y2="${y + 8}" stroke="#6B7280" stroke-width="1.6"/>
+      <circle cx="38" cy="${y + 6}" r="2" fill="#22c55e"/><circle cx="43" cy="${y + 6}" r="2" fill="${c}"/>`).join('')}`,
+    db: (c, t) => `<path d="M12 14 v36 a20 7 0 0 0 40 0 v-36" fill="${t}" stroke="${INK}" stroke-width="2.5"/>
+      <path d="M12 26 a20 7 0 0 0 40 0 M12 38 a20 7 0 0 0 40 0" fill="none" stroke="${c}" stroke-width="2.5"/>
+      <ellipse cx="32" cy="14" rx="20" ry="7" fill="#fff" stroke="${INK}" stroke-width="2.5"/>`,
+    cache: (c, t) => `<rect x="14" y="14" width="36" height="36" rx="4" fill="${t}" stroke="${INK}" stroke-width="2.5"/>
+      ${[20, 28, 36, 44].map(y => `<line x1="6" y1="${y}" x2="14" y2="${y}" stroke="${INK}" stroke-width="2.2"/><line x1="50" y1="${y}" x2="58" y2="${y}" stroke="${INK}" stroke-width="2.2"/>`).join('')}
+      <path d="M35 18 L24 34 H31 L28 46 L40 29 H33 Z" fill="${c}" stroke="${INK}" stroke-width="2" stroke-linejoin="round"/>`,
+    device: (c, t) => `<rect x="6" y="14" width="40" height="26" rx="3" fill="#DBEAFE" stroke="${INK}" stroke-width="2.5"/>
+      <path d="M2 44 H50 L46 50 H6 Z" fill="${t}" stroke="${INK}" stroke-width="2.5" stroke-linejoin="round"/>
+      <rect x="44" y="22" width="16" height="30" rx="3" fill="#fff" stroke="${INK}" stroke-width="2.5"/><line x1="49" y1="47" x2="55" y2="47" stroke="${INK}" stroke-width="2"/>`,
+    lb: (c, t) => `<rect x="6" y="10" width="52" height="44" rx="8" fill="${t}" stroke="${INK}" stroke-width="2.5"/>
+      <path d="M14 32 H28 M28 32 L44 20 M28 32 L44 44" fill="none" stroke="${c}" stroke-width="4" stroke-linecap="round"/>
+      <path d="M40 15 L50 18 L44 26 Z M40 49 L50 46 L44 38 Z" fill="${c}"/>`,
+    queue: (c, t) => `<rect x="4" y="40" width="56" height="10" rx="3" fill="${t}" stroke="${INK}" stroke-width="2.5"/>
+      ${[8, 21, 34].map(x => `<rect x="${x}" y="24" width="11" height="15" rx="2" fill="#fff" stroke="${INK}" stroke-width="2"/>`).join('')}
+      <rect x="47" y="24" width="11" height="15" rx="2" fill="${c}" stroke="${INK}" stroke-width="2"/>`,
+    ext: (c, t) => `<path d="M16 48 H50 a10 10 0 0 0 0 -20 a14 14 0 0 0 -26 -6 a11 11 0 0 0 -8 26 Z" fill="${t}" stroke="${INK}" stroke-width="2.5" stroke-linejoin="round"/>
+      <path d="M22 40 H44" stroke="${c}" stroke-width="4" stroke-linecap="round"/><circle cx="44" cy="40" r="4" fill="${c}"/>`,
+    // 門：2本の柱と上の梁。梁に回数のランプ（3つ点灯・1つ消灯）、柱の間に縞の遮断棒
+    limiter: (c, t) => `<rect x="8" y="18" width="10" height="40" rx="2" fill="${t}" stroke="${INK}" stroke-width="2.5"/>
+      <rect x="46" y="18" width="10" height="40" rx="2" fill="${t}" stroke="${INK}" stroke-width="2.5"/>
+      <rect x="4" y="6" width="56" height="13" rx="3" fill="${c}" stroke="${INK}" stroke-width="2.5"/>
+      ${[16, 26, 36, 46].map((x, i) => `<circle cx="${x + 1}" cy="12.5" r="3" fill="${i < 3 ? '#FDE68A' : '#fff'}" stroke="${INK}" stroke-width="1.2"/>`).join('')}
+      <rect x="18" y="33" width="28" height="8" fill="#fff" stroke="${INK}" stroke-width="2"/>
+      ${[21, 30, 39].map(x => `<rect x="${x}" y="34" width="5" height="6" fill="${c}"/>`).join('')}`,
+  };
+
+  // アイコンだけ（SVGの文字列）。size はピクセル
+  function icon(type, size = 96, color) {
+    const T = TYPE[type];
+    if (!T) throw new Error('部品の種類がありません: ' + type + '（tools/scene-parts/icons2d.js の形の辞書に足してから使う）');
+    return `<svg viewBox="0 0 64 64" width="${size}" height="${size}" style="display:block;flex:none">${DRAW[type](color || T.c, T.t)}</svg>`;
+  }
+
+  // 部品のカード（アイコン＋名前＋小さな補足）。scene.html の .card と同じ白い箱で、data-k で取り出せる
+  //   partCard('cache', 'c1', 1200, 300, { name: 'キャッシュ', sub: 'Redis', w: 300, h: 260 })
+  //   name を省くと辞書の名前。強調したいときは、取り出した要素に .hl を付ける（scene.html の決まりと同じ）
+  // 文字の大きさは fitView() で拡大される前で、名前36px・補足26px（雛形の「小さい文字を作らない」決まり）
+  function partCard(type, k, x, y, o = {}) {
+    const T = TYPE[type], w = o.w ?? 280, h = o.h ?? 250, name = o.name ?? T.name;
+    return `<div class="card part" data-k="${k}" data-type="${type}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;border-color:${o.border || 'var(--line)'}">
+      ${icon(type, o.icon ?? 104, o.color)}
+      <div style="font-size:${o.fs ?? 36}px;line-height:1.2">${name}</div>
+      ${o.sub ? `<div style="font-size:26px;color:var(--gray);line-height:1.2">${o.sub}</div>` : ''}</div>`;
+  }
+
+  // 番号つきの丸（構成図の上を、操作の順番どおりに矢印をたどるときに使う）
+  function stepBadge(n, k, x, y, color = 'var(--acc)') {
+    return `<div class="abs center" data-k="${k}" style="left:${x - 30}px;top:${y - 30}px;width:60px;height:60px;border-radius:50%;background:${color};color:#fff;border:4px solid #fff;font-size:34px;font-weight:700;box-shadow:0 2px 8px rgba(0,0,0,.15)">${n}</div>`;
+  }
+
+  window.PARTS2D = { TYPE, icon, partCard, stepBadge };
+})();

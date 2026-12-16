@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<script type="importmap">{"imports":{
+  "three": "../../../node_modules/three/build/three.module.js",
+  "three/addons/": "../../../node_modules/three/examples/jsm/"}}</script>
+<script type="module" src="scene3d.js"></script>
+<!--
+  動画004「AIは、間違いを指摘されても1ミリも反省していない」の画面（雛形から作成）。render.py が init(data) でデータを渡し、setT(秒) で1コマずつ描く。
+  画面の主役は映像。2人の会話は映像の説明に徹する。字幕は画面に出さない（audio/subtitles.srt をYouTubeの字幕として上げる）
+
+  - 画面（VIEWS）: 「何番目のセリフから表示するか(from)」と、組み立て(build)・描画(draw)の組。
+      V(from, build, draw, crumb) で足す。次の画面の from が来たら 0.35秒でクロスフェードして切り替わる。
+      時刻は L(i)=セリフiの開始, E(i)=終了, P(i,割合)=セリフiの途中 で書く。音声を作り直しても図が追従する。
+      セリフの番号は台本の「解:」「聞:」の行を上から 0, 1, 2… と数えたもの（audio/timeline.json の並び）
+  - 3Dの場面は scene3d.js。canvas をパネル（.panel3d）に入れて G3D.<場面>.draw(t, T3()) を呼ぶ
+  - 配置の決まり: 図は x120〜1800・y100〜860 に描けば、fitView() が場面ごとに画面いっぱい（FIT の枠）へ自動で拡大する。
+    3Dのパネルは画面全体（1920x1080）。3Dの上の文字は、上のヘッダーを避けて top:110px より下に置く
+  - 動きはすべて t（秒）から計算する（同じ t なら毎回同じ絵になる。1コマずつ撮影するため）
+-->
+<style>
+  :root { --ink:#1F2937; --gray:#6B7280; --line:#C9CED6; --acc:#E4572E; --acc-t:#FDECE7; --blue:#2F6FB0; --blue-t:#E8F0FA;
+          --green:#2E8B57; --green-t:#E6F4EC; --bg:#F7F8FA; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { width:1920px; height:1080px; overflow:hidden; background:var(--bg); font-family:"Noto Sans CJK JP","Noto Sans JP",sans-serif; color:var(--ink); }
+  .mono { font-family:"DejaVu Sans Mono","Noto Sans CJK JP",monospace; }
+  .view { position:absolute; inset:0; opacity:0; }
+  .abs { position:absolute; }
+  .center { display:flex; align-items:center; justify-content:center; text-align:center; }
+  .h1 { position:absolute; left:0; right:0; top:120px; text-align:center; font-size:58px; font-weight:700; }
+  .card { position:absolute; background:#fff; border:4px solid var(--ink); border-radius:24px; font-weight:700; }
+  .hl { border-color:var(--acc) !important; box-shadow:0 0 0 10px var(--acc-t); }
+  .note { font-size:28px; color:var(--gray); font-weight:700; }
+  .pill { display:inline-block; padding:4px 18px; border-radius:999px; font-size:24px; font-weight:700; color:#fff; }
+  /* 章タイトルと道しるべ（今どの章かを右上に出す。V の4つ目の引数 crumb で光らせる番号を指定） */
+  #chapter { position:absolute; left:56px; top:40px; font-size:30px; font-weight:700; color:var(--gray); letter-spacing:.04em; }
+  #crumb { position:absolute; right:48px; top:36px; display:flex; gap:10px; }
+  #crumb span { font-size:22px; font-weight:700; padding:6px 16px; border-radius:999px; background:#fff; border:2px solid var(--line); color:var(--gray); }
+  #crumb span.on { background:var(--acc); border-color:var(--acc); color:#fff; }
+  /* 字幕（画面には出さない。出したくなったら display:none を外す） */
+  #sub { display:none; position:absolute; left:240px; right:240px; bottom:44px; min-height:128px; background:#fff; border:3px solid var(--line);
+         border-radius:20px; padding:20px 34px 22px; font-size:38px; line-height:1.45; font-weight:700; }
+  #sub .name { position:absolute; top:-24px; left:26px; font-size:24px; color:#fff; padding:3px 18px; border-radius:999px; }
+  /* 3Dのパネル（画面全体。大きさは scene3d.js の W, H と同じ）。上のヘッダーは3Dの上に重なる */
+  .panel3d { position:absolute; left:0; top:0; width:1920px; height:1080px; overflow:hidden; background:#070d1c; }
+  body.dark #chapter { color:#9aa7bd; }
+  .panel3d canvas { display:block; }
+  .p3cap { position:absolute; font-weight:700; color:#fff; text-shadow:0 2px 10px rgba(0,0,0,.6); }
+  .p3tag { position:absolute; font-weight:700; font-size:30px; padding:6px 18px; border-radius:12px; background:rgba(7,13,28,.75); border:2px solid; white-space:nowrap; }
+  /* トークンとKVのメモ */
+  .tok { height:72px; min-width:84px; padding:0 18px; display:flex; align-items:center; justify-content:center; border-radius:12px; background:#fff; border:3px solid var(--line); font-size:34px; font-weight:700; }
+  .tok.out { border-color:var(--acc); background:var(--acc-t); color:var(--acc); }
+  .kv { width:56px; height:56px; display:flex; align-items:center; justify-content:center; border-radius:10px; background:var(--acc-t); border:3px solid var(--acc); color:var(--acc); font-size:26px; font-weight:700; font-family:"DejaVu Sans Mono",monospace; }
+</style>
+</head>
+<body>
+<svg id="defs" width="0" height="0" style="position:absolute"><defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#6B7280"/></marker>
+  <marker id="ahA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#E4572E"/></marker></defs></svg>
+<div id="views"></div>
+<div id="chapter">AIは反省していない？</div>
+<div id="crumb"><span>忘れる</span><span>全部送る</span><span>振り分け</span><span>使い回し</span></div>
+<div id="sub"><span class="name"></span><span class="text"></span></div>
+
+<script>
+const FPS = 30;
+let D = null;
+// 字幕の色（話者の記号ごと。voices.json の記号と合わせる）
+const SPEAKER_COLOR = { "解": "var(--blue)", "聞": "var(--acc)" };
+
+// ---------- 小道具 ----------
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ease = x => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const seg = (t, a, b) => ease((t - a) / (b - a));       // a秒〜b秒で 0→1 に変わる（なめらかに）
+const lerp = (a, b, k) => a + (b - a) * k;
+function rng(seed) { return () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; }; }
+const L = i => D.L[i], E = i => D.E[i], P = (i, f) => D.L[i] + (D.E[i] - D.L[i]) * f;
+// 出現: 不透明度と、下からふわっと / 拡大しながら
+function show(e, k, dy = 24) { e.style.opacity = k; e.style.transform = `translateY(${(1 - k) * dy}px)`; }
+function pop(e, k) { e.style.opacity = k; e.style.transform = `scale(${0.85 + 0.15 * k})`; }
+// 要素を作る
+function el(parent, html) { const w = document.createElement("div"); w.innerHTML = html.trim(); const e = w.firstChild; parent.appendChild(e); return e; }
+function svg(parent, w, h, inner) { return el(parent, `<svg class="abs" style="left:0;top:0" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${inner}</svg>`); }
+const q = (v, k) => v.querySelector(`[data-k="${k}"]`);
+const qa = (v, k) => [...v.querySelectorAll(`[data-k="${k}"]`)];
+// 矢印（先端の部品は <body> 直下の svg#defs に1つだけ置く。同じidが複数あると、非表示の画面の定義が使われて先端が消えるため）
+const arrowSvg = (d, key, acc = false, dash = false) =>
+  `<path data-k="${key}" d="${d}" stroke="${acc ? "var(--acc)" : "var(--gray)"}" stroke-width="6" fill="none" ${dash ? 'stroke-dasharray="14 10"' : ""} marker-end="url(#${acc ? "ahA" : "ah"})"/>`;
+
+// ---------- 画面の定義 ----------
+const VIEWS = [];
+function V(from, build, draw, crumb = -1) { VIEWS.push({ from, build, draw, crumb }); }
+
+// 3Dのパネル（canvas は scene3d.js が作ったものを入れる）
+function panel3d(v, key) { const p = el(v, `<div class="panel3d"></div>`); p.appendChild(G3D[key].canvas); v.p3 = { p, key }; return p; }
+function use3d(v) { const c = G3D[v.p3.key].canvas; if (c.parentNode !== v.p3.p) v.p3.p.insertBefore(c, v.p3.p.firstChild); }
+const T3 = () => ({ L, E, P });
+// 3Dの上に重ねるラベル。pos は toPanel() の結果（パネル内の座標）
+function tagAt(e, pos, dx = 0, dy = 0) { e.style.left = (pos.x + dx) + "px"; e.style.top = (pos.y + dy) + "px"; }
+
+// ---------- 部品: 地図（4つの箱） ----------
+const MAP = ["忘れる", "全部送る", "振り分け", "使い回し"];
+function buildMap(v, y = 400, captions = null) {
+  MAP.forEach((n, i) => {
+    el(v, `<div class="card center" data-k="box" style="left:${130 + i * 440}px;top:${y}px;width:330px;height:150px;font-size:44px">${n}</div>`);
+    if (i < 3) el(v, `<div class="abs" data-k="arr" style="left:${130 + i * 440 + 352}px;top:${y + 35}px;font-size:56px;color:var(--gray);font-weight:700">→</div>`);
+    if (captions) el(v, `<div class="abs center" data-k="cap" style="left:${130 + i * 440 - 25}px;top:${y + 180}px;width:380px;font-size:28px;font-weight:700;color:var(--acc);line-height:1.4">${captions[i]}</div>`);
+  });
+}
+function mapGlow(from, idx, extra) {
+  V(from, v => { el(v, `<div class="h1">今日の順番</div>`); buildMap(v, extra ? 300 : 400); if (extra) extra.build(v); }, (v, t) => {
+    qa(v, "box").forEach((b, i) => {
+      const k = i === idx ? seg(t, L(from) + .2, L(from) + .6) : 0;
+      b.classList.toggle("hl", k > .5);
+      b.style.transform = `scale(${1 + .08 * k})`;
+      b.style.opacity = i === idx ? 1 : lerp(1, .35, seg(t, L(from) + .2, L(from) + .6));
+    });
+    if (extra) extra.draw(v, t);
+  }, idx);
+}
+const askCard = (from, text, f = .45) => ({
+  build: v => el(v, `<div class="card center" data-k="qq" style="left:460px;top:560px;width:1000px;height:120px;font-size:38px;border-color:var(--line)">${text}</div>`),
+  draw: (v, t) => show(q(v, "qq"), seg(t, P(from, f), P(from, f + .12))),
+});
+
+// ---------- 部品: チャット画面 ----------
+// 吹き出し。me=true は右（人間）、false は左（AI）
+function bubble(text, me, key, extra = "") {
+  return `<div data-k="${key}" style="display:flex;justify-content:${me ? "flex-end" : "flex-start"};margin-bottom:18px">
+    <div style="max-width:720px;padding:14px 24px;border-radius:22px;font-size:32px;font-weight:700;line-height:1.45;${me ? "background:var(--green-t);border:3px solid var(--green)" : "background:#fff;border:3px solid var(--line)"};${extra}">${text}</div></div>`;
+}
+function chatWin(v, x, y, w, h, title, inner, key = "win") {
+  return el(v, `<div class="abs" data-k="${key}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;border-radius:26px;background:#F1F3F6;border:4px solid var(--ink);overflow:hidden">
+    <div style="height:62px;background:#fff;border-bottom:3px solid var(--line);display:flex;align-items:center;padding:0 26px;font-size:26px;font-weight:700;color:var(--gray)">${title}</div>
+    <div style="padding:24px 30px">${inner}</div></div>`);
+}
+// 履歴の束（2D）: 発言の帯を縦に積む。who: "u"=人間, "a"=AI
+function bars(list, w = 300, extra = "") {
+  return list.map(([who, text, more]) => `<div style="height:54px;margin-bottom:10px;border-radius:10px;padding:0 16px;display:flex;align-items:center;font-size:26px;font-weight:700;white-space:nowrap;overflow:hidden;
+    ${who === "u" ? "background:var(--acc-t);border:3px solid var(--acc);color:var(--acc)" : "background:var(--blue-t);border:3px solid var(--blue);color:var(--blue)"};${more || ""}">${text}</div>`).join("");
+}
+
+// 0 つかみ: チャット画面（説明用の例）
+V(0, v => {
+  chatWin(v, 460, 130, 1000, 640, "AIとのチャット",
+    bubble("2番目に高い山は？", true, "m1") + bubble("K2です。", false, "m2") + bubble("日本の話です！", true, "m3") +
+    bubble("すみません。<br>日本で2番目に高い山は、北岳です。", false, "m4"));
+  el(v, `<div class="note abs" data-k="nt" style="left:460px;top:790px;font-size:22px">※ やりとりは説明用の例</div>`);
+}, (v, t) => {
+  show(q(v, "win"), seg(t, .1, .6)); q(v, "nt").style.opacity = seg(t, .3, .8);
+  pop(q(v, "m1"), seg(t, P(0, .3), P(0, .38))); pop(q(v, "m2"), seg(t, P(0, .75), P(0, .83)));
+  pop(q(v, "m3"), seg(t, P(1, .25), P(1, .33))); pop(q(v, "m4"), seg(t, P(1, .55), P(1, .65)));
+  // 謝りの吹き出しを、オレンジの外枠で強調（吹き出しの大きさに合わせるため box-shadow で描く）
+  const k = seg(t, P(2, .1), P(2, .25)) * (.6 + .4 * Math.sin(t * 5));
+  q(v, "m4").firstElementChild.style.boxShadow = k > 0 ? `0 0 0 ${7 * k}px var(--acc)` : "none";
+});
+
+// 3 1ミリも反省していない ／ 受け取ったコンピューターも違うかも
+V(3, v => {
+  el(v, `<div class="abs center" data-k="t" style="left:340px;right:340px;top:150px;font-size:66px;font-weight:700">AIは <span style="color:var(--acc)">1ミリも</span> 反省していない</div>`);
+  const srv = (x, k, label, sub) => el(v, `<div class="card center" data-k="${k}" style="left:${x}px;top:390px;width:420px;height:210px;flex-direction:column">
+    <div style="font-size:24px;color:var(--gray)">${sub}</div><div style="font-size:44px;margin-top:8px">${label}</div></div>`);
+  srv(420, "a", "コンピューターA", "さっき答えた");
+  srv(1100, "b", "コンピューター？", "「日本の話です」を受け取った");
+  el(v, `<div class="abs center" data-k="ne" style="left:820px;top:440px;width:280px;font-size:90px;font-weight:700;color:var(--acc)">≠ ?</div>`);
+  el(v, `<div class="abs center" data-k="m" style="left:340px;right:340px;top:660px;font-size:40px;font-weight:700">覚えていない。相手も同じとは限らない。<span style="color:var(--acc)">なのに話が通じる</span></div>`);
+}, (v, t) => {
+  pop(q(v, "t"), seg(t, P(3, .4), P(3, .55)));
+  show(q(v, "a"), seg(t, P(5, .45), P(5, .55))); show(q(v, "b"), seg(t, P(5, .62), P(5, .72))); pop(q(v, "ne"), seg(t, P(5, .8), P(5, .9)));
+  show(q(v, "m"), seg(t, P(6, .5), P(6, .65)));
+});
+
+// 7 今日の地図
+V(7, v => { el(v, `<div class="h1">今日の順番</div>`); buildMap(v); }, (v, t) => {
+  qa(v, "box").forEach((b, i) => show(b, seg(t, P(7, .25 + i * .16), P(7, .31 + i * .16)), 30));
+  qa(v, "arr").forEach((a, i) => a.style.opacity = seg(t, P(7, .33 + i * .16), P(7, .38 + i * .16)));
+});
+
+// 8 章1の入り口
+mapGlow(8, 0, askCard(8, "AIの本体は、何をしている？", .3));
+
+// 9 続きを1トークンずつ書く（図1）
+V(9, v => {
+  el(v, `<div class="h1" style="top:110px;font-size:50px">LLMは「続き」を1トークンずつ書く</div>`);
+  const toks = ["日本", "で", "一番", "高い", "山", "は", "？"];
+  el(v, `<div class="abs" data-k="row" style="left:380px;top:250px;display:flex;gap:10px">${toks.map(x => `<div class="tok">${x}</div>`).join("")}
+    ${["富士", "山", "です"].map((x, i) => `<div class="tok out" data-k="o${i}">${x}</div>`).join("")}</div>`);
+  el(v, `<div class="card center" data-k="model" style="left:760px;top:440px;width:400px;height:170px;flex-direction:column;border-color:var(--blue)"><div style="font-size:44px">モデル（LLM）</div><div class="note" style="font-size:24px;margin-top:6px">次に来そうなトークンを1つ選ぶ</div></div>`);
+  svg(v, 1920, 1080, arrowSvg("M 700 330 C 700 420, 720 480, 750 520", "a1") + arrowSvg("M 1170 520 C 1260 470, 1300 400, 1300 330", "a2", true));
+  el(v, `<div class="abs" data-k="lp" style="left:1330px;top:420px;font-size:30px;font-weight:700;color:var(--acc);line-height:1.5">最後に足して<br>また予測</div>`);
+  el(v, `<div class="note abs" data-k="tk" style="left:380px;top:340px;font-size:26px">トークン：単語より少し細かい単位</div>`);
+}, (v, t) => {
+  show(q(v, "row"), seg(t, P(9, .3), P(9, .4)));
+  show(q(v, "model"), seg(t, P(9, .5), P(9, .6))); q(v, "a1").style.opacity = seg(t, P(9, .55), P(9, .65));
+  q(v, "tk").style.opacity = seg(t, P(10, .05), P(10, .15));
+  const outs = [P(10, .45), P(10, .62), P(10, .8)];
+  outs.forEach((s, i) => pop(q(v, "o" + i), seg(t, s, s + .3)));
+  const k = seg(t, P(10, .45), P(10, .55)); q(v, "a2").style.opacity = k; q(v, "lp").style.opacity = k;
+  q(v, "model").classList.toggle("hl", outs.some(s => t > s - .35 && t < s + .1));
+}, 0);
+
+// 12 パラメータ（重み）は会話の最中に変わらない
+V(12, v => {
+  el(v, `<div class="abs" data-k="lb" style="left:420px;top:140px;font-size:40px;font-weight:700">パラメータ（重み）：学習で調整された膨大な数値</div>`);
+  const r = rng(9);
+  let cells = "";
+  for (let i = 0; i < 45; i++) cells += `<div class="mono" style="width:104px;height:44px;display:flex;align-items:center;justify-content:center;font-size:22px;color:var(--blue);background:var(--blue-t);border-radius:8px">${(r() * 2 - 1).toFixed(3)}</div>`;
+  el(v, `<div class="abs" data-k="grid" style="left:420px;top:220px;width:1100px;display:flex;flex-wrap:wrap;gap:8px">${cells}</div>`);
+  el(v, `<div class="card center" data-k="lock" style="left:520px;top:540px;width:880px;height:110px;font-size:40px;border-color:var(--acc);background:var(--acc-t)">会話の最中は、<span style="color:var(--acc)">1つも変わらない</span></div>`);
+  el(v, `<div class="abs center" data-k="m" style="left:340px;right:340px;top:700px;font-size:34px;font-weight:700;color:var(--gray)">1回の呼び出し＝受け取って、続きを返すだけ。前に読んだ文章は残らない</div>`);
+}, (v, t) => {
+  show(q(v, "lb"), seg(t, L(12) + .2, L(12) + .6)); show(q(v, "grid"), seg(t, P(12, .2), P(12, .4)));
+  pop(q(v, "lock"), seg(t, P(13, .2), P(13, .3))); show(q(v, "m"), seg(t, P(13, .55), P(13, .65)));
+}, 0);
+
+// 14 券売機と喫茶店
+V(14, v => {
+  el(v, `<div class="abs center" data-k="d" style="left:340px;right:340px;top:120px;font-size:38px;font-weight:700">ステートレス：前回までの記録（状態）を、受け手が持たない</div>`);
+  const card = (x, k, head, body, tag, color) => el(v, `<div class="card" data-k="${k}" style="left:${x}px;top:230px;width:540px;height:400px;padding:30px;text-align:center;border-color:${color}">
+    <div style="font-size:44px">${head}</div><div class="center" style="height:150px">${k === "a"
+      ? `<div style="position:relative;width:110px;height:130px;border-radius:12px;background:#E5E7EB;border:4px solid var(--gray)"><div style="position:absolute;left:14px;top:14px;width:74px;height:40px;border-radius:6px;background:var(--blue-t);border:3px solid var(--blue)"></div><div style="position:absolute;left:30px;top:76px;width:42px;height:8px;border-radius:4px;background:var(--gray)"></div><div style="position:absolute;left:30px;top:98px;width:42px;height:8px;border-radius:4px;background:var(--gray)"></div></div>`
+      : `<div style="position:relative;width:130px;height:110px"><div style="position:absolute;left:0;top:20px;width:96px;height:84px;border-radius:0 0 30px 30px;background:#fff;border:5px solid var(--ink)"></div><div style="position:absolute;left:84px;top:36px;width:40px;height:40px;border-radius:50%;border:5px solid var(--ink)"></div><div style="position:absolute;left:10px;top:20px;width:76px;height:14px;background:#8B5E3C;border-radius:4px"></div></div>`}</div>
+    <div style="font-size:30px;line-height:1.5;color:var(--gray)">${body}</div></div>`);
+  card(380, "a", "駅の券売機", "誰が何を買ったか覚えていない<br>毎回お金と行き先を入れる", "", "var(--line)");
+  card(1000, "b", "行きつけの喫茶店", "マスターが覚えている<br>「いつもの」で通じる", "", "var(--line)");
+  el(v, `<div class="abs center" data-k="ta" style="left:380px;top:650px;width:540px"><span class="pill" style="background:var(--blue);font-size:34px;padding:8px 30px">ステートレス</span></div>`);
+  el(v, `<div class="abs center" data-k="tb" style="left:1000px;top:650px;width:540px"><span class="pill" style="background:var(--gray);font-size:34px;padding:8px 30px">ステートフル</span></div>`);
+}, (v, t) => {
+  show(q(v, "d"), seg(t, P(14, .1), P(14, .2)));
+  show(q(v, "a"), seg(t, L(15) + .2, L(15) + .6)); pop(q(v, "ta"), seg(t, P(15, .8), P(15, .9)));
+  show(q(v, "b"), seg(t, L(16) + .2, L(16) + .6)); pop(q(v, "tb"), seg(t, L(17) + .2, L(17) + .5));
+}, 0);
+
+// 18 HTTPとCookie
+V(18, v => {
+  el(v, `<div class="abs" data-k="h" style="left:380px;top:120px;font-size:38px;font-weight:700">HTTPもステートレス <span class="note">（仕様書 RFC 9110）</span></div>`);
+  el(v, `<div class="card center" data-k="br" style="left:380px;top:250px;width:300px;height:420px;flex-direction:column;font-size:38px">ブラウザ<div class="note" style="font-size:24px;margin-top:10px">ページを移るたびに<br>リクエスト</div></div>`);
+  el(v, `<div class="card center" data-k="sv" style="left:1240px;top:250px;width:300px;height:420px;flex-direction:column;font-size:38px">Webサーバー<div class="note" style="font-size:24px;margin-top:10px">前回のことは<br>覚えていない</div></div>`);
+  ["ページ1", "ページ2", "ページ3"].forEach((p, i) => el(v, `<div class="abs" data-k="rq" style="left:705px;top:${280 + i * 130}px;width:520px;height:100px;border-radius:14px;background:#fff;border:3px solid var(--line);display:flex;align-items:center;gap:16px;padding:0 18px">
+    <div style="font-size:26px;font-weight:700;white-space:nowrap">${p}をください</div><div style="padding:6px 12px;border-radius:10px;background:var(--acc-t);border:3px solid var(--acc);font-size:20px;font-weight:700;color:var(--acc);line-height:1.25;white-space:nowrap">Cookie：<br>さっきログインした者です</div></div>`));
+  el(v, `<div class="abs center" data-k="m" style="left:340px;right:340px;top:720px;font-size:40px;font-weight:700">相手が覚えていないなら、<span style="color:var(--acc)">こっちから毎回持っていく</span></div>`);
+}, (v, t) => {
+  show(q(v, "h"), seg(t, L(18) + .2, L(18) + .6)); show(q(v, "br"), seg(t, P(18, .2), P(18, .3))); show(q(v, "sv"), seg(t, P(18, .25), P(18, .35)));
+  qa(v, "rq").forEach((r, i) => { const k = seg(t, P(18, .5 + i * .14), P(18, .58 + i * .14)); r.style.opacity = k; r.style.transform = `translateX(${(1 - k) * -120}px)`; });
+  show(q(v, "m"), seg(t, L(19) + .2, L(19) + .6));
+}, 0);
+
+// 20 指摘の前と後
+V(20, v => {
+  const col = (x, k, head, list) => el(v, `<div class="abs" data-k="${k}" style="left:${x}px;top:130px;width:540px">
+    <div style="font-size:36px;font-weight:700;text-align:center;margin-bottom:16px">${head}</div>
+    <div class="note" style="font-size:24px;margin-bottom:8px">モデルに読ませる文章</div>${bars(list, 540)}
+    <div class="card center" style="position:relative;margin-top:26px;height:120px;font-size:34px;border-color:var(--blue);flex-direction:column">モデル<div class="note" style="font-size:24px">重み：指摘の前と同じ</div></div></div>`);
+  col(380, "a", "指摘の前", [["u", "2番目に高い山は？"]]);
+  col(1000, "b", "指摘の後", [["u", "2番目に高い山は？"], ["a", "K2です。"], ["u", "日本の話です！", "box-shadow:0 0 0 8px var(--acc-t)"]]);
+  el(v, `<div class="abs center" data-k="eq" style="left:920px;top:440px;width:80px;font-size:72px;font-weight:700;color:var(--blue)">＝</div>`);
+  el(v, `<div class="abs" data-k="one" style="left:1000px;top:585px"><span class="pill" style="background:var(--acc);font-size:26px">↑ 読ませる文章に増えたのは、この1行だけ</span></div>`);
+  el(v, `<div class="card" data-k="out" style="left:380px;top:690px;width:1160px;padding:18px 26px;font-size:30px;border-color:var(--acc)">続きを予測すると →「すみません。…北岳です」</div>`);
+}, (v, t) => {
+  show(q(v, "a"), seg(t, P(20, .3), P(20, .45))); show(q(v, "b"), seg(t, L(21) + .2, L(21) + .6));
+  pop(q(v, "eq"), seg(t, P(21, .2), P(21, .3))); pop(q(v, "one"), seg(t, P(21, .6), P(21, .7)));
+  show(q(v, "out"), seg(t, P(22, .3), P(22, .45)));
+}, 0);
+
+// 24 学習に使われるのは後日、別の工程
+V(24, v => {
+  el(v, `<div class="card center" data-k="now" style="left:400px;top:240px;width:440px;height:200px;flex-direction:column"><div class="note" style="font-size:26px">今日</div><div style="font-size:40px;margin-top:6px">会話する・指摘する</div></div>`);
+  el(v, `<div class="card center" data-k="later" style="left:1080px;top:240px;width:440px;height:200px;flex-direction:column;border-style:dashed;border-color:var(--gray)"><div class="note" style="font-size:26px">後日、別の工程で</div><div style="font-size:36px;margin-top:6px">会話を学習に使うことも</div><div class="note" style="font-size:24px;margin-top:6px">（設定でオフにできる）</div></div>`);
+  svg(v, 1920, 1080, arrowSvg("M 860 340 L 1060 340", "ar", false, true));
+  el(v, `<div class="note abs" data-k="src" style="left:1080px;top:460px;font-size:22px">OpenAIのヘルプによる（個人向けChatGPT）</div>`);
+  el(v, `<div class="abs center" data-k="m" style="left:340px;right:340px;top:580px;font-size:46px;font-weight:700">指摘した<span style="color:var(--acc)">その場で</span>賢くなるわけではない</div>`);
+}, (v, t) => {
+  show(q(v, "now"), seg(t, L(24) + .2, L(24) + .6)); const k = seg(t, P(24, .3), P(24, .4));
+  show(q(v, "later"), k); q(v, "ar").style.opacity = k; q(v, "src").style.opacity = seg(t, P(24, .6), P(24, .7));
+  show(q(v, "m"), seg(t, P(25, .4), P(25, .55)));
+}, 0);
+
+// 26 章2の入り口
+mapGlow(26, 1, askCard(26, "覚えていないのに、なぜ「さっきの」が通じる？", .3));
+
+// 28 2通目で送るデータ（JSON）
+V(28, v => {
+  el(v, `<div class="abs" data-k="h" style="left:380px;top:120px;font-size:36px;font-weight:700">APIで、2通目に送る中身</div>`);
+  const line = (k, role, text, color) => `<div data-k="${k}" style="padding:4px 0">    {<span style="color:#9CDCFE">"role"</span>: <span style="color:${color}">"${role}"</span>, <span style="color:#9CDCFE">"content"</span>: <span style="color:#CE9178">"${text}"</span>},</div>`;
+  el(v, `<div class="abs mono" data-k="code" style="left:380px;top:190px;width:1160px;padding:30px 36px;border-radius:20px;background:#1E2430;color:#E5E7EB;font-size:30px;line-height:1.5;white-space:pre">{
+  <span style="color:#9CDCFE">"messages"</span>: [
+${line("l1", "user", "日本で一番高い山は？", "#F4A68C")}${line("l2", "assistant", "富士山です。", "#8FB8EA")}${line("l3", "user", "じゃあ2番目は？", "#F4A68C")}  ]
+}</div>`);
+  el(v, `<div class="abs" data-k="br" style="left:1240px;top:300px;width:16px;height:104px;border-radius:8px;background:var(--acc)"></div>`);
+  el(v, `<div class="abs" data-k="bt" style="left:1270px;top:310px;font-size:28px;font-weight:700;color:var(--acc);line-height:1.4">過去の分も<br>毎回送り返す</div>`);
+  el(v, `<div class="abs" data-k="lg" style="left:380px;top:600px;display:flex;gap:30px;font-size:28px;font-weight:700"><span><span class="pill" style="background:var(--acc)">user</span> 人間</span><span><span class="pill" style="background:var(--blue)">assistant</span> AI</span></div>`);
+  el(v, `<div class="abs" data-k="only" style="left:380px;top:690px;font-size:32px;font-weight:700;color:var(--gray)">「じゃあ2番目は？」だけ送ると → 何の2番目か、わからない</div>`);
+}, (v, t) => {
+  show(q(v, "h"), seg(t, P(28, .3), P(28, .45))); show(q(v, "code"), seg(t, P(28, .6), P(28, .75)));
+  const ks = ["l1", "l2", "l3"]; ks.forEach(k => q(v, k).style.opacity = .25 + .75 * seg(t, P(28, .7), P(28, .8)));
+  show(q(v, "lg"), seg(t, L(29) + .1, L(29) + .5));
+  show(q(v, "only"), seg(t, P(29, .4), P(29, .5)));
+  const k = seg(t, P(29, .65), P(29, .75)); q(v, "br").style.opacity = k; q(v, "bt").style.opacity = k;
+}, 1);
+
+// 31 雪だるま式（図2）
+V(31, v => {
+  el(v, `<div class="note abs" data-k="src" style="left:380px;top:120px;font-size:26px">Anthropicのドキュメント：APIはステートレス。毎回、会話の履歴を全部送る</div>`);
+  const H = [["u", "日本で一番高い山は？"], ["a", "富士山です。"], ["u", "じゃあ2番目は？"], ["a", "北岳です。"], ["u", "3番目は？"]];
+  [1, 3, 5].forEach((n, i) => el(v, `<div class="abs" data-k="c" style="left:${380 + i * 400}px;top:180px;width:360px">
+    <div style="font-size:34px;font-weight:700;margin-bottom:14px">${i + 1}通目に送る中身</div>${bars(H.slice(0, n).map((x, j) => j === n - 1 ? [...x, "box-shadow:0 0 0 6px var(--acc-t)"] : x))}</div>`));
+  el(v, `<div class="abs center" data-k="m" style="left:340px;right:340px;top:640px;font-size:40px;font-weight:700">送る中身が、<span style="color:var(--acc)">雪だるま式</span>に大きくなる</div>`);
+}, (v, t) => {
+  show(q(v, "src"), seg(t, P(31, .1), P(31, .2)));
+  qa(v, "c").forEach((c, i) => show(c, seg(t, P(32, .1 + i * .2), P(32, .17 + i * .2))));
+  show(q(v, "m"), seg(t, P(32, .75), P(32, .85)));
+}, 1);
+
+// 34 AIは自分の発言かどうか確かめられない
+V(34, v => {
+  el(v, `<div class="abs" data-k="list" style="left:380px;top:170px;width:520px">
+    <div class="note" style="font-size:26px;margin-bottom:10px">送る中身</div>
+    ${bars([["u", "日本で一番高い山は？"], ["a", "富士山です。"], ["u", "じゃあ2番目は？"]])}
+    <div data-k="fake" style="height:46px;border-radius:10px;padding:0 14px;display:flex;align-items:center;font-size:22px;font-weight:700;background:#fff;border:3px dashed var(--blue);color:var(--blue)">✎ 人間が書いた「AIの発言」</div></div>`);
+  el(v, `<div class="card center" data-k="model" style="left:1060px;top:200px;width:460px;height:200px;flex-direction:column;border-color:var(--blue)"><div style="font-size:40px">モデル</div><div class="note" style="font-size:24px;margin-top:6px;line-height:1.4">本当に自分の発言か<br>確かめられない</div></div>`);
+  svg(v, 1920, 1080, arrowSvg("M 920 310 L 1040 310", "ar"));
+  el(v, `<div class="card" data-k="go" style="left:1060px;top:440px;width:420px;padding:18px;text-align:center;font-size:30px;border-color:var(--acc)">それを前提に<br>続きを書く</div>`);
+  el(v, `<div class="note abs" data-k="src" style="left:380px;top:500px;width:560px;font-size:22px;line-height:1.5">Anthropicのドキュメント：途中のAIの発言は、実際にClaudeが言ったものでなくてもよい</div>`);
+  el(v, `<div class="card" data-k="app" style="left:380px;top:620px;width:1100px;padding:18px 26px;font-size:28px;line-height:1.5;border-color:var(--line)">ChatGPTのアプリ（推測）：サーバーが会話を保存 → 新しいメッセージのたびに、過去の分とまとめてモデルへ <span class="note" style="font-size:22px">内部構成は非公開</span></div>`);
+}, (v, t) => {
+  show(q(v, "list"), seg(t, L(34) + .1, L(34) + .5)); show(q(v, "model"), seg(t, P(34, .2), P(34, .3))); q(v, "ar").style.opacity = seg(t, P(34, .25), P(34, .35));
+  const kf = seg(t, P(34, .55), P(34, .65)); pop(q(v, "fake"), kf); q(v, "src").style.opacity = kf;
+  show(q(v, "go"), seg(t, P(35, .5), P(35, .6))); show(q(v, "app"), seg(t, P(36, .35), P(36, .45)));
+}, 1);
+
+// 37 読む量（図3）
+V(37, v => {
+  el(v, `<div class="abs" data-k="h" style="left:380px;top:120px;font-size:34px;font-weight:700">仮に1往復で500トークン増えると <span class="note" style="font-size:24px">（説明用の例）</span></div>`);
+  for (let i = 0; i < 10; i++) {
+    el(v, `<div class="abs" data-k="bar" style="left:${380 + i * 72}px;top:${620 - (i + 1) * 40}px;width:52px;height:${(i + 1) * 40}px;border-radius:8px 8px 0 0;background:${i === 9 ? "var(--acc)" : "var(--blue)"};transform-origin:bottom"></div>`);
+    el(v, `<div class="abs center mono" data-k="bx" style="left:${380 + i * 72}px;top:630px;width:52px;font-size:22px;color:var(--gray)">${i + 1}</div>`);
+  }
+  el(v, `<div class="note abs" data-k="ax" style="left:380px;top:670px;font-size:22px">何回目のリクエストか（棒の高さ＝そのとき読ませる量）</div>`);
+  el(v, `<div class="abs" data-k="v10" style="left:1150px;top:180px;font-size:30px;font-weight:700;line-height:1.6">10回目に読ませる量<br><span class="mono" style="font-size:56px;color:var(--acc)">5,000</span> トークン</div>`);
+  el(v, `<div class="abs" data-k="sum" style="left:1150px;top:380px;font-size:30px;font-weight:700;line-height:1.6">1〜10回目の合計<br><span class="mono" data-k="n" style="font-size:56px;color:var(--acc)">0</span> トークン</div>`);
+  el(v, `<div class="card" data-k="x5" style="left:1150px;top:580px;width:390px;padding:14px;text-align:center;font-size:30px;border-color:var(--acc)">会話は5,000なのに<br>読んだのは <b style="color:var(--acc)">5倍以上</b></div>`);
+}, (v, t) => {
+  show(q(v, "h"), seg(t, L(38) + .1, L(38) + .5));
+  qa(v, "bar").forEach((b, i) => b.style.transform = `scaleY(${seg(t, P(38, .2 + i * .03), P(38, .26 + i * .03))})`);
+  qa(v, "bx").forEach(b => b.style.opacity = seg(t, P(38, .2), P(38, .3))); q(v, "ax").style.opacity = seg(t, P(38, .2), P(38, .3));
+  show(q(v, "v10"), seg(t, P(38, .45), P(38, .55)));
+  const k = seg(t, P(38, .7), P(38, .95)); q(v, "sum").style.opacity = seg(t, P(38, .68), P(38, .72));
+  q(v, "n").textContent = Math.round(27500 * k).toLocaleString();
+  pop(q(v, "x5"), seg(t, L(39) + .2, L(39) + .6));
+}, 1);
+
+// 40 料金と上限（コンテキストウィンドウ）
+V(40, v => {
+  el(v, `<div class="card" data-k="bill" style="left:380px;top:140px;width:1160px;padding:24px 30px;font-size:30px;line-height:1.5;border-color:var(--line)"><span class="note" style="font-size:24px">OpenAIのAPI（previous_response_id）</span><br>過去の会話をサーバー側で預けても、<span style="color:var(--acc)">過去の分はすべて入力として課金</span></div>`);
+  el(v, `<div class="abs" data-k="cw" style="left:380px;top:360px;font-size:34px;font-weight:700">コンテキストウィンドウ：一度に読める量の上限</div>`);
+  el(v, `<div class="abs" style="left:380px;top:430px;width:1160px;height:90px;border-radius:16px;border:4px solid var(--ink);background:#fff;overflow:hidden" data-k="box"><div data-k="fill" style="height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--acc))"></div></div>`);
+  el(v, `<div class="abs" data-k="full" style="left:1150px;top:540px"><span class="pill mono" style="background:var(--acc);font-size:30px;padding:8px 24px">Context window full</span></div>`);
+  el(v, `<div class="note abs" data-k="nt" style="left:380px;top:550px;font-size:24px">自分のメッセージも、AIの返事も場所を取る（OpenAIのヘルプ）</div>`);
+  el(v, `<div class="abs center" data-k="m" style="left:340px;right:340px;top:680px;font-size:40px;font-weight:700">無駄に見える。<span style="color:var(--acc)">でも、選ばれている理由がある</span></div>`);
+}, (v, t) => {
+  show(q(v, "bill"), seg(t, P(40, .2), P(40, .3)));
+  show(q(v, "cw"), seg(t, L(41) + .2, L(41) + .5)); q(v, "box").style.opacity = seg(t, L(41) + .2, L(41) + .5);
+  q(v, "fill").style.width = 100 * seg(t, P(41, .3), P(41, .8)) + "%"; q(v, "nt").style.opacity = seg(t, P(41, .4), P(41, .5));
+  pop(q(v, "full"), seg(t, P(41, .8), P(41, .9)));
+  show(q(v, "m"), seg(t, P(43, .4), P(43, .55)));
+}, 1);
+
+// 44 章3の入り口
+mapGlow(44, 2, askCard(44, "2通目を受けたサーバーが、1通目と違うのはなぜ？", .3));
+
+// 45 週9億人
+V(45, v => {
+  el(v, `<div class="abs center" data-k="lb" style="left:340px;right:340px;top:220px;font-size:44px;font-weight:700">ChatGPTの週あたりの利用者</div>`);
+  el(v, `<div class="abs center" data-k="num" style="left:340px;right:340px;top:320px"><span class="mono" data-k="n" style="font-size:150px;font-weight:700;color:var(--acc)">0</span><span style="font-size:64px;font-weight:700">億人</span></div>`);
+  el(v, `<div class="note abs center" data-k="dt" style="left:340px;right:340px;top:540px;font-size:30px">2026年2月に到達（TechCrunchの報道）</div>`);
+  el(v, `<div class="abs center" data-k="m" style="left:340px;right:340px;top:640px;font-size:44px;font-weight:700">1台のコンピューターでは、とても無理</div>`);
+}, (v, t) => {
+  show(q(v, "lb"), seg(t, L(45) + .1, L(45) + .5));
+  const k = seg(t, P(45, .4), P(45, .8)); q(v, "num").style.opacity = seg(t, P(45, .35), P(45, .45)); q(v, "n").textContent = Math.round(9 * k);
+  q(v, "dt").style.opacity = seg(t, P(45, .7), P(45, .8)); show(q(v, "m"), seg(t, P(46, .4), P(46, .55)));
+}, 2);
+
+// 47 3D: 受付 → ロードバランサー → GPUサーバー
+V(47, v => {
+  const p = panel3d(v, "route");
+  el(p, `<div class="p3cap" data-k="title" style="left:80px;top:130px;font-size:52px">空いているサーバーへ、手分けして回す</div>`);
+  el(p, `<div class="p3tag" data-k="tR" style="border-color:#7fb0ff;color:#cfe0ff;transform:translate(-50%,0)">受付（会話の台帳）</div>`);
+  el(p, `<div class="p3tag" data-k="tL" style="border-color:#7fb0ff;color:#cfe0ff;transform:translate(-50%,-100%)">ロードバランサー</div>`);
+  "ABCD".split("").forEach((n, i) => el(p, `<div class="p3tag" data-k="s${i}" style="border-color:#7fb0ff;color:#cfe0ff;transform:translate(-50%,-100%);font-size:34px">${n}</div>`));
+  el(p, `<div class="p3tag" data-k="sE" style="border-color:#7fb0ff;color:#cfe0ff;transform:translate(-50%,-100%);font-size:24px">足したサーバー</div>`);
+  el(p, `<div class="p3cap" data-k="round" style="left:80px;bottom:70px;font-size:48px"></div>`);
+  el(p, `<div class="p3cap" data-k="lg" style="left:80px;top:130px;font-size:30px;line-height:1.6"><span style="color:#ff9a7a">■</span> 人間の発言　<span style="color:#8fb8ff">■</span> AIの返事<br>束の厚さ＝送る履歴の量</div>`);
+}, (v, t) => {
+  use3d(v);
+  const r = G3D.route.draw(t, T3());
+  q(v, "title").style.opacity = seg(t, L(47) + .3, L(47) + 1) * (1 - seg(t, P(49, .3), P(49, .45)));
+  const lab = seg(t, P(47, .3), P(47, .5));
+  tagAt(q(v, "tR"), r.recept); q(v, "tR").style.opacity = lab;
+  tagAt(q(v, "tL"), r.lb); q(v, "tL").style.opacity = seg(t, P(47, .55), P(47, .7));
+  r.servers.forEach((s, i) => { tagAt(q(v, "s" + i), s); q(v, "s" + i).style.opacity = seg(t, P(47, .7), P(47, .85)); });
+  tagAt(q(v, "sE"), r.extra); q(v, "sE").style.opacity = seg(t, r.add + .8, r.add + 1.2);
+  const names = ["1通目 → A", "2通目 → C", "3通目 → B", "Dが故障 → 4通目は B"];
+  let txt = "", ka = 0;
+  r.rounds.forEach((st, j) => { if (t > st - .2) { txt = names[j]; ka = seg(t, st - .2, st + .2); } });
+  if (t > r.add) txt = "利用者が増えたら、サーバーを足すだけ";
+  q(v, "round").textContent = txt; q(v, "round").style.opacity = txt ? ka || 1 : 0;
+  q(v, "lg").style.opacity = seg(t, P(49, .45), P(49, .6));
+}, 2);
+
+// 53 ステートフルとステートレス（図5）
+V(53, v => {
+  const half = (x, k, head, color) => el(v, `<div class="card" data-k="${k}" style="left:${x}px;top:120px;width:560px;height:560px;border-color:${color}"><div style="padding:20px 26px;font-size:36px">${head}</div></div>`);
+  half(370, "a", "ステートフル<br><span class='note' style='font-size:26px'>専属の担当者が付く</span>", "var(--line)");
+  half(990, "b", "ステートレス<br><span class='note' style='font-size:26px'>対応履歴を、毎回まるごと渡す</span>", "var(--acc)");
+  el(v, `<div class="card center" data-k="pa" style="left:400px;top:330px;width:140px;height:110px;font-size:28px">利用者</div>`);
+  el(v, `<div class="card center" data-k="opA" style="left:680px;top:320px;width:230px;height:130px;font-size:34px;flex-direction:column">担当A<div class="note" style="font-size:20px">会話を覚えている</div></div>`);
+  svg(v, 1920, 1080, arrowSvg("M 550 400 L 680 380", "fa"));
+  el(v, `<div class="abs" data-k="bad" style="left:400px;top:520px;width:500px;font-size:26px;font-weight:700;color:var(--acc);line-height:1.6">・混んでいても、ほかに回せない<br>・Aが故障すると、会話が消える</div>`);
+  el(v, `<div class="abs" data-k="xA" style="left:700px;top:310px;width:180px;height:140px;font-size:120px;line-height:140px;text-align:center;color:var(--acc);font-weight:700">×</div>`);
+  el(v, `<div class="card center" data-k="pb" style="left:1010px;top:330px;width:130px;height:110px;font-size:28px">利用者</div>`);
+  el(v, `<div class="abs" data-k="file" style="left:1150px;top:300px;width:110px;height:130px;border-radius:10px;background:var(--acc-t);border:4px solid var(--acc);font-size:20px;font-weight:700;color:var(--acc);padding:10px;line-height:1.3">対応<br>履歴<br>（全部）</div>`);
+  ["A", "B", "C"].forEach((n, i) => el(v, `<div class="card center" data-k="op" style="left:1380px;top:${220 + i * 130}px;width:140px;height:100px;font-size:30px">担当${n}</div>`));
+  svg(v, 1920, 1080, ["M 1270 360 L 1370 270", "M 1270 365 L 1370 365", "M 1270 370 L 1370 460"].map((d, i) => arrowSvg(d, "fb" + i, true)).join(""));
+  el(v, `<div class="abs" data-k="good" style="left:1020px;top:540px;width:500px;font-size:26px;font-weight:700;color:var(--blue);line-height:1.6">・誰が出ても、話は続く<br>・空いている担当に回せる</div>`);
+}, (v, t) => {
+  show(q(v, "a"), seg(t, P(53, .3), P(53, .45))); show(q(v, "pa"), seg(t, P(53, .3), P(53, .45))); q(v, "fa").style.opacity = seg(t, P(53, .4), P(53, .5));
+  show(q(v, "opA"), seg(t, P(53, .4), P(53, .5)));
+  show(q(v, "bad"), seg(t, P(54, .3), P(54, .4))); pop(q(v, "xA"), seg(t, P(54, .7), P(54, .8)));
+  show(q(v, "b"), seg(t, P(55, .4), P(55, .5))); show(q(v, "pb"), seg(t, P(55, .4), P(55, .5)));
+  pop(q(v, "file"), seg(t, P(55, .55), P(55, .65)));
+  qa(v, "op").forEach((o, i) => show(o, seg(t, P(55, .6 + i * .05), P(55, .66 + i * .05))));
+  [0, 1, 2].forEach(i => q(v, "fb" + i).style.opacity = seg(t, P(55, .7), P(55, .8)) * (.4 + .6 * (Math.floor(t * 1.2) % 3 === i)));
+  show(q(v, "good"), seg(t, P(55, .8), P(55, .9)));
+}, 2);
+
+// 56 APIについては公式の説明がある
+V(56, v => {
+  el(v, `<div class="card" data-k="a" style="left:380px;top:170px;width:1160px;padding:26px 32px;font-size:32px;line-height:1.5;border-color:var(--line)"><span class="note" style="font-size:24px">ChatGPT（アプリ）</span><br>内部の振り分け方は、公開されていない</div>`);
+  el(v, `<div class="card" data-k="b" style="left:380px;top:360px;width:1160px;padding:26px 32px;font-size:32px;line-height:1.5;border-color:var(--blue)"><span class="note" style="font-size:24px">開発者向けAPI（OpenAIのドキュメント）</span><br>送り先のマシンは、<span style="color:var(--blue)">負荷や空き具合など</span>で決まる</div>`);
+  el(v, `<div class="abs center" data-k="m" style="left:340px;right:340px;top:590px;font-size:42px;font-weight:700">2通目のサーバーが1通目と <span style="color:var(--acc)">同じとは限らない</span></div>`);
+}, (v, t) => {
+  show(q(v, "a"), seg(t, L(56) + .2, L(56) + .6)); show(q(v, "b"), seg(t, P(56, .45), P(56, .55)));
+  pop(q(v, "m"), seg(t, L(57) + .2, L(57) + .6));
+}, 2);
+
+// 58 ステートレスなのはモデルを呼び出す部分。記録は外の台帳に
+V(58, v => {
+  el(v, `<div class="card" data-k="front" style="left:380px;top:170px;width:480px;height:440px;padding:26px;border-color:var(--acc)"><div style="font-size:36px">受付</div><div class="note" style="font-size:24px">アプリのサーバー・データベース</div>
+    <div style="margin-top:24px;border-radius:14px;background:var(--acc-t);border:3px solid var(--acc);padding:18px;font-size:28px;font-weight:700;color:var(--acc);line-height:1.5">会話の台帳<br><span style="font-size:22px">履歴をちゃんと保存している</span></div></div>`);
+  ["A", "B", "C"].forEach((n, i) => el(v, `<div class="card center" data-k="m" style="left:1120px;top:${170 + i * 150}px;width:420px;height:120px;flex-direction:column;border-color:var(--blue)"><div style="font-size:32px">モデル（サーバー${n}）</div><div class="note" style="font-size:22px">状態なし＝ステートレス</div></div>`));
+  svg(v, 1920, 1080, arrowSvg("M 880 390 L 1100 390", "ar", true));
+  el(v, `<div class="note abs" data-k="al" style="left:890px;top:330px;font-size:24px">毎回、履歴を渡す</div>`);
+  el(v, `<div class="abs center" data-k="msg" style="left:340px;right:340px;top:660px;font-size:38px;font-weight:700">記録は、担当者の頭ではなく<span style="color:var(--acc)">顧客台帳</span>にある</div>`);
+  el(v, `<div class="abs center" data-k="but" style="left:340px;right:340px;top:740px;font-size:34px;font-weight:700;color:var(--blue)">でも実は…「できれば同じ担当者」に回したい理由がある</div>`);
+}, (v, t) => {
+  show(q(v, "front"), seg(t, P(58, .5), P(58, .6)));
+  qa(v, "m").forEach((m, i) => show(m, seg(t, P(58, .3 + i * .05), P(58, .36 + i * .05))));
+  const k = seg(t, P(58, .7), P(58, .8)); q(v, "ar").style.opacity = k; q(v, "al").style.opacity = k;
+  show(q(v, "msg"), seg(t, L(59) + .2, L(59) + .6));
+  show(q(v, "but"), seg(t, P(61, .5), P(61, .65)));
+}, 2);
+
+// 62 章4の入り口
+mapGlow(62, 3, askCard(62, "「できれば同じ担当者」に回したい理由は？", .3));
+
+// 63 読んだ途中のメモ（KVキャッシュ）
+V(63, v => {
+  el(v, `<div class="h1" style="top:110px;font-size:48px">読んだ途中のメモ ＝ KVキャッシュ</div>`);
+  const toks = ["日本", "で", "一番", "高い", "山", "は", "？"];
+  el(v, `<div class="abs" data-k="row" style="left:420px;top:240px;display:flex;gap:14px">${toks.map(x => `<div style="display:flex;flex-direction:column;align-items:center;gap:10px"><div class="tok" style="width:140px">${x}</div>
+    <div data-k="memo" style="display:flex;gap:6px"><div class="kv">K</div><div class="kv">V</div></div></div>`).join("")}</div>`);
+  el(v, `<div class="abs" data-k="cur" style="left:410px;top:228px;width:160px;height:176px;border-radius:16px;border:6px solid var(--acc)"></div>`);
+  el(v, `<div class="card" data-k="why" style="left:420px;top:470px;width:1100px;padding:20px 28px;font-size:30px;line-height:1.5;border-color:var(--line)">続きを1トークン書くたびに、それまでの全部との関係を見る<br>→ 毎回計算し直さないよう、<span style="color:var(--acc)">トークンごとの計算結果を取っておく</span></div>`);
+  el(v, `<div class="abs" data-k="kvn" style="left:420px;top:660px;font-size:30px;font-weight:700"><span class="kv" style="display:inline-flex">K</span> Key（キー）と <span class="kv" style="display:inline-flex">V</span> Value（バリュー）：モデルの中の計算で使う2種類の数値</div>`);
+}, (v, t) => {
+  show(q(v, "row"), seg(t, L(63) + .1, L(63) + .5));
+  const ms = qa(v, "memo"), u = seg(t, P(63, .15), P(63, .85));
+  ms.forEach((m, i) => m.style.opacity = u * 7 > i + .2 ? 1 : 0);
+  const idx = Math.min(6, Math.floor(u * 7)); q(v, "cur").style.left = (410 + idx * 154) + "px"; q(v, "cur").style.opacity = u > 0 && u < 1 ? 1 : 0;
+  show(q(v, "why"), seg(t, P(63, .45), P(63, .55)));
+  show(q(v, "kvn"), seg(t, L(64) + .3, L(64) + .7));
+}, 3);
+
+// 65 メモの大きさ（図6）
+V(65, v => {
+  el(v, `<div class="abs" data-k="h" style="left:380px;top:120px;font-size:30px;font-weight:700;color:var(--gray)">vLLMの論文の計算（130億パラメータのモデル OPT-13B の例）</div>`);
+  el(v, `<div class="abs" data-k="a" style="left:380px;top:200px;font-size:42px;font-weight:700">1トークンあたり <span class="mono" style="color:var(--acc);font-size:64px">約800KB</span></div>`);
+  el(v, `<div class="abs" data-k="b" style="left:380px;top:310px;font-size:42px;font-weight:700">× 2,048トークン ＝ <span class="mono" style="color:var(--acc);font-size:64px">約1.6GB</span></div>`);
+  el(v, `<div class="abs" data-k="gpu" style="left:380px;top:450px;width:1160px;height:170px;border-radius:18px;border:4px solid var(--ink);background:#fff;padding:14px;display:flex;gap:10px">
+    ${Array.from({ length: 9 }, (_, i) => `<div data-k="blk" class="center" style="flex:1;border-radius:12px;background:var(--acc-t);border:3px solid var(--acc);font-size:22px;font-weight:700;color:var(--acc);flex-direction:column">会話${i + 1}<br>のメモ</div>`).join("")}</div>`);
+  el(v, `<div class="note abs" data-k="gl" style="left:380px;top:630px;font-size:26px">GPUのメモリ（限りがある）</div>`);
+  el(v, `<div class="abs" data-k="drop" style="left:860px;top:640px;font-size:32px;font-weight:700;color:var(--acc)">しばらく使われなかったメモは、捨てられる</div>`);
+}, (v, t) => {
+  show(q(v, "h"), seg(t, P(65, .3), P(65, .4))); show(q(v, "a"), seg(t, P(65, .6), P(65, .7)));
+  show(q(v, "b"), seg(t, L(66) + .2, L(66) + .6));
+  const g = seg(t, L(68) + .1, L(68) + .5); q(v, "gpu").style.opacity = g; q(v, "gl").style.opacity = g;
+  const bl = qa(v, "blk"), fade = seg(t, P(68, .65), P(68, .85));
+  bl.forEach((b, i) => { b.style.opacity = seg(t, L(68) + .2 + i * .08, L(68) + .4 + i * .08) * (i < 3 ? 1 - .85 * fade : 1); });
+  show(q(v, "drop"), seg(t, P(68, .65), P(68, .75)));
+}, 3);
+
+// 69 3D: メモが残っているサーバーへ回す（プロンプトキャッシュ）
+V(69, v => {
+  const p = panel3d(v, "cache");
+  el(p, `<div class="p3cap" data-k="title" style="left:80px;top:130px;font-size:52px">先頭が同じなら、メモを使い回せる</div>`);
+  "ABCD".split("").forEach((n, i) => el(p, `<div class="p3tag" data-k="s${i}" style="border-color:#7fb0ff;color:#cfe0ff;transform:translate(-50%,-100%);font-size:34px">${n}</div>`));
+  el(p, `<div class="p3tag" data-k="tm" style="border-color:#ff9a7a;color:#ffd2c4;transform:translate(-50%,-100%);font-size:24px">前のメモ（KVキャッシュ）</div>`);
+  el(p, `<div class="p3tag" data-k="tL" style="border-color:#7fb0ff;color:#cfe0ff;transform:translate(-50%,-100%);font-size:22px;line-height:1.4;text-align:center">負荷・空き具合<br>先頭部分のハッシュ など</div>`);
+  el(p, `<div class="p3cap" data-k="c1" style="left:80px;bottom:70px;font-size:42px;color:#ffd2c4">2通目の先頭は1通目と同じ → メモのあるAへ。そこまでの計算を省ける</div>`);
+  el(p, `<div class="p3cap" data-k="c2" style="left:80px;bottom:70px;font-size:40px;color:#e6eeff">同じ書き出しが1分に15件程度を超えると → あふれた分はBが最初から読む</div>`);
+  el(p, `<div class="p3tag" data-k="tB" style="border-color:#e6eeff;color:#fff;transform:translate(-50%,-100%);font-size:22px">最初から読み直し</div>`);
+}, (v, t) => {
+  use3d(v);
+  const r = G3D.cache.draw(t, T3());
+  q(v, "title").style.opacity = seg(t, L(69) + .3, L(69) + 1) * (1 - seg(t, L(72) - .2, L(72) + .2));
+  r.servers.forEach((s, i) => { tagAt(q(v, "s" + i), s, i === 0 ? -70 : 0, i === 0 ? -6 : 0); q(v, "s" + i).style.opacity = seg(t, L(69) + .3, L(69) + .8); });
+  tagAt(q(v, "tm"), r.memo, 0, -6); q(v, "tm").style.opacity = seg(t, L(69) + .6, L(69) + 1.1);
+  tagAt(q(v, "tL"), r.lb, 0, -10); q(v, "tL").style.opacity = seg(t, P(72, .55), P(72, .65));
+  q(v, "c1").style.opacity = seg(t, P(70, .2), P(70, .35)) * (1 - seg(t, L(73) - .1, L(73) + .2));
+  q(v, "c2").style.opacity = seg(t, P(73, .1), P(73, .25));
+  tagAt(q(v, "tB"), r.servers[1], 170, 4); q(v, "tB").style.opacity = seg(t, r.burst + 2.8, r.burst + 3.2);
+}, 3);
+
+// 74 Claudeのプロンプトキャッシュ
+V(74, v => {
+  el(v, `<div class="abs" data-k="h" style="left:380px;top:120px;font-size:36px;font-weight:700">AnthropicのClaudeにも同じ仕組み</div>`);
+  el(v, `<div class="card" data-k="a" style="left:380px;top:210px;width:540px;height:330px;padding:30px;text-align:center"><div style="font-size:32px">メモの寿命</div>
+    <div class="mono" style="font-size:90px;color:var(--acc);margin-top:10px">5分</div><div class="note" style="font-size:26px">標準。使われるたびに延長</div></div>`);
+  el(v, `<div class="card" data-k="b" style="left:1000px;top:210px;width:540px;height:330px;padding:30px"><div style="font-size:32px;text-align:center">メモを使えた分の入力の料金</div>
+    <div style="margin-top:34px;display:flex;align-items:center;gap:16px"><span style="width:110px;font-size:26px">通常</span><div style="height:44px;width:330px;border-radius:8px;background:var(--line)"></div><span class="mono" style="font-size:28px">1</span></div>
+    <div style="margin-top:20px;display:flex;align-items:center;gap:16px"><span style="width:110px;font-size:26px;color:var(--acc)">メモあり</span><div data-k="bb" style="height:44px;width:33px;border-radius:8px;background:var(--acc)"></div><span class="mono" style="font-size:28px;color:var(--acc)">0.1倍</span></div></div>`);
+  el(v, `<div class="abs center" data-k="m" style="left:340px;right:340px;top:620px;font-size:40px;font-weight:700">「毎回全部読む」無駄を、<span style="color:var(--acc)">こうして小さくしている</span></div>`);
+}, (v, t) => {
+  show(q(v, "h"), seg(t, L(74) + .1, L(74) + .5)); show(q(v, "a"), seg(t, P(74, .2), P(74, .3))); show(q(v, "b"), seg(t, P(74, .6), P(74, .7)));
+  show(q(v, "m"), seg(t, L(75) + .2, L(75) + .6));
+}, 3);
+
+// 76 答えの中身は変わらない
+V(76, v => {
+  el(v, `<div class="card center" data-k="a" style="left:420px;top:190px;width:460px;height:150px;flex-direction:column;border-color:var(--acc)"><div style="font-size:34px">メモを使う</div><div class="note" style="font-size:24px">速い・安い</div></div>`);
+  el(v, `<div class="card center" data-k="b" style="left:420px;top:400px;width:460px;height:150px;flex-direction:column"><div style="font-size:34px">最初から読み直す</div><div class="note" style="font-size:24px">遅い・高い</div></div>`);
+  svg(v, 1920, 1080, arrowSvg("M 900 265 L 1090 360", "a1", true) + arrowSvg("M 900 475 L 1090 385", "a2"));
+  el(v, `<div class="card center" data-k="ans" style="left:1110px;top:300px;width:420px;height:150px;flex-direction:column;border-color:var(--blue)"><div class="note" style="font-size:24px">答えの中身</div><div style="font-size:40px">同じ</div></div>`);
+  el(v, `<div class="note abs" data-k="src" style="left:420px;top:600px;width:1100px;font-size:24px">Azure OpenAIのドキュメント：プロンプトキャッシュは出力の内容に影響しない。変わるのは速さと料金</div>`);
+}, (v, t) => {
+  show(q(v, "a"), seg(t, P(76, .3), P(76, .4))); show(q(v, "b"), seg(t, P(76, .5), P(76, .6)));
+  const k = seg(t, L(77) + .2, L(77) + .6); q(v, "a1").style.opacity = k; q(v, "a2").style.opacity = k; pop(q(v, "ans"), k);
+  q(v, "src").style.opacity = seg(t, P(77, .4), P(77, .5));
+}, 3);
+
+// 78 言い直し
+V(78, v => {
+  el(v, `<div class="abs center" data-k="a" style="left:340px;right:340px;top:220px;font-size:54px;font-weight:700">2通目のサーバーは、1通目と<span style="color:var(--gray)">同じとは限らない</span></div>`);
+  el(v, `<div class="abs center" data-k="b" style="left:340px;right:340px;top:380px;font-size:52px;font-weight:700">でも、速さと安さのために<span style="color:var(--acc)">同じところを狙っている</span></div>`);
+}, (v, t) => { show(q(v, "a"), seg(t, P(78, .2), P(78, .32))); pop(q(v, "b"), seg(t, P(78, .55), P(78, .68))); }, 3);
+
+// 79 新しいチャットなのに覚えている
+V(79, v => {
+  chatWin(v, 460, 140, 1000, 420, "新しいチャット",
+    bubble("今日のおやつ、何がいい？", true, "m1") + bubble("枝豆がお好きでしたね。<br>ずんだ餅はいかがでしょう？", false, "m2"));
+  el(v, `<div class="note abs" data-k="nt" style="left:460px;top:580px;font-size:22px">※ やりとりは説明用の例</div>`);
+  el(v, `<div class="abs center" data-k="q" style="left:340px;right:340px;top:650px;font-size:40px;font-weight:700">モデルが、覚えた…？</div>`);
+}, (v, t) => {
+  show(q(v, "win"), seg(t, L(79) - .1, L(79) + .3)); q(v, "nt").style.opacity = seg(t, L(79), L(79) + .4);
+  pop(q(v, "m1"), seg(t, P(79, .1), P(79, .2))); pop(q(v, "m2"), seg(t, P(79, .35), P(79, .45)));
+  show(q(v, "q"), seg(t, P(79, .7), P(79, .8)));
+});
+
+// 80 メモリは入力に差し込まれている
+V(80, v => {
+  el(v, `<div class="card" data-k="led" style="left:380px;top:160px;width:400px;padding:24px;border-color:var(--acc)"><div style="font-size:34px">台帳（メモリ）</div>
+    <div style="margin-top:14px;border-radius:12px;background:var(--acc-t);border:3px solid var(--acc);padding:12px 16px;font-size:26px;font-weight:700;color:var(--acc)">枝豆が好き</div></div>`);
+  el(v, `<div class="abs" data-k="inp" style="left:900px;top:160px;width:340px"><div class="note" style="font-size:24px;margin-bottom:8px">モデルに読ませる文章</div>
+    <div data-k="ins" style="height:46px;margin-bottom:8px;border-radius:10px;padding:0 14px;display:flex;align-items:center;font-size:22px;font-weight:700;background:var(--acc-t);border:3px dashed var(--acc);color:var(--acc)">メモ：枝豆が好き</div>
+    ${bars([["u", "今日のおやつ、何がいい？"]])}</div>`);
+  svg(v, 1920, 1080, arrowSvg("M 800 230 L 890 230", "ar", true) + arrowSvg("M 1250 260 L 1330 260", "ar2"));
+  el(v, `<div class="card center" data-k="model" style="left:1340px;top:190px;width:200px;height:140px;font-size:32px;border-color:var(--blue)">モデル</div>`);
+  el(v, `<div class="note abs" data-k="src" style="left:380px;top:400px;width:1100px;font-size:24px">OpenAIのヘルプ：保存されたメモリは、カスタム指示と同じく、答えを作るときの材料の一部</div>`);
+  el(v, `<div class="card" data-k="tmp" style="left:380px;top:480px;width:1160px;padding:20px 28px;font-size:28px;line-height:1.5;border-color:var(--line)"><span class="pill" style="background:var(--gray);font-size:24px">一時チャット</span>　メモリを使わない・作らない → 差し込まなければ、モデルは<b style="color:var(--acc)">初対面</b></div>`);
+}, (v, t) => {
+  show(q(v, "led"), seg(t, P(80, .3), P(80, .4))); show(q(v, "inp"), seg(t, P(80, .5), P(80, .6)));
+  const k = seg(t, L(81) + .1, L(81) + .5); q(v, "ar").style.opacity = k; q(v, "ar2").style.opacity = k; show(q(v, "model"), k);
+  const ins = q(v, "ins"), tmp = seg(t, P(81, .5), P(81, .6));
+  ins.style.opacity = (1 - tmp) * (seg(t, L(81), L(81) + .4)); ins.style.transform = `translateX(${(1 - seg(t, L(81), L(81) + .4)) * -80}px)`;
+  q(v, "src").style.opacity = seg(t, P(80, .4), P(80, .5)); show(q(v, "tmp"), tmp);
+});
+
+// 82 会話を預かるAPIも、預かっているのは受付
+V(82, v => {
+  el(v, `<div class="card" data-k="a" style="left:380px;top:200px;width:540px;height:300px;padding:28px;border-color:var(--acc)"><div style="font-size:36px">受付</div><div style="font-size:28px;line-height:1.6;margin-top:16px;color:var(--gray)">OpenAIのConversations API<br>Anthropicのベータ版の機能<br>→ <span style="color:var(--acc)">会話を預かる</span></div></div>`);
+  el(v, `<div class="card center" data-k="b" style="left:1060px;top:200px;width:480px;height:300px;flex-direction:column;border-color:var(--blue)"><div style="font-size:36px">モデル</div><div style="font-size:28px;color:var(--gray);margin-top:16px;line-height:1.5">相変わらず、<br>毎回全部を読み直す</div></div>`);
+  svg(v, 1920, 1080, arrowSvg("M 940 350 L 1040 350", "ar", true));
+}, (v, t) => { show(q(v, "a"), seg(t, P(82, .15), P(82, .3))); const k = seg(t, P(82, .6), P(82, .7)); show(q(v, "b"), k); q(v, "ar").style.opacity = k; });
+
+// 83 記憶は入力の中にある（図8）
+V(83, v => {
+  el(v, `<div class="card center" data-k="model" style="left:780px;top:430px;width:360px;height:160px;flex-direction:column;border-color:var(--blue)"><div style="font-size:40px">モデル</div><div class="note" style="font-size:24px">何も覚えていない</div></div>`);
+  const item = (x, y, k, head, body) => el(v, `<div class="card" data-k="${k}" style="left:${x}px;top:${y}px;width:360px;padding:20px;text-align:center;border-color:var(--acc)"><div style="font-size:32px">${head}</div><div class="note" style="font-size:22px;margin-top:6px;line-height:1.4">${body}</div></div>`);
+  item(380, 140, "i1", "会話の履歴", "毎回、入力に入れる<br>→ 会話が続く");
+  item(780, 140, "i2", "メモリ", "台帳のメモを差し込む<br>→ チャットをまたいで覚える");
+  item(1180, 140, "i3", "キャッシュ", "読んだ途中のメモを使い回す<br>→ 返事が速い");
+  svg(v, 1920, 1080, arrowSvg("M 560 330 L 850 420", "a1", true) + arrowSvg("M 960 330 L 960 415", "a2", true) + arrowSvg("M 1360 330 L 1070 420", "a3", true));
+  el(v, `<div class="abs center" data-k="m" style="left:340px;right:340px;top:660px;font-size:44px;font-weight:700">AIの記憶は、頭の中ではなく<span style="color:var(--acc)">入力の中</span>にある</div>`);
+}, (v, t) => {
+  show(q(v, "model"), seg(t, L(83), L(83) + .4));
+  [P(83, .1), P(83, .4), P(83, .7)].forEach((s, i) => { show(q(v, "i" + (i + 1)), seg(t, s, s + .4)); q(v, "a" + (i + 1)).style.opacity = seg(t, s + .2, s + .5); });
+  pop(q(v, "m"), seg(t, P(85, .3), P(85, .45)));
+});
+
+// 86 間違いは、指摘するより質問を直す
+V(86, v => {
+  el(v, `<div class="h1" style="top:110px;font-size:46px">① 間違いは、指摘するより質問を直す</div>`);
+  el(v, `<div class="abs" data-k="old" style="left:400px;top:210px;width:500px"><div class="note" style="font-size:26px;margin-bottom:10px">指摘した場合</div>
+    ${bars([["u", "2番目に高い山は？"], ["a", "K2です。（間違い）", "text-decoration:line-through"], ["u", "日本の話です！"], ["a", "すみません。…北岳です。"], ["u", "次の質問…"]])}
+    <div style="font-size:26px;font-weight:700;color:var(--acc);margin-top:10px">間違った答えも、毎回読まれ続ける</div></div>`);
+  el(v, `<div class="abs" data-k="new" style="left:1020px;top:210px;width:500px"><div class="note" style="font-size:26px;margin-bottom:10px">質問を編集した場合（新しい分岐）</div>
+    ${bars([["u", "日本で2番目に高い山は？"], ["a", "北岳です。"], ["u", "次の質問…"]])}
+    <div style="font-size:26px;font-weight:700;color:var(--blue);margin-top:10px">もとの間違った答えは入らない</div></div>`);
+  el(v, `<div class="note abs" data-k="src" style="left:400px;top:640px;width:1120px;font-size:22px">ChatGPTでは、過去の自分のメッセージを編集すると、そこから新しい分岐ができる（OpenAIのコミュニティでのサポート担当者の説明）</div>`);
+}, (v, t) => {
+  show(q(v, "old"), seg(t, P(87, .2), P(87, .35))); show(q(v, "new"), seg(t, P(88, .35), P(88, .5))); q(v, "src").style.opacity = seg(t, P(88, .2), P(88, .3));
+});
+
+// 89 頼み方のコツ（残り2つ）
+V(89, v => {
+  const tip = (y, k, head, body) => el(v, `<div class="card" data-k="${k}" style="left:380px;top:${y}px;width:1160px;padding:22px 30px;display:flex;gap:30px;align-items:center"><div style="font-size:34px;width:580px;white-space:nowrap">${head}</div><div style="font-size:28px;color:var(--gray);line-height:1.5">${body}</div></div>`);
+  tip(150, "t1", "① 質問を直して送り直す", "間違いを読ませ続けない");
+  tip(310, "t2", "② 長い会話は、まとめて引っ越す", "要点をまとめて新しいチャットへ<br>→ 読ませる量が減る");
+  tip(470, "t3", "③ 毎回の前提は、台帳に書く", "カスタム指示やメモリに書く<br>→ どのチャットでも差し込まれる");
+}, (v, t) => {
+  q(v, "t1").style.opacity = .45; show(q(v, "t2"), seg(t, L(89) + .1, L(89) + .5)); show(q(v, "t3"), seg(t, L(90) + .1, L(90) + .5));
+  q(v, "t2").style.opacity = seg(t, L(89) + .1, L(89) + .5) * (t > L(90) ? .45 : 1);
+  q(v, "t3").classList.toggle("hl", t > L(90) + .5); q(v, "t2").classList.toggle("hl", t > L(89) + .5 && t < L(90));
+});
+
+// 91 まとめ
+V(91, v => { el(v, `<div class="h1">まとめ</div>`); buildMap(v, 320, ["モデルは何も<br>覚えていない", "会話の全部に<br>1行足して送る", "そのとき空いている<br>サーバーが読む", "メモのある<br>サーバーを狙う"]); }, (v, t) => {
+  const marks = [P(92, .05), P(92, .2), P(92, .45), P(93, .55)];
+  qa(v, "box").forEach((b, i) => { const k = seg(t, marks[i], marks[i] + .4); b.classList.toggle("hl", k > .5 && (i === 3 || t < marks[i + 1])); b.style.opacity = lerp(.4, 1, k); });
+  qa(v, "cap").forEach((c, i) => show(c, seg(t, marks[i] + .2, marks[i] + .6)));
+  qa(v, "arr").forEach(a => a.style.opacity = .6);
+});
+
+// 95 最初のチャットに戻り、質問を編集して送り直す（つかみの回収）
+V(95, v => {
+  chatWin(v, 460, 130, 1000, 640, "AIとのチャット（質問を編集）",
+    `<div data-k="q0" style="display:flex;justify-content:flex-end;margin-bottom:18px"><div style="position:relative;max-width:620px;padding:14px 24px;border-radius:22px;font-size:32px;font-weight:700;background:var(--green-t);border:3px solid var(--green)">
+      <span data-k="oldq">2番目に高い山は？</span><span data-k="newq" style="color:var(--green)">日本で2番目に高い山は？</span></div></div>` +
+    `<div data-k="oldlog">${bubble("K2です。", false, "x1")}${bubble("日本の話です！", true, "x2")}${bubble("すみません。…北岳です。", false, "x3")}</div>` +
+    bubble("北岳です。", false, "ans"));
+  el(v, `<div class="abs" data-k="edit" style="left:870px;top:232px"><span class="pill" style="background:var(--green);font-size:24px">✎ 編集</span></div>`);
+  el(v, `<div class="abs" data-k="noap" style="left:920px;top:420px"><span class="pill" style="background:var(--blue);font-size:30px;padding:8px 24px">謝罪なし・一発で正解</span></div>`);
+  el(v, `<div class="note abs" data-k="nt" style="left:460px;top:790px;font-size:22px">※ やりとりは説明用の例</div>`);
+}, (v, t) => {
+  show(q(v, "win"), seg(t, L(95) - .1, L(95) + .3)); q(v, "nt").style.opacity = seg(t, L(95), L(95) + .4);
+  const ed = seg(t, P(96, .3), P(96, .5));
+  pop(q(v, "edit"), seg(t, L(96), L(96) + .3));
+  q(v, "oldq").style.display = ed < .5 ? "inline" : "none"; q(v, "newq").style.display = ed < .5 ? "none" : "inline";
+  const gone = seg(t, P(96, .6), P(96, .85)); q(v, "oldlog").style.opacity = 1 - gone; q(v, "oldlog").style.display = gone > .99 ? "none" : "block";
+  const a = seg(t, L(97) + .1, L(97) + .4); q(v, "ans").style.display = gone > .99 ? "flex" : "none"; pop(q(v, "ans"), a);
+  pop(q(v, "noap"), seg(t, P(97, .6), P(97, .72)));
+});
+
+// 99 しめの一言とクレジット
+V(99, v => {
+  el(v, `<div class="abs center" data-k="a" style="left:340px;right:340px;top:170px;font-size:48px;font-weight:700;color:var(--gray)">AIに反省させるより</div>`);
+  el(v, `<div class="abs center" data-k="b" style="left:340px;right:340px;top:260px;font-size:84px;font-weight:700"><span style="color:var(--acc)">渡す文章</span>を直す</div>`);
+  el(v, `<div class="abs center" data-k="cr" style="left:340px;right:340px;top:520px;font-size:26px;font-weight:700;color:var(--gray);line-height:1.6">BGM：「昼下がり気分」KK（OpenTracks）</div>`);
+}, (v, t) => { show(q(v, "a"), seg(t, P(99, .3), P(99, .45))); pop(q(v, "b"), seg(t, P(100, .45), P(100, .6))); q(v, "cr").style.opacity = seg(t, E(100), E(100) + .6); });
+
+
+// ---------- 初期化 ----------
+function init(data) {
+  D = data;
+  const root = document.getElementById("views");
+  VIEWS.sort((a, b) => a.from - b.from);
+  VIEWS.forEach((w, i) => { w.el = el(root, `<div class="view"></div>`); w.build(w.el); w.next = VIEWS[i + 1] ? VIEWS[i + 1].from : null; });
+  // .center（横並びのflex）の直下に<br>があると、行が横に並んでしまう。中身を1つのdivに包んで普通の改行にする
+  document.querySelectorAll("#views .center").forEach(e => {
+    // 文字と<span>が混ざっているときも同じ（span が別の列になり、折り返しが崩れる）
+    if ([...e.childNodes].some(n => n.nodeName === "BR") || e.childNodes.length > 1) { const w = document.createElement("div"); while (e.firstChild) w.appendChild(e.firstChild); e.appendChild(w); }
+  });
+  return VIEWS.length;
+}
+
+// ---------- 2Dの場面を画面いっぱいに広げる ----------
+// 字幕を出さないので、ヘッダーの下〜画面の下端まで使える。場面ごとに「実際に見えている中身の範囲」を測り、
+// その範囲が FIT の枠に収まる最大の倍率で拡大して、枠の中央に置く（場面ごとに座標を手で直さなくて済む）
+const FIT = { x0: 72, x1: 1848, y0: 116, y1: 1036, max: 1.45 };
+function visibleOpacity(e, root) { let o = 1; for (let n = e; n && n !== root; n = n.parentNode) { if (n.nodeType !== 1) continue; const cs = getComputedStyle(n); if (cs.display === "none" || cs.visibility === "hidden") return 0; o *= +cs.opacity; } return o; }
+function visibleBox(v) {
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  const add = (r, m = 0) => { if (r.width < 1 && r.height < 1) return; b.x0 = Math.min(b.x0, r.left - m); b.y0 = Math.min(b.y0, r.top - m); b.x1 = Math.max(b.x1, r.right + m); b.y1 = Math.max(b.y1, r.bottom + m); };
+  // SVGの図形（線の太さは含まれないので少し余白を足す）
+  v.querySelectorAll("path,circle,ellipse,rect,line,polyline,polygon,text,image").forEach(e => { if (visibleOpacity(e, v) > .05) add(e.getBoundingClientRect(), 8); });
+  // HTMLの文字（要素の箱ではなく、文字そのものの範囲）
+  const w = document.createTreeWalker(v, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode());) { if (!n.textContent.trim() || n.parentNode.closest("svg")) continue; if (visibleOpacity(n.parentNode, v) <= .05) continue; const r = document.createRange(); r.selectNodeContents(n); [...r.getClientRects()].forEach(x => add(x)); }
+  // 枠線や背景のあるHTMLの箱（カードなど）
+  v.querySelectorAll("*").forEach(e => { if (e.closest("svg")) return; const cs = getComputedStyle(e); const deco = parseFloat(cs.borderTopWidth) > 0 || (cs.backgroundColor !== "rgba(0, 0, 0, 0)" && cs.backgroundColor !== "transparent") || cs.backgroundImage !== "none"; if (deco && visibleOpacity(e, v) > .05) add(e.getBoundingClientRect(), parseFloat(cs.boxShadow.match(/(\d+)px\s+[^,]*$/)?.[1] || 0)); });
+  return b;
+}
+function fitView(w) {
+  if (w.fit !== undefined) return;
+  w.fit = null;
+  if (w.el.querySelector(".panel3d")) return;          // 3Dはパネル自体が全面なので拡大しない
+  const v = w.el, s = w.from === 0 ? 0 : L(w.from), n = w.next === null ? E(D.E.length - 1) + 1.5 : L(w.next);
+  v.style.transform = ""; v.style.display = "block";
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (let k = 0; k <= 16; k++) { const t = lerp(s + .35, n - .05, k / 16); w.draw(v, t); const x = visibleBox(v); b.x0 = Math.min(b.x0, x.x0); b.y0 = Math.min(b.y0, x.y0); b.x1 = Math.max(b.x1, x.x1); b.y1 = Math.max(b.y1, x.y1); }
+  if (!isFinite(b.x0)) return;
+  const k = Math.min((FIT.x1 - FIT.x0) / (b.x1 - b.x0), (FIT.y1 - FIT.y0) / (b.y1 - b.y0), FIT.max);
+  const tx = (FIT.x0 + FIT.x1) / 2 - k * (b.x0 + b.x1) / 2, ty = (FIT.y0 + FIT.y1) / 2 - k * (b.y0 + b.y1) / 2;
+  w.fit = { k, tx, ty, box: b };
+  v.style.transformOrigin = "0 0"; v.style.transform = `translate(${tx}px, ${ty}px) scale(${k})`;
+}
+
+// 時刻 t に話している（または直前に話した）セリフの番号
+function lastLineBefore(t) { let idx = -1; D.L.forEach((s, i) => { if (s <= t + 1e-6) idx = i; }); return idx; }
+
+// ---------- 1コマ描く ----------
+function setT(t) {
+  let crumb = -1, dark = false;
+  for (const w of VIEWS) {
+    const s = w.from === 0 ? -1 : L(w.from), n = w.next === null ? Infinity : L(w.next);
+    const fadeIn = w.from === 0 ? seg(t, 0, .6) : seg(t, s - .05, s + .3);
+    const fadeOut = n === Infinity ? 0 : seg(t, n - .05, n + .3);   // 最後の画面は消さない（Infinity-Infinity=NaN になるのを避ける）
+    const op = fadeIn * (1 - fadeOut);
+    const on = op > 0.001;
+    if (on) fitView(w);
+    w.el.style.opacity = op; w.el.style.display = on ? "block" : "none";
+    if (on) w.draw(w.el, t);
+    if (t >= s && t < n) { crumb = w.crumb; dark = !!w.el.querySelector(".panel3d"); }
+  }
+  document.body.classList.toggle("dark", dark);
+  const cr = document.getElementById("crumb");
+  cr.style.opacity = crumb >= 0 ? 1 : 0;
+  [...cr.children].forEach((s, i) => s.classList.toggle("on", i === crumb));
+
+  // 字幕（#sub は display:none で出していない。出したくなったら CSS の display:none を外す）
+  const i = lastLineBefore(t), sub = document.getElementById("sub");
+  if (i < 0 || t > D.E[D.E.length - 1] + .6) { sub.style.opacity = 0; return; }
+  sub.style.opacity = 1;
+  const who = D.who[i], color = SPEAKER_COLOR[who] || "var(--gray)";
+  sub.querySelector(".name").textContent = D.names[who] || who;
+  sub.querySelector(".name").style.background = color;
+  sub.style.borderColor = color;
+  sub.querySelector(".text").textContent = D.texts[i];
+}
+</script>
+</body>
+</html>

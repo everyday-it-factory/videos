@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<script type="importmap">{"imports":{
+  "three": "../../../node_modules/three/build/three.module.js",
+  "three/addons/": "../../../node_modules/three/examples/jsm/"}}</script>
+<script type="module" src="scene3d.js"></script>
+<!--
+  動画001「AIマリオってどうやってるの？」の画面。render.py が init(data) でデータを渡し、setT(秒) で1コマずつ描く。
+  画面の主役は映像。2人の会話（字幕）は映像の説明に徹する。
+
+  - 画面（VIEWS）: 「何番目のセリフから表示するか(from)」と、組み立て(build)・描画(draw)の組。
+      V(from, build, draw, crumb) で足す。次の画面の from が来たら 0.35秒でクロスフェードして切り替わる。
+      時刻は L(i)=セリフiの開始, E(i)=終了, P(i,割合)=セリフiの途中 で書く。音声を作り直しても図が追従する。
+      セリフの番号は台本の「解:」「聞:」の行を上から 0, 1, 2… と数えたもの（audio/timeline.json の並び）
+  - 3Dの場面は scene3d.js。canvas をパネル（.panel3d）に入れて G3D.<場面>.draw(t, T3()) を呼ぶ
+  - 配置の決まり: 字幕は出さない。図は x120〜1800・y100〜860 に描けば、fitView() が場面ごとに画面いっぱい（FIT の枠）へ自動で拡大する
+  - 動きはすべて t（秒）から計算する（同じ t なら毎回同じ絵になる。1コマずつ撮影するため）
+-->
+<style>
+  :root { --ink:#1F2937; --gray:#6B7280; --line:#C9CED6; --acc:#E4572E; --acc-t:#FDECE7; --blue:#2F6FB0; --blue-t:#E8F0FA;
+          --green:#2E8B57; --green-t:#E6F4EC; --bg:#F7F8FA; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { width:1920px; height:1080px; overflow:hidden; background:var(--bg); font-family:"Noto Sans CJK JP","Noto Sans JP",sans-serif; color:var(--ink); }
+  .mono { font-family:"DejaVu Sans Mono","Noto Sans CJK JP",monospace; }
+  .view { position:absolute; inset:0; opacity:0; }
+  .abs { position:absolute; }
+  .center { display:flex; align-items:center; justify-content:center; text-align:center; }
+  .h1 { position:absolute; left:0; right:0; top:120px; text-align:center; font-size:58px; font-weight:700; }
+  .card { position:absolute; background:#fff; border:4px solid var(--ink); border-radius:24px; font-weight:700; }
+  .hl { border-color:var(--acc) !important; box-shadow:0 0 0 10px var(--acc-t); }
+  .note { font-size:28px; color:var(--gray); font-weight:700; }
+  .pill { display:inline-block; padding:4px 18px; border-radius:999px; font-size:24px; font-weight:700; color:#fff; }
+  /* 章タイトルと道しるべ（今どの章かを右上に出す。V の4つ目の引数 crumb で光らせる番号を指定） */
+  #chapter { position:absolute; left:56px; top:40px; font-size:30px; font-weight:700; color:var(--gray); letter-spacing:.04em; }
+  #crumb { position:absolute; right:48px; top:36px; display:flex; gap:10px; }
+  #crumb span { font-size:22px; font-weight:700; padding:6px 16px; border-radius:999px; background:#fff; border:2px solid var(--line); color:var(--gray); }
+  #crumb span.on { background:var(--acc); border-color:var(--acc); color:#fff; }
+  /* 字幕 */
+  #sub { display:none; position:absolute; left:240px; right:240px; bottom:44px; min-height:128px; background:#fff; border:3px solid var(--line);
+         border-radius:20px; padding:20px 34px 22px; font-size:38px; line-height:1.45; font-weight:700; }
+  #sub .name { position:absolute; top:-24px; left:26px; font-size:24px; color:#fff; padding:3px 18px; border-radius:999px; }
+  /* 3Dのパネル（画面全体。大きさは scene3d.js の W, H と同じ）。上のヘッダーは3Dの上に重なる */
+  .panel3d { position:absolute; left:0; top:0; width:1920px; height:1080px; overflow:hidden; background:#070d1c; }
+  body.dark #chapter { color:#9aa7bd; }
+  .panel3d canvas { display:block; }
+  .p3cap { position:absolute; font-weight:700; color:#fff; text-shadow:0 2px 10px rgba(0,0,0,.6); }
+  .p3tag { position:absolute; font-weight:700; font-size:30px; padding:6px 18px; border-radius:12px; background:rgba(7,13,28,.75); border:2px solid; white-space:nowrap; }
+</style>
+</head>
+<body>
+<svg id="defs" width="0" height="0" style="position:absolute"><defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#6B7280"/></marker>
+  <marker id="ahA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#E4572E"/></marker></defs></svg>
+<div id="views"></div>
+<div id="chapter">AIマリオってどうやってるの？</div>
+<div id="crumb"><span>ROM</span><span>元に戻せる？</span><span>エミュレータ</span><span>学習ループ</span></div>
+<div id="sub"><span class="name"></span><span class="text"></span></div>
+
+<script>
+const FPS = 30;
+let D = null;
+// 字幕の色（話者の記号ごと。voices.json の記号と合わせる）
+const SPEAKER_COLOR = { "解": "var(--blue)", "聞": "var(--acc)" };
+
+// ---------- 小道具 ----------
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ease = x => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const seg = (t, a, b) => ease((t - a) / (b - a));       // a秒〜b秒で 0→1 に変わる（なめらかに）
+const lerp = (a, b, k) => a + (b - a) * k;
+function rng(seed) { return () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; }; }
+const L = i => D.L[i], E = i => D.E[i], P = (i, f) => D.L[i] + (D.E[i] - D.L[i]) * f;
+// 出現: 不透明度と、下からふわっと / 拡大しながら
+function show(e, k, dy = 24) { e.style.opacity = k; e.style.transform = `translateY(${(1 - k) * dy}px)`; }
+function pop(e, k) { e.style.opacity = k; e.style.transform = `scale(${0.85 + 0.15 * k})`; }
+// 要素を作る
+function el(parent, html) { const w = document.createElement("div"); w.innerHTML = html.trim(); const e = w.firstChild; parent.appendChild(e); return e; }
+function svg(parent, w, h, inner) { return el(parent, `<svg class="abs" style="left:0;top:0" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${inner}</svg>`); }
+const q = (v, k) => v.querySelector(`[data-k="${k}"]`);
+const qa = (v, k) => [...v.querySelectorAll(`[data-k="${k}"]`)];
+// 矢印（先端の部品は <body> 直下の svg#defs に1つだけ置く。同じidが複数あると、非表示の画面の定義が使われて先端が消えるため）
+const arrowSvg = (d, key, acc = false, dash = false) =>
+  `<path data-k="${key}" d="${d}" stroke="${acc ? "var(--acc)" : "var(--gray)"}" stroke-width="6" fill="none" ${dash ? 'stroke-dasharray="14 10"' : ""} marker-end="url(#${acc ? "ahA" : "ah"})"/>`;
+
+// ---------- 画面の定義 ----------
+const VIEWS = [];
+function V(from, build, draw, crumb = -1) { VIEWS.push({ from, build, draw, crumb }); }
+
+// 3Dのパネル（canvas は scene3d.js が作ったものを入れる）
+function panel3d(v, key) { const p = el(v, `<div class="panel3d"></div>`); p.appendChild(G3D[key].canvas); v.p3 = { p, key }; return p; }
+function use3d(v) { const c = G3D[v.p3.key].canvas; if (c.parentNode !== v.p3.p) v.p3.p.insertBefore(c, v.p3.p.firstChild); }
+const T3 = () => ({ L, E, P });
+// 3Dの上に重ねるラベル。pos は toPanel() の結果（パネル内の座標）
+function tagAt(e, pos, dx = 0, dy = 0) { e.style.left = (pos.x + dx) + "px"; e.style.top = (pos.y + dy) + "px"; }
+
+// ===== 動画001「AIマリオってどうやってるの？」の画面 =====
+// セリフの番号は audio/timeline.json の並び（台本の「解:」「聞:」を上から 0, 1, 2…）
+// 道しるべ（crumb）: 0=ROM, 1=元に戻せる？, 2=エミュレータ, 3=学習ループ
+
+// ---------- 部品: 地図（4つの箱） ----------
+const MAP = ["ROM", "元に戻せる？", "エミュレータ", "学習ループ"];
+function buildMap(v, y = 400, captions = null) {
+  MAP.forEach((n, i) => {
+    el(v, `<div class="card center" data-k="box" style="left:${150 + i * 430}px;top:${y}px;width:330px;height:150px;font-size:40px">${n}</div>`);
+    if (i < 3) el(v, `<div class="abs" data-k="arr" style="left:${150 + i * 430 + 348}px;top:${y + 35}px;font-size:56px;color:var(--gray);font-weight:700">→</div>`);
+    if (captions) el(v, `<div class="abs" data-k="cap" style="left:${150 + i * 430 - 20}px;top:${y + 180}px;width:370px;text-align:center;font-size:30px;font-weight:700;color:var(--acc);line-height:1.4">${captions[i]}</div>`);
+  });
+}
+// 地図の1つが光る（章の入り口）
+function mapGlow(from, idx, extra) {
+  V(from, v => { el(v, `<div class="h1">今日の順番</div>`); buildMap(v, extra ? 300 : 400); if (extra) extra.build(v); }, (v, t) => {
+    qa(v, "box").forEach((b, i) => {
+      const k = i === idx ? seg(t, L(from) + .2, L(from) + .6) : 0;
+      b.classList.toggle("hl", k > .5);
+      b.style.transform = `scale(${1 + .08 * k})`;
+      b.style.opacity = i === idx ? 1 : lerp(1, .35, seg(t, L(from) + .2, L(from) + .6));
+    });
+    if (extra) extra.draw(v, t);
+  }, idx);
+}
+// ループの箱を楕円の上に並べる（時計回り）
+function loopNodes(v, cx, cy, rx, ry, names, w = 240, fs = 34, key = "n") {
+  const pos = names.map((_, i) => { const a = -Math.PI / 2 + i * 2 * Math.PI / names.length; return [cx + rx * Math.cos(a), cy + ry * Math.sin(a)]; });
+  names.forEach((n, i) => el(v, `<div class="card center" data-k="${key}" style="left:${pos[i][0] - w / 2}px;top:${pos[i][1] - 45}px;width:${w}px;height:90px;font-size:${fs}px">${n}</div>`));
+  return pos;
+}
+function hexRows(seed, n) { const r = rng(seed); return Array.from({ length: n }, () => Math.floor(r() * 256).toString(16).toUpperCase().padStart(2, "0")); }
+
+// 0 つかみ（3D）: 光る丸たちが、少しずつ違う方向にふらつきながら丘の上の旗を目指す。場面の最後に先頭がゴール
+V(0, v => {
+  const p = panel3d(v, "open");
+  el(p, `<div class="p3cap" data-k="title" style="left:0;right:0;top:112px;text-align:center;font-size:58px">何十人ものマリオが、同時に練習する</div>`);
+  el(p, `<div class="p3cap" data-k="no" style="left:0;right:0;bottom:56px;text-align:center;font-size:44px;color:#ffb59c">人間はコントローラーを握っていない</div>`);
+}, (v, t) => {
+  use3d(v);
+  q(v, "title").style.opacity = seg(t, .4, 1.2);
+  show(q(v, "no"), seg(t, L(2) + .3, L(2) + .9));
+  G3D.open.draw(t, { ...T3(), cue: { end: L(5) } });
+});
+
+// 5 今日の順番
+V(5, v => { el(v, `<div class="h1">今日の順番</div>`); buildMap(v); }, (v, t) => {
+  qa(v, "box").forEach((b, i) => show(b, seg(t, P(5, .2 + i * .17), P(5, .28 + i * .17)), 30));
+  qa(v, "arr").forEach((a, i) => a.style.opacity = seg(t, P(5, .3 + i * .17), P(5, .36 + i * .17)));
+});
+
+// 6 カセットとROMチップ → ゲーム機 / ROMファイル
+V(6, v => {
+  svg(v, 1920, 1080, `
+    <rect x="400" y="200" width="330" height="400" rx="26" fill="#fff" stroke="var(--ink)" stroke-width="5"/>
+    <rect x="440" y="240" width="250" height="120" rx="10" fill="#EEF1F5" stroke="var(--line)" stroke-width="3"/>
+    <text x="565" y="312" text-anchor="middle" font-size="30" font-weight="700" fill="var(--gray)" font-family="Noto Sans CJK JP">ゲームソフト</text>
+    <rect x="490" y="420" width="150" height="110" rx="8" fill="var(--ink)"/>
+    <text x="565" y="488" text-anchor="middle" font-size="36" font-weight="700" fill="#fff" font-family="DejaVu Sans Mono">ROM</text>
+    ${arrowSvg("M 760 380 L 1150 300", "a1")}${arrowSvg("M 760 470 L 1150 540", "a2", true)}`);
+  el(v, `<div class="abs" data-k="def" style="left:350px;top:620px;width:430px;text-align:center;font-size:30px;font-weight:700;line-height:1.4">ROM＝書き換えできない<br>メモリのチップ</div>`);
+  el(v, `<div class="card center" data-k="console" style="left:1170px;top:230px;width:380px;height:130px;font-size:38px">ゲーム機</div>`);
+  el(v, `<div class="note abs" data-k="l1" style="left:840px;top:270px">読みながら動く</div>`);
+  el(v, `<div class="card center" data-k="file" style="left:1170px;top:480px;width:380px;height:130px;font-size:36px;border-color:var(--acc)">ROMファイル</div>`);
+  el(v, `<div class="abs" data-k="l2" style="left:800px;top:540px;font-size:28px;font-weight:700;color:var(--acc)">1バイトずつ読み出す</div>`);
+}, (v, t) => {
+  show(q(v, "def"), seg(t, P(6, .3), P(6, .4)));
+  const k1 = seg(t, P(6, .72), P(6, .82));
+  q(v, "a1").style.opacity = k1; show(q(v, "console"), k1); q(v, "l1").style.opacity = k1;
+  const k2 = seg(t, L(8) + .2, L(8) + .8);
+  q(v, "a2").style.opacity = k2; show(q(v, "file"), k2); q(v, "l2").style.opacity = k2;
+}, 0);
+
+// 9 ROMの中身（16進数のならび）
+V(9, v => {
+  el(v, `<div class="h1">ROMの中身（先頭の一部）</div>`);
+  const bytes = ["00", "C3", "50", "01", ...hexRows(11, 8 * 16 - 4)];
+  v.cells = bytes.map((b, i) => el(v, `<div class="abs center mono" style="left:${420 + (i % 16) * 68}px;top:${230 + Math.floor(i / 16) * 56}px;width:58px;height:46px;font-size:28px;border-radius:8px;background:#fff;border:2px solid var(--line)">${b}</div>`));
+  el(v, `<div class="note abs" data-k="n" style="left:420px;top:700px">00〜FF の数字（1バイト）が、ずっと続いている</div>`);
+}, (v, t) => {
+  v.cells.forEach((c, i) => c.style.opacity = seg(t, L(10) + Math.floor(i / 16) * .15, L(10) + .3 + Math.floor(i / 16) * .15));
+  q(v, "n").style.opacity = seg(t, P(10, .5), P(10, .65));
+}, 0);
+
+// 11 数字が命令になる
+V(11, v => {
+  el(v, `<div class="h1">CPUの命令表と照らし合わせると</div>`);
+  ["00", "C3", "50", "01"].forEach((b, i) => el(v, `<div class="card center mono" data-k="b" style="left:${480 + i * 190}px;top:300px;width:160px;height:120px;font-size:56px">${b}</div>`));
+  el(v, `<div class="card center" data-k="nop" style="left:480px;top:500px;width:160px;height:120px;font-size:32px;border-color:var(--blue);color:var(--blue);line-height:1.3">何も<br>しない</div>`);
+  el(v, `<div class="card center" data-k="jp" style="left:670px;top:500px;width:540px;height:120px;font-size:34px;border-color:var(--acc);color:var(--acc);line-height:1.3">0150番地へジャンプ<br><span style="font-size:24px;color:var(--gray)">（50 01 は行き先）</span></div>`);
+  el(v, `<div class="card" data-k="table" style="left:1300px;top:290px;width:300px;padding:18px 22px;font-size:28px;line-height:1.7;border-color:var(--line)"><div class="note" style="font-size:22px">命令表（一部）</div><span class="mono">00</span> 何もしない<br><span class="mono">C3</span> ジャンプ</div>`);
+}, (v, t) => {
+  qa(v, "b").forEach((b, i) => show(b, seg(t, L(11) + .2 + i * .15, L(11) + .5 + i * .15)));
+  show(q(v, "table"), seg(t, L(12) + .2, L(12) + .7));
+  const k1 = seg(t, P(12, .66), P(12, .72)), k2 = seg(t, P(12, .76), P(12, .84));
+  show(q(v, "nop"), k1); show(q(v, "jp"), k2);
+  qa(v, "b").forEach((b, i) => { const hl = i === 0 ? k1 : k2; b.style.borderColor = hl > .5 ? (i === 0 ? "var(--blue)" : "var(--acc)") : "var(--ink)"; });
+}, 0);
+
+// 13 命令とデータが区切りなしに並ぶ
+V(13, v => {
+  el(v, `<div class="h1">命令・絵・文字が、区切りなしに並んでいる</div>`);
+  v.kinds = Array.from({ length: 128 }, (_, i) => i < 20 ? 0 : i < 44 ? 1 : i < 58 ? 0 : i < 70 ? 2 : i < 96 ? 1 : i < 112 ? 0 : 2);
+  v.col = [["var(--blue-t)", "var(--blue)"], ["var(--acc-t)", "var(--acc)"], ["var(--green-t)", "var(--green)"]];
+  v.cells = hexRows(23, 128).map((b, i) => el(v, `<div class="abs center mono" style="left:${420 + (i % 16) * 68}px;top:${230 + Math.floor(i / 16) * 56}px;width:58px;height:46px;font-size:28px;border-radius:8px;background:#fff;border:2px solid var(--line)">${b}</div>`));
+  el(v, `<div class="abs" data-k="leg" style="left:420px;top:700px;display:flex;gap:24px">
+    <span class="pill" style="background:var(--blue)">命令</span><span class="pill" style="background:var(--acc)">ドット絵</span><span class="pill" style="background:var(--green)">文字</span></div>`);
+}, (v, t) => {
+  const k = seg(t, P(13, .2), P(13, .3));
+  v.cells.forEach((c, i) => { const [bg, bd] = v.col[v.kinds[i]]; c.style.background = k > .5 ? bg : "#fff"; c.style.borderColor = k > .5 ? bd : "var(--line)"; });
+  show(q(v, "leg"), k);
+}, 0);
+
+// 14 ROMの注意
+V(14, v => {
+  el(v, `<div class="card" data-k="c" style="left:440px;top:280px;width:1040px;padding:46px 56px;border-color:var(--acc);font-size:46px;line-height:1.5">
+    <div style="display:flex;align-items:center;gap:28px"><div class="center" style="flex:none;width:90px;height:90px;border-radius:50%;background:var(--acc);color:#fff;font-size:60px">!</div>
+    <div>AIに遊ばせるROMは、<br>自分で持っているソフトから<br>読み出したものを使う</div></div></div>`);
+}, (v, t) => pop(q(v, "c"), seg(t, L(14) + .3, L(14) + .8)), 0);
+
+// 15 章2の入り口
+mapGlow(15, 1);
+
+// 16 コンパイルで名前とコメントが消える
+V(16, v => {
+  el(v, `<div class="h1">コンパイルで、名前とコメントが消える</div>`);
+  el(v, `<div class="card mono" data-k="src" style="left:300px;top:250px;width:680px;padding:26px 30px;font-size:27px;line-height:1.75;font-weight:400;white-space:pre"><span data-k="gone" style="color:var(--green)">// Aボタンでジャンプ</span>
+if (<span data-k="gone" style="color:var(--acc)">button_a</span> &amp;&amp; <span data-k="gone" style="color:var(--acc)">on_ground</span>) {
+    <span data-k="gone" style="color:var(--acc)">mario_speed_y</span> = <span data-k="gone" style="color:var(--acc)">JUMP_POWER</span>;
+}  <span data-k="gone" style="color:var(--green)">// 跳ぶ強さ</span></div>`);
+  el(v, `<div class="note abs" data-k="srcL" style="left:300px;top:200px">開発者が書いたプログラム（例）</div>`);
+  svg(v, 1920, 1080, arrowSvg("M 1000 380 L 1170 380", "arr"));
+  el(v, `<div class="note abs" data-k="arrL" style="left:1010px;top:320px">コンパイル</div>`);
+  el(v, `<div class="card mono center" data-k="bin" style="left:1200px;top:250px;width:420px;height:270px;font-size:34px;line-height:1.6;font-weight:400">3C 01 80 34<br>8C 22 00 18<br>10 40 00 03<br>24 0A 00 2A</div>`);
+  el(v, `<div class="note abs" data-k="binL" style="left:1200px;top:200px">ROMに入る機械語</div>`);
+  el(v, `<div class="abs" data-k="msg" style="left:1180px;top:550px;width:460px;text-align:center;font-size:32px;font-weight:700;color:var(--acc)">名前もコメントも残らない</div>`);
+}, (v, t) => {
+  show(q(v, "src"), seg(t, P(16, .2), P(16, .3))); q(v, "srcL").style.opacity = seg(t, P(16, .2), P(16, .3));
+  const k = seg(t, P(16, .55), P(16, .63));
+  q(v, "arr").style.opacity = k; q(v, "arrL").style.opacity = k; show(q(v, "bin"), k); q(v, "binL").style.opacity = k;
+  const g = seg(t, P(16, .75), P(16, .92));
+  qa(v, "gone").forEach(s => { s.style.display = "inline-block"; s.style.opacity = 1 - g; s.style.transform = `translateY(${-40 * g}px)`; });
+  show(q(v, "msg"), seg(t, P(16, .9), P(16, 1)));
+}, 1);
+
+// 17 カレーとレシピ
+V(17, v => {
+  svg(v, 1920, 1080, `<g data-k="bowl"><ellipse cx="600" cy="420" rx="210" ry="58" fill="#C9822B"/><path d="M 390 420 Q 600 640 810 420 Z" fill="#fff" stroke="var(--ink)" stroke-width="6"/>
+    <ellipse cx="600" cy="420" rx="210" ry="58" fill="none" stroke="var(--ink)" stroke-width="6"/><ellipse cx="520" cy="410" rx="34" ry="18" fill="#F3E7C9"/><ellipse cx="650" cy="425" rx="26" ry="14" fill="#E9A45B"/></g>`);
+  el(v, `<div class="abs" data-k="bl" style="left:390px;top:250px;width:420px;text-align:center;font-size:40px;font-weight:700">完成したカレー</div>`);
+  el(v, `<div class="card" data-k="ok" style="left:960px;top:240px;width:640px;padding:24px 30px;font-size:36px;line-height:1.5;border-color:var(--green)"><span class="pill" style="background:var(--green)">わかる</span><br>玉ねぎが入っている</div>`);
+  el(v, `<div class="card" data-k="ng" style="left:960px;top:440px;width:640px;padding:24px 30px;font-size:36px;line-height:1.5;border-color:var(--acc)"><span class="pill" style="background:var(--acc)">わからない</span><br>「あめ色になるまで炒める」</div>`);
+  el(v, `<div class="abs" data-k="map" style="left:300px;right:300px;top:690px;text-align:center;font-size:32px;font-weight:700;color:var(--gray)">カレー ＝ ROM　　レシピ ＝ 元のプログラム</div>`);
+}, (v, t) => {
+  q(v, "bowl").style.opacity = seg(t, L(17) + .2, L(17) + .7); q(v, "bl").style.opacity = seg(t, L(17) + .2, L(17) + .7);
+  show(q(v, "ok"), seg(t, P(17, .4), P(17, .5))); show(q(v, "ng"), seg(t, P(17, .62), P(17, .72)));
+  show(q(v, "map"), seg(t, L(18), L(18) + .5));
+}, 1);
+
+// 19 マッチングデコンパイルのループ（時計回り）
+V(19, v => {
+  svg(v, 1920, 1080, `<ellipse data-k="ring" cx="960" cy="440" rx="330" ry="230" fill="none" stroke="var(--line)" stroke-width="8" stroke-dasharray="20 14"/><circle data-k="tok" r="16" fill="var(--acc)"/>`);
+  loopNodes(v, 960, 440, 330, 230, ["① 書く", "② コンパイル", "③ 比べる", "④ 直す"], 250);
+  el(v, `<div class="abs mono" data-k="cmp" style="left:830px;top:345px;width:320px;font-size:30px;line-height:1.5;text-align:left">
+    <span style="font-family:Noto Sans CJK JP;font-size:22px;color:var(--gray);font-weight:700">元のROM</span><br>3C 01 80 34<br>
+    <span style="font-family:Noto Sans CJK JP;font-size:22px;color:var(--gray);font-weight:700">書いたものをコンパイル</span><br>3C 01 80 <span data-k="diff">35</span> <span data-k="mark" style="font-family:Noto Sans CJK JP;font-size:26px;font-weight:700"></span></div>`);
+}, (v, t) => {
+  const st = [.2, .4, .55, .75];
+  qa(v, "n").forEach((n, i) => show(n, seg(t, P(19, st[i]), P(19, st[i] + .06))));
+  q(v, "ring").style.opacity = seg(t, P(19, .15), P(19, .3));
+  const run = t - P(19, .9);
+  const a = -Math.PI / 2 + Math.max(0, run) * 2.2, tok = q(v, "tok");
+  tok.setAttribute("cx", 960 + 330 * Math.cos(a)); tok.setAttribute("cy", 440 + 230 * Math.sin(a)); tok.style.opacity = run > 0 ? 1 : 0;
+  q(v, "cmp").style.opacity = seg(t, P(19, .55), P(19, .62));
+  const fixed = run > 2.9, d = q(v, "diff"), m = q(v, "mark");
+  d.textContent = fixed ? "34" : "35"; d.style.color = fixed ? "var(--green)" : "var(--acc)"; d.style.fontWeight = 700;
+  m.textContent = fixed ? "一致！" : "ちがう"; m.style.color = fixed ? "var(--green)" : "var(--acc)";
+}, 1);
+
+// 20 マッチングデコンパイルという名前
+V(20, v => {
+  el(v, `<div class="abs" data-k="t" style="left:0;right:0;top:260px;text-align:center;font-size:84px;font-weight:700">マッチングデコンパイル</div>`);
+  el(v, `<div class="abs" data-k="s" style="left:0;right:0;top:400px;text-align:center;font-size:36px;font-weight:700;color:var(--gray)">元のROMと1バイトも違わなくなるまで、書いて・比べて・直す</div>`);
+  el(v, `<div class="abs" data-k="b" style="left:0;right:0;top:520px;text-align:center"><span class="pill" style="background:var(--acc);font-size:34px;padding:10px 30px">マリオ64も、この方法で復元されている</span></div>`);
+}, (v, t) => { show(q(v, "t"), seg(t, L(20) + .2, L(20) + .7)); show(q(v, "s"), seg(t, L(20) + 1, L(20) + 1.5)); pop(q(v, "b"), seg(t, P(20, .45), P(20, .55))); }, 1);
+
+// 21 AIで一致率が伸びる
+V(21, v => {
+  el(v, `<div class="h1">AIが手伝うと</div>`);
+  el(v, `<div class="note abs" style="left:380px;top:280px">あるN64のゲームの、元のプログラムとの一致率</div>`);
+  el(v, `<div class="abs" style="left:380px;top:340px;width:1160px;height:110px;border-radius:18px;background:#fff;border:4px solid var(--ink);overflow:hidden"><div data-k="bar" style="height:100%;width:0;background:var(--acc)"></div></div>`);
+  [0, 25, 45, 100].forEach(p => el(v, `<div class="note abs mono" style="left:${380 + 11.6 * p - 30}px;top:465px;width:60px;text-align:center;font-size:24px">${p}%</div>`));
+  el(v, `<div class="abs mono" data-k="val" style="left:380px;top:540px;font-size:80px;font-weight:700;color:var(--acc)">25%</div>`);
+  el(v, `<div class="abs" data-k="msg" style="left:760px;top:560px;font-size:40px;font-weight:700">AIの使い方を工夫したら、<br>約2週間で45%に</div>`);
+}, (v, t) => {
+  const p = lerp(0, 25, seg(t, L(22) + .3, L(22) + 1.2)) + 20 * seg(t, P(22, .55), P(22, .85));
+  q(v, "bar").style.width = p + "%"; q(v, "val").textContent = Math.round(p) + "%";
+  q(v, "val").style.opacity = seg(t, L(22) + .3, L(22) + .6);
+  show(q(v, "msg"), seg(t, P(22, .6), P(22, .7)));
+}, 1);
+
+// 23 本物は1人、改造版は何十人
+V(23, v => {
+  el(v, `<div class="card" data-k="a" style="left:340px;top:200px;width:580px;height:420px"><div class="center" style="height:90px;font-size:36px">本物のマリオ64</div></div>`);
+  el(v, `<div class="card" data-k="b" style="left:1000px;top:200px;width:580px;height:420px;border-color:var(--acc)"><div class="center" style="height:90px;font-size:36px;color:var(--acc)">復元したプログラムを改造</div></div>`);
+  el(v, `<div class="abs" data-k="a1" style="left:605px;top:400px;width:50px;height:50px;border-radius:50%;background:var(--blue)"></div>`);
+  el(v, `<div class="abs" data-k="a2" style="left:340px;top:540px;width:580px;text-align:center;font-size:30px;font-weight:700;color:var(--gray)">マリオは1人だけ</div>`);
+  const r = rng(9);
+  v.many = Array.from({ length: 36 }, (_, i) => el(v, `<div class="abs" style="left:${1065 + (i % 9) * 50 + r() * 10}px;top:${320 + Math.floor(i / 9) * 50 + r() * 10}px;width:34px;height:34px;border-radius:50%;background:${i % 5 ? "var(--blue)" : "var(--acc)"}"></div>`));
+  el(v, `<div class="abs" data-k="b2" style="left:1000px;top:540px;width:580px;text-align:center;font-size:30px;font-weight:700;color:var(--gray)">何十人も同時に（と考えられる）</div>`);
+}, (v, t) => {
+  show(q(v, "a"), seg(t, L(23) + .3, L(23) + .8));
+  q(v, "a1").style.opacity = seg(t, P(24, .2), P(24, .3)); q(v, "a2").style.opacity = seg(t, P(24, .2), P(24, .3));
+  const k = seg(t, P(24, .45), P(24, .55)); show(q(v, "b"), k); q(v, "b2").style.opacity = k;
+  v.many.forEach((m, i) => pop(m, seg(t, P(24, .5) + i * .03, P(24, .54) + i * .03)));
+}, 1);
+
+// 25 章3の入り口（エミュレータとは）
+mapGlow(25, 2, {
+  build: v => el(v, `<div class="card center" data-k="def" style="left:410px;top:560px;width:1100px;height:120px;font-size:38px;border-color:var(--line)">ゲーム機のしくみを、パソコンの中でそっくり再現するソフト</div>`),
+  draw: (v, t) => show(q(v, "def"), seg(t, L(26) + .2, L(26) + .7)),
+});
+
+// 27 プログラムから操作する（3つの操作）
+V(27, v => {
+  el(v, `<div class="h1">プログラムから操作できる</div>`);
+  const rows = [["emu.button(\"a\")", "ボタンを押す"], ["emu.tick()", "時間を進める"], ["x = emu.memory[...]", "メモリを読む"]];
+  rows.forEach(([c, j], i) => {
+    el(v, `<div class="card mono" data-k="c" style="left:360px;top:${270 + i * 150}px;width:640px;height:110px;padding:0 34px;display:flex;align-items:center;font-size:36px;font-weight:400">${c}</div>`);
+    el(v, `<div class="abs" data-k="j" style="left:1060px;top:${290 + i * 150}px;font-size:48px;font-weight:700;color:var(--acc)">← ${j}</div>`);
+  });
+  el(v, `<div class="note abs" style="left:360px;top:720px">（コードは例。emu = エミュレータ）</div>`);
+}, (v, t) => {
+  const c = qa(v, "c"), j = qa(v, "j");
+  [.42, .55, .68].forEach((f, i) => { show(c[i], seg(t, P(27, f), P(27, f + .06))); show(j[i], seg(t, P(27, f + .03), P(27, f + .09))); });
+}, 2);
+
+// 28 速さ（1秒に250回）
+V(28, v => {
+  el(v, `<div class="h1">本物のゲーム機との違い ①　速さ</div>`);
+  el(v, `<div class="card" data-k="c" style="left:460px;top:260px;width:1000px;height:420px;text-align:center;padding-top:40px">
+    <div style="font-size:36px">速度の制限なし</div>
+    <div style="margin-top:20px"><span class="mono" data-k="cnt" style="display:inline-block;font-size:150px;color:var(--acc)">250</span><span style="font-size:48px"> 回／秒</span></div>
+    <div style="font-size:30px;color:var(--gray);margin-top:10px">「1秒に250回マリオできる」（動画の解説より）</div></div>`);
+  el(v, `<div class="note abs" data-k="n" style="left:460px;top:710px;width:1000px;text-align:center">ゲームボーイのエミュレータの例: 画面を描かなければ、本物の数百倍の速さ</div>`);
+}, (v, t) => {
+  show(q(v, "c"), seg(t, L(29) + .2, L(29) + .7));
+  q(v, "n").style.opacity = seg(t, P(29, .3), P(29, .4));
+  const k = seg(t, L(30), L(30) + .25) * (1 - seg(t, L(30) + .5, L(30) + .9));   // 「1秒に250回！」で数字が跳ねる
+  q(v, "cnt").style.transform = `scale(${1 + .25 * k})`;
+}, 2);
+
+// 31 メモリから数字を取り出す
+V(31, v => {
+  el(v, `<div class="h1">本物のゲーム機との違い ②　メモリを直接読める</div>`);
+  el(v, `<div class="note abs" style="left:380px;top:200px">ゲームのメモリ（数字は例）</div>`);
+  const rows = [["0100", "マリオの X座標", "1532"], ["0104", "マリオの Y座標", "288"], ["0108", "マリオの Z座標", "-410"], ["0200", "敵の体力", "3"], ["0300", "残りの命", "4"]];
+  rows.forEach((r, i) => el(v, `<div class="abs" data-k="row" style="left:380px;top:${250 + i * 80}px;width:720px;height:66px;border-radius:12px;background:#fff;border:3px solid var(--line);display:flex;align-items:center;font-size:30px;font-weight:700">
+    <span class="mono" style="width:130px;padding-left:20px;color:var(--gray)">${r[0]}</span><span style="flex:1">${r[1]}</span><span class="mono" style="width:130px;text-align:right;padding-right:22px;color:var(--blue)">${r[2]}</span></div>`));
+  el(v, `<div class="card center" data-k="ai" style="left:1300px;top:330px;width:280px;height:200px;font-size:56px;border-color:var(--blue)">AI</div>`);
+  v.fly = rows.slice(0, 3).map(r => el(v, `<div class="abs mono" style="left:0;top:0;font-size:30px;font-weight:700;color:var(--blue)">${r[2]}</div>`));
+}, (v, t) => {
+  qa(v, "row").forEach((r, i) => show(r, seg(t, L(31) + .2 + i * .15, L(31) + .5 + i * .15)));
+  show(q(v, "ai"), seg(t, P(31, .4), P(31, .5)));
+  v.fly.forEach((f, i) => {
+    const k = seg(t, P(31, .55) + i * .35, P(31, .55) + i * .35 + .8);
+    f.style.left = lerp(1010, 1360, k) + "px"; f.style.top = lerp(265 + i * 80, 410, k) + "px"; f.style.opacity = k > 0 && k < 1 ? 1 : 0;
+  });
+}, 2);
+
+// 32 AIは画面を見ていない（3D）: 周りが暗くなり、AIに渡される「目印の向きと距離」だけが光る
+V(32, v => {
+  const p = panel3d(v, "obs");
+  el(p, `<div class="p3tag" data-k="ai" style="color:#9cc3f0;border-color:#2F6FB0">AI</div>`);
+  el(p, `<div class="p3tag" data-k="bc" style="color:#ffb59c;border-color:#E4572E">次の目印</div>`);
+  el(p, `<div class="p3tag mono" data-k="ang" style="color:#fff;border-color:#E4572E">向き 32°</div>`);
+  el(p, `<div class="p3tag mono" data-k="dist" style="color:#fff;border-color:#E4572E">距離 8.4</div>`);
+  el(p, `<div class="p3cap" data-k="c1" style="left:72px;bottom:110px;font-size:44px;color:#ff9a7a">画面は見ていない</div>`);
+  el(p, `<div class="p3cap" data-k="c2" style="left:72px;bottom:54px;font-size:36px">渡されるのは、目印の向きと距離の数字だけ<span style="font-size:24px;color:#9aa7bd">（数字は例）</span></div>`);
+  el(p, `<div class="p3cap" data-k="c3" style="left:72px;bottom:54px;font-size:44px;color:#8fe3b5">情報が少ないぶん、学習が速い</div>`);
+}, (v, t) => {
+  use3d(v);
+  const cue = { t0: L(32), dark: P(33, .2), info: P(33, .5) };
+  const pos = G3D.obs.draw(t, { ...T3(), cue });
+  tagAt(q(v, "ai"), pos.ai, -40, 40); q(v, "ai").style.opacity = seg(t, L(32) + .4, L(32) + .9);
+  tagAt(q(v, "bc"), pos.beacon, -70, -56); q(v, "bc").style.opacity = seg(t, L(32) + .4, L(32) + .9);
+  tagAt(q(v, "ang"), pos.ang, 20, -10); q(v, "ang").style.opacity = seg(t, cue.info + .8, cue.info + 1.3);
+  tagAt(q(v, "dist"), pos.dist, -60, -70); q(v, "dist").style.opacity = seg(t, cue.info + .5, cue.info + 1);
+  const swap = seg(t, P(35, .6), P(35, .68));                  // 最後は「学習が速い」に入れ替える
+  show(q(v, "c1"), seg(t, cue.dark, cue.dark + .5) * (1 - swap));
+  show(q(v, "c2"), seg(t, cue.info, cue.info + .6) * (1 - swap));
+  show(q(v, "c3"), seg(t, P(35, .68), P(35, .76)));
+}, 2);
+
+// 36 観測・行動・報酬
+V(36, v => {
+  el(v, `<div class="h1">人間が決めるのは、この3つだけ</div>`);
+  [["観測", "何を見せるか", "例: 目印の向き・距離", "var(--blue)"], ["行動", "どのボタンを押せるか", "例: スティック・ジャンプ", "var(--green)"], ["報酬", "何をしたら何点か", "例: 目印に近づいたら +点", "var(--acc)"]]
+    .forEach(([h, s, e, c], i) => el(v, `<div class="card" data-k="c" style="left:${330 + i * 440}px;top:260px;width:400px;height:360px;padding:34px 26px;text-align:center;border-color:${c}">
+      <div style="font-size:64px;color:${c}">${h}</div><div style="font-size:32px;margin-top:22px">${s}</div><div style="font-size:26px;color:var(--gray);margin-top:30px">${e}</div></div>`));
+}, (v, t) => qa(v, "c").forEach((c, i) => show(c, seg(t, P(37, .25 + i * .25), P(37, .32 + i * .25)))), 3);
+
+// 38 学習ループを回す（時計回り: AI → ゲーム → 点数 → AI）
+V(38, v => {
+  svg(v, 1920, 1080, `
+    <path data-k="lp" d="M 1060 300 Q 1290 360 1290 520" stroke="var(--gray)" stroke-width="6" fill="none" marker-end="url(#ah)"/>
+    <path data-k="lp" d="M 1150 640 L 770 640" stroke="var(--gray)" stroke-width="6" fill="none" marker-end="url(#ah)"/>
+    <path data-k="lp" d="M 640 520 Q 640 360 815 305" stroke="var(--gray)" stroke-width="6" fill="none" marker-end="url(#ah)"/>`);
+  el(v, `<div class="card center" style="left:830px;top:240px;width:260px;height:120px;font-size:48px;border-color:var(--blue)">AI</div>`);
+  el(v, `<div class="card center" style="left:1160px;top:530px;width:260px;height:120px;font-size:44px">ゲーム</div>`);
+  el(v, `<div class="card center" style="left:500px;top:530px;width:260px;height:120px;font-size:44px;border-color:var(--acc)">点数</div>`);
+  el(v, `<div class="note abs" style="left:1240px;top:350px">ボタンを押す</div>`);
+  el(v, `<div class="note abs" style="left:880px;top:665px">点数がつく</div>`);
+  el(v, `<div class="note abs" style="left:530px;top:350px">頭脳を直す</div>`);
+  svg(v, 1920, 1080, `<g data-k="dots"></g>`);
+  v.dots = Array.from({ length: 6 }, () => { const c = document.createElementNS("http://www.w3.org/2000/svg", "circle"); c.setAttribute("r", 12); c.setAttribute("fill", "var(--acc)"); q(v, "dots").appendChild(c); return c; });
+  el(v, `<div class="abs" data-k="big" style="left:0;right:0;top:120px;text-align:center"><span style="font-size:40px;font-weight:700">学習したマリオ　延べ</span> <span class="mono" data-k="num" style="font-size:72px;font-weight:700;color:var(--acc)">0</span><span style="font-size:40px;font-weight:700">人</span></div>`);
+}, (v, t) => {
+  const lp = qa(v, "lp"), lens = lp.map(p => p.getTotalLength());
+  const path = u => { u = ((u % 1) + 1) % 1; const s = u * 3, i = Math.floor(s), pt = lp[i].getPointAtLength((s - i) * lens[i]); return [pt.x, pt.y]; };
+  const fast = P(38, .6), speed = t < fast ? .35 : .35 + (t - fast) * .5;
+  v.dots.forEach((c, i) => { const [x, y] = path((t - L(38)) * speed + i / 6); c.setAttribute("cx", x); c.setAttribute("cy", y); c.setAttribute("opacity", t > L(38) + .5 && (i === 0 || t > fast) ? 1 : 0); });
+  q(v, "big").style.opacity = seg(t, fast, fast + .4);
+  const n = Math.round(10000000 * seg(t, fast + .3, E(38)));
+  q(v, "num").textContent = n >= 10000000 ? "1000万" : n.toLocaleString();
+}, 3);
+
+// 40 進化・ボム兵キング戦（3D）: 64体が走る → 遠くまで行けた上位8体が光る → その8体から次の64体 → 370世代くり返す
+V(40, v => {
+  const p = panel3d(v, "evo");
+  el(p, `<div class="p3cap" style="left:72px;top:110px">
+    <div style="font-size:34px;color:#9FB3CF">ボム兵キング戦</div>
+    <div style="font-size:46px;margin-top:4px">第 <span class="mono" data-k="gen" style="font-size:104px;color:#FF8A65">1</span> 世代</div></div>`);
+  el(p, `<div class="p3cap" data-k="step" style="right:72px;top:120px;width:560px;text-align:right;font-size:44px;line-height:1.5"></div>`);
+}, (v, t) => {
+  use3d(v);
+  const t0 = L(40) + .3, cyc = 3.6, accel = P(40, .78);
+  let gen, ph;
+  if (t < accel) { const u = Math.max(0, t - t0) / cyc; gen = 1 + Math.floor(u); ph = u % 1; }
+  else { const k = seg(t, accel + .3, E(40)); gen = Math.max(1, Math.round(lerp(Math.floor((accel - t0) / cyc) + 1, 370, k))); }
+  // くり返しの段階: 世代の数字は速く進めるが、3Dの1周は0.8秒ほどにして動きを追えるようにする
+  const fast = t >= accel, c3 = (t - accel) * 1.2;
+  q(v, "gen").textContent = gen;
+  q(v, "step").innerHTML = fast ? "これを、くり返す" : ph < .35 ? "64人が、少しずつ<br>違う頭脳で遊ぶ" : ph < .7 ? "遠くまで行けた<br>上位8人だけ残す" : "それを少し変えて<br>次の64人を作る";
+  G3D.evo.draw(t, { gen, ph: fast ? c3 % 1 : ph, cycle: fast ? 1000 + Math.floor(c3) : gen, fast });
+}, 3);
+
+// 41 3段跳びが受け継がれる
+V(41, v => {
+  el(v, `<div class="h1">たまたまの動きが、そのまま受け継がれる</div>`);
+  v.rows = [];
+  ["第12世代", "第13世代", "第14世代"].forEach((g, i) => {
+    const y = 300 + i * 130;
+    el(v, `<div class="abs" style="left:360px;top:${y - 20}px;font-size:30px;font-weight:700;color:var(--gray)">${g}</div>`);
+    el(v, `<div class="abs" style="left:520px;top:${y + 40}px;width:960px;height:6px;background:var(--line)"></div>`);
+    el(v, `<div class="abs" style="left:1430px;top:${y - 50}px;width:70px;height:96px;border-radius:10px 10px 0 0;background:#fff;border:5px solid var(--ink)"></div>`);
+    v.rows.push({ y, dot: el(v, `<div class="abs" style="width:36px;height:36px;border-radius:50%;background:var(--blue)"></div>`) });
+  });
+  el(v, `<div class="abs" data-k="m" style="left:240px;right:240px;top:700px;text-align:center;font-size:36px;font-weight:700;color:var(--acc)">AIは、なぜうまくいったのかを理解していない</div>`);
+}, (v, t) => {
+  v.rows.forEach((r, i) => {
+    const u = ((Math.max(0, t - L(42) - i * .4)) / 3) % 1, x = lerp(540, 1440, clamp(u * 1.1));
+    const hops = clamp((x - 600) / 720), s = hops * 3, f = s % 1;
+    const yy = hops > 0 && hops < 1 ? -Math.sin(f * Math.PI) * (60 + Math.floor(s) * 30) : 0;
+    r.dot.style.left = x + "px"; r.dot.style.top = (r.y + 4 + yy) + "px"; r.dot.style.opacity = t > L(42) + .3 + i * .4 && u < .92 ? 1 : 0;
+  });
+  show(q(v, "m"), seg(t, P(42, .8), P(42, .9)));
+}, 3);
+
+// 44 点数のつけ方を変える（3D）: 直接スターをねらって失敗 → くぼみの入り口に加点の輪 → 輪を通って自分で登る
+V(44, v => {
+  const p = panel3d(v, "reward");
+  el(p, `<div class="p3tag" data-k="a" style="left:68px;top:110px;color:#fff;border-color:#9aa7bd">最初：スターをねらったら +点</div>`);
+  el(p, `<div class="p3cap" data-k="ax" style="left:72px;top:180px;font-size:38px;color:#ff9a7a">✗ 何世代やってもダメ</div>`);
+  el(p, `<div class="p3tag" data-k="b" style="left:68px;top:110px;color:#fff;border-color:#E4572E">変更後：くぼみの入り口を通ったら +点</div>`);
+  el(p, `<div class="p3cap" data-k="bo" style="left:72px;top:180px;font-size:38px;color:#8fe3b5">✓ 自分で登り方を見つけた</div>`);
+  el(p, `<div class="p3tag" data-k="plus" style="color:#fff;border-color:#E4572E;font-size:26px">+点</div>`);
+}, (v, t) => {
+  use3d(v);
+  const cue = { t0: L(44), stopShots: P(44, .62), ringAt: P(44, .72), climbAt: L(46) + .2 };
+  const r = G3D.reward.draw(t, { ...T3(), cue });
+  const out = seg(t, cue.ringAt - .3, cue.ringAt);
+  show(q(v, "a"), seg(t, P(44, .1), P(44, .17)) * (1 - out)); q(v, "ax").style.opacity = seg(t, P(44, .45), P(44, .52)) * (1 - out);
+  show(q(v, "b"), seg(t, cue.ringAt, cue.ringAt + .6));
+  q(v, "bo").style.opacity = seg(t, r.arrive, r.arrive + .5);
+  tagAt(q(v, "plus"), r.label, -30, -40); q(v, "plus").style.opacity = seg(t, cue.ringAt + .5, cue.ringAt + 1);
+}, 3);
+
+// 47 結論（2D）: AIは点数が取れるやり方を探す
+V(47, v => {
+  el(v, `<div class="abs" data-k="s" style="left:240px;right:240px;top:200px;text-align:center;font-size:44px;font-weight:700;transform-origin:50% 0">点数のつけ方を変える　→　やることが、まるごと変わる</div>`);
+  el(v, `<div class="abs" data-k="m" style="left:240px;right:240px;top:340px;text-align:center;font-size:60px;font-weight:700;line-height:1.6">AIは「正しいやり方」ではなく<br><span style="color:var(--acc)">「点数が取れるやり方」</span>を探す</div>`);
+}, (v, t) => {
+  // 最初は中央に大きく → 結論の文が出るときに上へ移動して小さく・灰色に
+  const s = q(v, "s"), up = seg(t, L(48), L(48) + .6);
+  s.style.opacity = seg(t, L(47) + .3, L(47) + .8);
+  s.style.transform = `translateY(${lerp(220, 0, up)}px) scale(${lerp(1.3, 1, up)})`;
+  s.style.color = up > .5 ? "var(--gray)" : "var(--ink)";
+  show(q(v, "m"), seg(t, L(48) + .2, L(48) + .7));
+}, 3);
+
+// 49 スライダー: 27秒台で頭打ち（目標は21秒以内）。近道の目印は置かない
+V(49, v => {
+  el(v, `<div class="h1">スライダーのコース</div>`);
+  el(v, `<div class="note abs" style="left:360px;top:250px">ゴールまでのタイム（短いほどよい）</div>`);
+  // タイムの目盛り: 0〜35秒 を x360〜1560
+  const X = s => 360 + s / 35 * 1200;
+  el(v, `<div class="abs" style="left:360px;top:300px;width:1200px;height:100px;border-radius:16px;background:#fff;border:4px solid var(--ink);overflow:hidden"><div data-k="bar" style="height:100%;width:0;background:var(--blue)"></div></div>`);
+  el(v, `<div class="abs" data-k="goal" style="left:${X(21) - 3}px;top:280px;width:6px;height:140px;background:var(--acc)"></div>`);
+  el(v, `<div class="abs" data-k="goalL" style="left:${X(21) - 140}px;top:236px;width:280px;text-align:center;font-size:30px;font-weight:700;color:var(--acc)">目標：21秒以内</div>`);
+  el(v, `<div class="abs mono" data-k="val" style="left:${X(27.5) + 20}px;top:322px;font-size:50px;font-weight:700;color:var(--blue)"></div>`);
+  el(v, `<div class="abs" data-k="stuck" style="left:${X(27.5) - 150}px;top:430px;width:300px;text-align:center;font-size:30px;font-weight:700;color:var(--blue)">どれだけ学習しても<br>27秒台で頭打ち</div>`);
+  el(v, `<div class="card" data-k="cut" style="left:360px;top:560px;width:1200px;padding:22px 34px;font-size:36px;line-height:1.5;border-color:var(--line)">
+    近道を覚えさせるには、人間が「ここから飛び降りろ」と目印を置く必要がある<br><span data-k="no" style="color:var(--acc)">→ それは人間のお手本になるので、あえて置かない</span></div>`);
+}, (v, t) => {
+  // 学習が進むほどタイムが縮むが、27秒台で止まる（バーの長さ = タイム）
+  const k = seg(t, L(49) + .3, P(49, .45)), sec = lerp(34, 27.6, k);
+  q(v, "bar").style.width = (sec / 35 * 100) + "%";
+  q(v, "val").textContent = sec.toFixed(1) + "秒"; q(v, "val").style.left = (360 + sec / 35 * 1200 + 20) + "px";
+  q(v, "stuck").style.opacity = seg(t, P(49, .4), P(49, .5));
+  const g = seg(t, P(49, .55), P(49, .65)); q(v, "goal").style.opacity = g; q(v, "goalL").style.opacity = g;
+  show(q(v, "cut"), seg(t, L(51) + .2, L(51) + .7));
+  q(v, "no").style.opacity = seg(t, P(51, .55), P(51, .65));
+}, 3);
+
+// 52 2つのループが同じ形
+V(52, v => {
+  el(v, `<div class="h1">2つのループは、同じ形</div>`);
+  svg(v, 1920, 1080, `<ellipse cx="640" cy="450" rx="230" ry="160" fill="none" stroke="var(--line)" stroke-width="8" stroke-dasharray="18 12"/>
+    <ellipse cx="1280" cy="450" rx="230" ry="160" fill="none" stroke="var(--line)" stroke-width="8" stroke-dasharray="18 12"/>
+    <circle data-k="t1" r="14" fill="var(--blue)"/><circle data-k="t2" r="14" fill="var(--acc)"/>`);
+  el(v, `<div class="abs" data-k="l1" style="left:440px;top:428px;width:400px;text-align:center;font-size:36px;font-weight:700;color:var(--blue)">デコンパイル</div>`);
+  el(v, `<div class="abs" data-k="l2" style="left:1080px;top:428px;width:400px;text-align:center;font-size:36px;font-weight:700;color:var(--acc)">AIの練習</div>`);
+  loopNodes(v, 640, 450, 230, 160, ["書く", "比べる", "直す"], 170, 30, "n1");
+  loopNodes(v, 1280, 450, 230, 160, ["遊ぶ", "点数", "直す"], 170, 30, "n2");
+  el(v, `<div class="abs" data-k="m" style="left:240px;right:240px;top:680px;text-align:center;font-size:38px;font-weight:700">どちらも <span style="color:var(--acc)">正解を自動で採点できる</span> → 何万回でも回せる</div>`);
+}, (v, t) => {
+  const k1 = seg(t, L(52) + .3, L(52) + .8), k2 = seg(t, P(52, .5), P(52, .6));
+  [...qa(v, "n1"), q(v, "l1")].forEach(e => show(e, k1)); [...qa(v, "n2"), q(v, "l2")].forEach(e => show(e, k2));
+  const a = (t - L(52)) * 1.6, t1 = q(v, "t1"), t2 = q(v, "t2");
+  t1.setAttribute("cx", 640 + 230 * Math.cos(a)); t1.setAttribute("cy", 450 + 160 * Math.sin(a)); t1.style.opacity = k1;
+  t2.setAttribute("cx", 1280 + 230 * Math.cos(a)); t2.setAttribute("cy", 450 + 160 * Math.sin(a)); t2.style.opacity = k2;
+  show(q(v, "m"), seg(t, P(53, .2), P(53, .3)));
+});
+
+// 54 まとめ
+V(54, v => { el(v, `<div class="h1">まとめ</div>`); buildMap(v, 320, ["数字の列", "比べて直すで<br>復元できる", "速く動かして<br>メモリを読む", "観測・行動・報酬を<br>決めて回す"]); }, (v, t) => {
+  const marks = [P(54, .05), P(54, .2), P(54, .42), P(54, .68)];
+  qa(v, "box").forEach((b, i) => { const k = seg(t, marks[i], marks[i] + .4); b.classList.toggle("hl", k > .5 && (i === 3 || t < marks[i + 1])); b.style.opacity = lerp(.4, 1, k); });
+  qa(v, "cap").forEach((c, i) => show(c, seg(t, marks[i] + .2, marks[i] + .6)));
+  qa(v, "arr").forEach(a => a.style.opacity = .6);
+});
+
+// 55 一番むずかしいのは
+V(55, v => {
+  el(v, `<div class="abs" data-k="q" style="left:0;right:0;top:250px;text-align:center;font-size:44px;font-weight:700;color:var(--gray)">一番むずかしいのは？</div>`);
+  el(v, `<div class="card center hl" data-k="a" style="left:560px;top:360px;width:800px;height:200px;font-size:72px">報酬の決め方</div>`);
+}, (v, t) => { show(q(v, "q"), seg(t, L(55) + .2, L(55) + .6)); pop(q(v, "a"), seg(t, L(56) + .2, L(56) + .7)); });
+
+// 57 伏線回収（3D）: 冒頭の丘が戻ってくる。「人間はコントローラーを握っていない」に線が引かれ、「点数のつけ方は人間が決めた」に書き換わる
+V(57, v => {
+  const p = panel3d(v, "open");
+  el(p, `<div class="abs" style="left:0;right:0;bottom:0;height:260px;background:linear-gradient(rgba(7,13,28,0),rgba(7,13,28,.85) 40%)"></div>`);
+  el(p, `<div class="p3cap" data-k="old" style="left:0;right:0;bottom:130px;text-align:center;font-size:52px"><span style="position:relative;display:inline-block">人間はコントローラーを握っていない<span data-k="strike" style="position:absolute;left:-8px;top:52%;height:7px;width:0;background:#E4572E;border-radius:4px"></span></span></div>`);
+  el(p, `<div class="p3cap" data-k="new" style="left:0;right:0;bottom:56px;text-align:center;font-size:54px;color:#ffb59c">でも、点数のつけ方は人間が決めた</div>`);
+}, (v, t) => {
+  use3d(v);
+  // 冒頭の途中（7秒目）から再生し、このセリフが終わる0.8秒前に先頭がゴールするように時刻をずらす
+  const off = 7 - L(57);
+  G3D.open.draw(t + off, { ...T3(), cue: { end: E(57) + off - .2 } });
+  q(v, "old").style.opacity = seg(t, L(57) + .2, L(57) + .7);
+  q(v, "strike").style.width = `calc(${100 * seg(t, P(57, .45), P(57, .55))}% + 16px)`;
+  q(v, "strike").style.opacity = seg(t, P(57, .45), P(57, .47));
+  show(q(v, "new"), seg(t, P(57, .58), P(57, .68)));
+});
+
+// 58 締め（2D）: 教えるのは、遊び方より、ほめ方
+V(58, v => {
+  el(v, `<div class="abs" data-k="s" style="left:240px;right:240px;top:230px;text-align:center;font-size:44px;font-weight:700;color:var(--gray)">AIにゲームを教えるコツは</div>`);
+  el(v, `<div class="abs" data-k="m" style="left:240px;right:240px;top:310px;text-align:center;font-size:96px;font-weight:700;line-height:1.3">遊び方より、<span style="color:var(--acc)">ほめ方</span></div>`);
+  el(v, `<div class="abs" data-k="cr" style="left:240px;right:240px;top:620px;text-align:center;font-size:24px;font-weight:700;color:var(--gray);line-height:1.7">BGM：「昼下がり気分」KK（OpenTracks）</div>`);
+}, (v, t) => {
+  show(q(v, "s"), seg(t, L(58) + .2, L(58) + .6));
+  pop(q(v, "m"), seg(t, P(58, .5), P(58, .62)));
+  q(v, "cr").style.opacity = seg(t, P(58, .8), P(58, .95));
+});
+
+// ---------- 初期化 ----------
+function init(data) {
+  D = data;
+  const root = document.getElementById("views");
+  VIEWS.sort((a, b) => a.from - b.from);
+  VIEWS.forEach((w, i) => { w.el = el(root, `<div class="view"></div>`); w.build(w.el); w.next = VIEWS[i + 1] ? VIEWS[i + 1].from : null; });
+  // .center（横並びのflex）の直下に<br>があると、行が横に並んでしまう。中身を1つのdivに包んで普通の改行にする
+  document.querySelectorAll("#views .center").forEach(e => {
+    if ([...e.childNodes].some(n => n.nodeName === "BR")) { const w = document.createElement("div"); while (e.firstChild) w.appendChild(e.firstChild); e.appendChild(w); }
+  });
+  return VIEWS.length;
+}
+
+// ---------- 2Dの場面を画面いっぱいに広げる ----------
+// 字幕を出さないので、ヘッダーの下〜画面の下端まで使える。場面ごとに「実際に見えている中身の範囲」を測り、
+// その範囲が FIT の枠に収まる最大の倍率で拡大して、枠の中央に置く（場面ごとに座標を手で直さなくて済む）
+const FIT = { x0: 72, x1: 1848, y0: 116, y1: 1036, max: 1.45 };
+function visibleOpacity(e, root) { let o = 1; for (let n = e; n && n !== root; n = n.parentNode) { if (n.nodeType !== 1) continue; const cs = getComputedStyle(n); if (cs.display === "none" || cs.visibility === "hidden") return 0; o *= +cs.opacity; } return o; }
+function visibleBox(v) {
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  const add = (r, m = 0) => { if (r.width < 1 && r.height < 1) return; b.x0 = Math.min(b.x0, r.left - m); b.y0 = Math.min(b.y0, r.top - m); b.x1 = Math.max(b.x1, r.right + m); b.y1 = Math.max(b.y1, r.bottom + m); };
+  // SVGの図形（線の太さは含まれないので少し余白を足す）
+  v.querySelectorAll("path,circle,ellipse,rect,line,polyline,polygon,text,image").forEach(e => { if (visibleOpacity(e, v) > .05) add(e.getBoundingClientRect(), 8); });
+  // HTMLの文字（要素の箱ではなく、文字そのものの範囲）
+  const w = document.createTreeWalker(v, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode());) { if (!n.textContent.trim() || n.parentNode.closest("svg")) continue; if (visibleOpacity(n.parentNode, v) <= .05) continue; const r = document.createRange(); r.selectNodeContents(n); [...r.getClientRects()].forEach(x => add(x)); }
+  // 枠線や背景のあるHTMLの箱（カードなど）
+  v.querySelectorAll("*").forEach(e => { if (e.closest("svg")) return; const cs = getComputedStyle(e); const deco = parseFloat(cs.borderTopWidth) > 0 || (cs.backgroundColor !== "rgba(0, 0, 0, 0)" && cs.backgroundColor !== "transparent") || cs.backgroundImage !== "none"; if (deco && visibleOpacity(e, v) > .05) add(e.getBoundingClientRect(), parseFloat(cs.boxShadow.match(/(\d+)px\s+[^,]*$/)?.[1] || 0)); });
+  return b;
+}
+function fitView(w) {
+  if (w.fit !== undefined) return;
+  w.fit = null;
+  if (w.el.querySelector(".panel3d")) return;          // 3Dはパネル自体が全面なので拡大しない
+  const v = w.el, s = w.from === 0 ? 0 : L(w.from), n = w.next === null ? E(D.E.length - 1) + 1.5 : L(w.next);
+  v.style.transform = ""; v.style.display = "block";
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (let k = 0; k <= 16; k++) { const t = lerp(s + .35, n - .05, k / 16); w.draw(v, t); const x = visibleBox(v); b.x0 = Math.min(b.x0, x.x0); b.y0 = Math.min(b.y0, x.y0); b.x1 = Math.max(b.x1, x.x1); b.y1 = Math.max(b.y1, x.y1); }
+  if (!isFinite(b.x0)) return;
+  const k = Math.min((FIT.x1 - FIT.x0) / (b.x1 - b.x0), (FIT.y1 - FIT.y0) / (b.y1 - b.y0), FIT.max);
+  const tx = (FIT.x0 + FIT.x1) / 2 - k * (b.x0 + b.x1) / 2, ty = (FIT.y0 + FIT.y1) / 2 - k * (b.y0 + b.y1) / 2;
+  w.fit = { k, tx, ty, box: b };
+  v.style.transformOrigin = "0 0"; v.style.transform = `translate(${tx}px, ${ty}px) scale(${k})`;
+}
+
+// 時刻 t に話している（または直前に話した）セリフの番号
+function lastLineBefore(t) { let idx = -1; D.L.forEach((s, i) => { if (s <= t + 1e-6) idx = i; }); return idx; }
+
+// ---------- 1コマ描く ----------
+function setT(t) {
+  let crumb = -1, dark = false;
+  for (const w of VIEWS) {
+    const s = w.from === 0 ? -1 : L(w.from), n = w.next === null ? Infinity : L(w.next);
+    const fadeIn = w.from === 0 ? seg(t, 0, .6) : seg(t, s - .05, s + .3);
+    const fadeOut = n === Infinity ? 0 : seg(t, n - .05, n + .3);   // 最後の画面は消さない（Infinity-Infinity=NaN になるのを避ける）
+    const op = fadeIn * (1 - fadeOut);
+    const on = op > 0.001;
+    if (on) fitView(w);
+    w.el.style.opacity = op; w.el.style.display = on ? "block" : "none";
+    if (on) w.draw(w.el, t);
+    if (t >= s && t < n) { crumb = w.crumb; dark = !!w.el.querySelector(".panel3d"); }
+  }
+  document.body.classList.toggle("dark", dark);
+  const cr = document.getElementById("crumb");
+  cr.style.opacity = crumb >= 0 ? 1 : 0;
+  [...cr.children].forEach((s, i) => s.classList.toggle("on", i === crumb));
+
+  // 字幕（いまは #sub を display:none にして出していない。出したくなったら CSS の display:none を外す）
+  const i = lastLineBefore(t), sub = document.getElementById("sub");
+  if (i < 0 || t > D.E[D.E.length - 1] + .6) { sub.style.opacity = 0; return; }
+  sub.style.opacity = 1;
+  const who = D.who[i], color = SPEAKER_COLOR[who] || "var(--gray)";
+  sub.querySelector(".name").textContent = D.names[who] || who;
+  sub.querySelector(".name").style.background = color;
+  sub.style.borderColor = color;
+  sub.querySelector(".text").textContent = D.texts[i];
+}
+</script>
+</body>
+</html>

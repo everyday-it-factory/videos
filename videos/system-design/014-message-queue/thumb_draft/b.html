@@ -1,0 +1,32 @@
+<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><link rel="stylesheet" href="common.css"></head><body>
+<!-- B: 面接の問い「注文が100倍」。右に、たくさんの注文の箱が列（キュー）に並び、出口の係（ワーカー）が一定の速さで送る -->
+<svg class="abs" style="left:0;top:0" width="1280" height="720">
+  <rect x="0" y="560" width="1280" height="160" fill="#E9EDF3"/>
+  <!-- 押し寄せる注文 -->
+  <g fill="#2F6FE4">
+    <rect x="770" y="110" width="56" height="56" rx="10"/><rect x="840" y="90" width="56" height="56" rx="10"/>
+    <rect x="780" y="186" width="56" height="56" rx="10"/><rect x="850" y="166" width="56" height="56" rx="10"/>
+    <rect x="910" y="120" width="56" height="56" rx="10"/><rect x="790" y="262" width="56" height="56" rx="10"/>
+    <rect x="860" y="242" width="56" height="56" rx="10"/><rect x="920" y="200" width="56" height="56" rx="10"/>
+  </g>
+  <!-- 列（キュー）のパイプ -->
+  <rect x="760" y="360" width="420" height="110" rx="20" fill="#fff" stroke="#1F2937" stroke-width="8"/>
+  <g fill="#2F6FE4">
+    <rect x="780" y="385" width="56" height="60" rx="10"/><rect x="848" y="385" width="56" height="60" rx="10"/>
+    <rect x="916" y="385" width="56" height="60" rx="10"/><rect x="984" y="385" width="56" height="60" rx="10"/>
+    <rect x="1052" y="385" width="56" height="60" rx="10"/>
+  </g>
+  <path d="M880 320 L880 350" stroke="#1F2937" stroke-width="8" stroke-linecap="round"/>
+  <path d="M866 336 L880 352 L894 336" fill="none" stroke="#1F2937" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- 出口の係（四角い箱）と封筒 -->
+  <rect x="1130" y="500" width="110" height="110" rx="18" fill="#1F2937"/>
+  <path d="M1150 415 L1200 415 L1200 488" fill="none" stroke="#E4572E" stroke-width="8" stroke-linecap="round"/>
+  <path d="M1186 474 L1200 490 L1214 474" fill="none" stroke="#E4572E" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+<div class="abs t" style="left:1130px;top:532px;width:110px;text-align:center;font-size:36px;color:#fff">係</div>
+<div class="abs t" style="left:760px;top:476px;width:300px;font-size:36px;color:#6B7280">順番待ちの列</div>
+<div class="abs" style="left:56px;top:34px"><span class="tag">システムデザイン</span></div>
+<div class="abs t stroke" style="left:56px;top:130px;font-size:118px">注文が<span class="acc">100倍</span></div>
+<div class="abs t stroke" style="left:50px;top:274px;font-size:118px">どうさばく？</div>
+<div class="abs" style="left:60px;top:568px"><span class="tag navy">メッセージキューで答える</span></div>
+</body></html>

@@ -1,0 +1,30 @@
+<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><link rel="stylesheet" href="common.css"></head><body>
+<!-- C: 面接の問いを正面から。同じ札（冪等キー）の依頼が2つ来て、台帳が2つ目を「同じ依頼」と見分けて止める -->
+<svg class="abs" style="left:0;top:0" width="1280" height="720">
+  <defs><marker id="ag" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2BA36B"/></marker></defs>
+  <rect x="0" y="600" width="1280" height="120" fill="#E9EDF3"/>
+  <!-- 依頼の粒2つ（グレー）と同じ札（黄色） -->
+  <rect x="700" y="180" width="170" height="96" rx="48" fill="#9CA3AF"/>
+  <rect x="700" y="400" width="170" height="96" rx="48" fill="#9CA3AF"/>
+  <rect x="740" y="150" width="120" height="56" rx="10" fill="#FFD84D" stroke="#1F2937" stroke-width="5"/>
+  <rect x="740" y="370" width="120" height="56" rx="10" fill="#FFD84D" stroke="#1F2937" stroke-width="5"/>
+  <!-- 台帳 -->
+  <rect x="980" y="130" width="250" height="420" rx="20" fill="#fff" stroke="#1F2937" stroke-width="8"/>
+  <rect x="980" y="130" width="250" height="80" rx="20" fill="#1F2937"/><rect x="980" y="180" width="250" height="30" fill="#1F2937"/>
+  <rect x="1004" y="236" width="202" height="64" rx="10" fill="#E6F6EE" stroke="#2BA36B" stroke-width="5"/>
+  <rect x="1004" y="318" width="202" height="40" rx="8" fill="#EEF0F3"/><rect x="1004" y="372" width="202" height="40" rx="8" fill="#EEF0F3"/><rect x="1004" y="426" width="202" height="40" rx="8" fill="#EEF0F3"/>
+  <!-- 1つ目は通る（緑）、2つ目は止まる（オレンジの×） -->
+  <line x1="885" y1="228" x2="960" y2="262" stroke="#2BA36B" stroke-width="14" stroke-linecap="round" marker-end="url(#ag)"/>
+  <line x1="885" y1="448" x2="935" y2="448" stroke="#9CA3AF" stroke-width="14" stroke-linecap="round"/>
+  <path d="M915,405 L995,485 M995,405 L915,485" stroke="#E4572E" stroke-width="18" stroke-linecap="round"/>
+</svg>
+<div class="abs t" style="left:740px;top:156px;width:120px;text-align:center;font-size:36px">7f3a</div>
+<div class="abs t" style="left:740px;top:376px;width:120px;text-align:center;font-size:36px">7f3a</div>
+<div class="abs t" style="left:980px;top:146px;width:250px;text-align:center;font-size:38px;color:#fff">キーの台帳</div>
+<div class="abs t" style="left:1004px;top:244px;width:202px;text-align:center;font-size:38px;color:#1F7A4F">7f3a ✓</div>
+<div class="abs t" style="left:705px;top:512px;font-size:40px;color:#E4572E">同じ依頼</div>
+<div class="abs" style="left:56px;top:56px"><span class="tag">システムデザイン面接</span></div>
+<div class="abs t stroke" style="left:50px;top:160px;font-size:124px">二重課金、</div>
+<div class="abs t stroke" style="left:50px;top:310px;font-size:124px">どう防ぐ？</div>
+<div class="abs t" style="left:58px;top:500px;font-size:52px;color:#2F6FE4">答えは「冪等キー」</div>
+</body></html>

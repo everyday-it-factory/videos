@@ -1,0 +1,9 @@
+# generate（GitHub Actions）で使う
+faster-whisper
+soundfile
+numpy
+scipy
+# 声の取り違えの判定でセリフごとに切り分けるため、generate でも使う（align・voicecheck でも使う）
+pykakasi
+# 声紋（話者埋め込み）で、セリフの声が本来の話し手のものかを確かめるため（generate・align・voicecheck）
+sherpa-onnx

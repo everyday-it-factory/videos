@@ -1,0 +1,1104 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<script type="importmap">{"imports":{
+  "three": "../../../node_modules/three/build/three.module.js",
+  "three/addons/": "../../../node_modules/three/examples/jsm/"}}</script>
+<script type="module" src="scene3d.js"></script>
+<!--
+  動画008の画面。render.py が init(data) でデータを渡し、setT(秒) で1コマずつ描く。
+  画面の主役は映像。2人の会話は映像の説明に徹する。字幕は画面に出さない（audio/subtitles.srt をYouTubeの字幕として上げる）
+
+  - 画面（VIEWS）: 「何番目のセリフから表示するか(from)」と、組み立て(build)・描画(draw)の組。
+      V(from, build, draw, crumb) で足す。次の画面の from が来たら 0.35秒でクロスフェードして切り替わる。
+      時刻は L(i)=セリフiの開始, E(i)=終了, P(i,割合)=セリフiの途中 で書く。音声を作り直しても図が追従する。
+      セリフの番号は台本の「解:」「聞:」の行を上から 0, 1, 2… と数えたもの（audio/timeline.json の並び）
+  - 3Dの場面は scene3d.js。canvas をパネル（.panel3d）に入れて G3D.<場面>.draw(t, T3()) を呼ぶ
+  - 配置の決まり: 図は x120〜1800・y100〜860 に描けば、fitView() が場面ごとに画面いっぱい（FIT の枠）へ自動で拡大する。
+    3Dのパネルは画面全体（1920x1080）。3Dの上の文字は、上のヘッダーを避けて top:110px より下に置く
+  - 動きはすべて t（秒）から計算する（同じ t なら毎回同じ絵になる。1コマずつ撮影するため）
+
+  見ている人を離さないための決まり（書き出す前に python render.py check で確かめる）
+  - 画面を真っ白にしない: 画面は L(from) で切り替わるので、見出しか主役の部品を1つ、L(from)+0.1〜0.5秒で出す。
+      細かい部品はセリフの途中（P(i, 0.5) など）から足してよいが、「最初に出す物」を P(...) にしない。
+      悪い例: show(q(v,"title"), seg(t, P(5,.5), P(5,.6)))  → セリフ5の前半、画面が空っぽになる
+      よい例: show(q(v,"title"), seg(t, L(5)+.1, L(5)+.5)); show(q(v,"detail"), seg(t, P(5,.5), P(5,.6)))
+  - 止めたままにしない: 5〜8秒に1回は何かが変わるようにする。話している言葉に合わせて箱を光らせる（.hl）、
+      数字を数え上げる、矢印を伸ばす、など。長いセリフは台本の側で2つに分けて、その間に変化を入れてもよい
+  - 「今日の順番」（章の一覧）を長く出さない: 1画面・5秒前後まで。章の位置は右上の道しるべ（#crumb）が毎回示すので、
+      つかみのあとに全章を1つずつ出す必要はない
+  - 小さい文字を作らない: スマホで見られる。fitView() で拡大される前の大きさで、本文は36px以上、出典などの補足も26px以上
+-->
+<style>
+  :root { --ink:#1F2937; --gray:#6B7280; --line:#C9CED6; --acc:#E4572E; --acc-t:#FDECE7; --blue:#2F6FB0; --blue-t:#E8F0FA;
+          --green:#2E8B57; --green-t:#E6F4EC; --bg:#F7F8FA; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { width:1920px; height:1080px; overflow:hidden; background:var(--bg); font-family:"Noto Sans CJK JP","Noto Sans JP",sans-serif; color:var(--ink); }
+  .mono { font-family:"DejaVu Sans Mono","Noto Sans CJK JP",monospace; }
+  .view { position:absolute; inset:0; opacity:0; }
+  .abs { position:absolute; }
+  .center { display:flex; align-items:center; justify-content:center; text-align:center; }
+  .h1 { position:absolute; left:0; right:0; top:120px; text-align:center; font-size:58px; font-weight:700; }
+  .card { position:absolute; background:#fff; border:4px solid var(--ink); border-radius:24px; font-weight:700; }
+  .hl { border-color:var(--acc) !important; box-shadow:0 0 0 10px var(--acc-t); }
+  .note { font-size:28px; color:var(--gray); font-weight:700; }
+  .pill { display:inline-block; padding:4px 18px; border-radius:999px; font-size:24px; font-weight:700; color:#fff; }
+  /* 章タイトルと道しるべ（今どの章かを右上に出す。V の4つ目の引数 crumb で光らせる番号を指定） */
+  #chapter { position:absolute; left:56px; top:40px; font-size:30px; font-weight:700; color:var(--gray); letter-spacing:.04em; }
+  #crumb { position:absolute; right:48px; top:36px; display:flex; gap:10px; }
+  #crumb span { font-size:22px; font-weight:700; padding:6px 16px; border-radius:999px; background:#fff; border:2px solid var(--line); color:var(--gray); }
+  #crumb span.on { background:var(--acc); border-color:var(--acc); color:#fff; }
+  /* 字幕（画面には出さない。出したくなったら display:none を外す） */
+  #sub { display:none; position:absolute; left:240px; right:240px; bottom:44px; min-height:128px; background:#fff; border:3px solid var(--line);
+         border-radius:20px; padding:20px 34px 22px; font-size:38px; line-height:1.45; font-weight:700; }
+  #sub .name { position:absolute; top:-24px; left:26px; font-size:24px; color:#fff; padding:3px 18px; border-radius:999px; }
+  /* 3Dのパネル（画面全体。大きさは scene3d.js の W, H と同じ）。上のヘッダーは3Dの上に重なる */
+  .panel3d { position:absolute; left:0; top:0; width:1920px; height:1080px; overflow:hidden; background:#070d1c; }
+  body.dark #chapter { color:#9aa7bd; }
+  .panel3d canvas { display:block; }
+  .p3cap { position:absolute; font-weight:700; color:#fff; text-shadow:0 2px 10px rgba(0,0,0,.6); }
+  .p3tag { position:absolute; font-weight:700; font-size:30px; padding:6px 18px; border-radius:12px; background:rgba(7,13,28,.75); border:2px solid; white-space:nowrap; }
+</style>
+</head>
+<body>
+<svg id="defs" width="0" height="0" style="position:absolute"><defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#6B7280"/></marker>
+  <marker id="ahA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#E4572E"/></marker></defs></svg>
+<div id="views"></div>
+<div id="chapter">Microsoft 365 の世界規模障害</div>
+<div id="crumb"><span>眠るバグ</span><span>重なり</span><span>連鎖</span><span>隔壁</span><span>戻せない</span><span>24時間</span><span>再発防止</span></div>
+<div id="sub"><span class="name"></span><span class="text"></span></div>
+
+<script>
+const FPS = 30;
+let D = null;
+// 字幕の色（話者の記号ごと。voices.json の記号と合わせる）
+const SPEAKER_COLOR = { "解": "var(--blue)", "聞": "var(--acc)" };
+
+// ---------- 小道具 ----------
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ease = x => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const seg = (t, a, b) => ease((t - a) / (b - a));       // a秒〜b秒で 0→1 に変わる（なめらかに）
+const lerp = (a, b, k) => a + (b - a) * k;
+function rng(seed) { return () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; }; }
+const L = i => D.L[i], E = i => D.E[i], P = (i, f) => D.L[i] + (D.E[i] - D.L[i]) * f;
+// 出現: 不透明度と、下からふわっと / 拡大しながら
+function show(e, k, dy = 24) { e.style.opacity = k; e.style.transform = `translateY(${(1 - k) * dy}px)`; }
+function pop(e, k) { e.style.opacity = k; e.style.transform = `scale(${0.85 + 0.15 * k})`; }
+// 要素を作る
+function el(parent, html) { const w = document.createElement("div"); w.innerHTML = html.trim(); const e = w.firstChild; parent.appendChild(e); return e; }
+function svg(parent, w, h, inner) { return el(parent, `<svg class="abs" style="left:0;top:0" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${inner}</svg>`); }
+const q = (v, k) => v.querySelector(`[data-k="${k}"]`);
+const qa = (v, k) => [...v.querySelectorAll(`[data-k="${k}"]`)];
+// 矢印（先端の部品は <body> 直下の svg#defs に1つだけ置く。同じidが複数あると、非表示の画面の定義が使われて先端が消えるため）
+const arrowSvg = (d, key, acc = false, dash = false) =>
+  `<path data-k="${key}" d="${d}" stroke="${acc ? "var(--acc)" : "var(--gray)"}" stroke-width="6" fill="none" ${dash ? 'stroke-dasharray="14 10"' : ""} marker-end="url(#${acc ? "ahA" : "ah"})"/>`;
+
+// ---------- 画面の定義 ----------
+const VIEWS = [];
+function V(from, build, draw, crumb = -1) { VIEWS.push({ from, build, draw, crumb }); }
+
+// 3Dのパネル（canvas は scene3d.js が作ったものを入れる）
+function panel3d(v, key) { const p = el(v, `<div class="panel3d"></div>`); p.appendChild(G3D[key].canvas); v.p3 = { p, key }; return p; }
+function use3d(v) { const c = G3D[v.p3.key].canvas; if (c.parentNode !== v.p3.p) v.p3.p.insertBefore(c, v.p3.p.firstChild); }
+const T3 = () => ({ L, E, P });
+// 3Dの上に重ねるラベル。pos は toPanel() の結果（パネル内の座標）
+function tagAt(e, pos, dx = 0, dy = 0) { e.style.left = (pos.x + dx) + "px"; e.style.top = (pos.y + dy) + "px"; }
+
+// ===== 動画008の画面 =====
+// 色の意味（動画の中で変えない）: 青 = 正常なサーバー、オレンジ = 過負荷・欠陥が出たサーバー、灰色 = 通信の粒、緑 = 対応の一手
+
+const lin = (t, a, b) => clamp((t - a) / (b - a));
+const rnd = s => { const r = rng((s * 2654435761 + 12345) % 4294967296); r(); r(); r(); return r; };
+const big = (txt, k, top, size = 80, color = "var(--ink)") =>
+  `<div class="abs" data-k="${k}" style="left:160px;right:160px;top:${top}px;font-size:${size}px;font-weight:700;line-height:1.35;text-align:center;color:${color}">${txt}</div>`;
+const noteAt = (txt, k, top, left = 160, right = 160, fs = 34) =>
+  `<div class="note abs" data-k="${k}" style="left:${left}px;right:${right}px;top:${top}px;line-height:1.5;font-size:${fs}px;text-align:center">${txt}</div>`;
+const chip = (txt, k, x, y, w, h, kind = "plain", fs = 40) => {
+  const st = { plain: "border-color:var(--line);background:#fff", acc: "border-color:var(--acc);background:var(--acc-t)", blue: "border-color:var(--blue);background:var(--blue-t)",
+    green: "border-color:var(--green);background:var(--green-t)", gray: "border-color:var(--gray);background:#F3F4F6;color:var(--gray)", dash: "border-style:dashed;border-color:var(--line);background:#F9FAFB;color:var(--gray)" }[kind];
+  return `<div class="card center" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;font-size:${fs}px;line-height:1.3;${st}">${txt}</div>`;
+};
+const tag = (txt, k, x, y, kind = "gray", fs = 28) => {
+  const c = { gray: "var(--gray)", acc: "var(--acc)", blue: "var(--blue)", green: "var(--green)", ink: "var(--ink)" }[kind];
+  return `<div class="abs" data-k="${k}" style="left:${x}px;top:${y}px;font-size:${fs}px;font-weight:700;color:#fff;background:${c};padding:6px 20px;border-radius:999px;white-space:nowrap">${txt}</div>`;
+};
+function place(e, x, y) { e.style.left = x + "px"; e.style.top = y + "px"; }
+const op = (e, k) => { e.style.opacity = k; };
+
+// サーバーの箱（上の帯がランプ）。setSrv で 0=正常(青) 1=過負荷(オレンジ) 2=停止(灰) 3=休み(点線)
+function srvHtml(k, x, y, w = 120, h = 150) {
+  return `<div class="abs" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;border:4px solid var(--ink);border-radius:14px;background:#fff">
+    <div class="abs" data-k="${k}-l" style="left:10px;right:10px;top:10px;height:${Math.round(h * .16)}px;border-radius:6px;background:var(--blue)"></div>
+    ${[0, 1, 2].map(i => `<div class="abs" style="left:14px;right:14px;top:${Math.round(h * (.42 + i * .17))}px;height:6px;border-radius:3px;background:#D1D5DB"></div>`).join("")}
+  </div>`;
+}
+function setSrv(v, k, s) {
+  const b = q(v, k), l = q(v, k + "-l");
+  const C = ["var(--blue)", "var(--acc)", "#9CA3AF", "transparent"][s];
+  l.style.background = C;
+  b.style.borderColor = s === 1 ? "var(--acc)" : s >= 2 ? "#9CA3AF" : "var(--ink)";
+  b.style.borderStyle = s === 3 ? "dashed" : "solid";
+  b.style.background = s === 1 ? "var(--acc-t)" : s >= 2 ? "#F3F4F6" : "#fff";
+  b.style.boxShadow = s === 1 ? "0 0 0 8px var(--acc-t)" : "none";
+}
+// 封筒（メール）と吹き出し（チャット）。中心が (x, y)
+const envSvg = (c = "var(--ink)") => `<svg width="64" height="46" viewBox="0 0 64 46"><rect x="3" y="3" width="58" height="40" rx="6" fill="#fff" stroke="${c}" stroke-width="5"/><path d="M5 7 L32 27 L59 7" fill="none" stroke="${c}" stroke-width="5" stroke-linejoin="round"/></svg>`;
+const bubSvg = (c = "var(--blue)") => `<svg width="60" height="52" viewBox="0 0 60 52"><path d="M8 4 H52 a6 6 0 0 1 6 6 V30 a6 6 0 0 1 -6 6 H24 L12 48 V36 H8 a6 6 0 0 1 -6 -6 V10 a6 6 0 0 1 6 -6 z" fill="#fff" stroke="${c}" stroke-width="5" stroke-linejoin="round"/></svg>`;
+const icon = (k, kind, c) => `<div class="abs" data-k="${k}" style="width:64px;height:52px;margin:-26px 0 0 -32px">${kind === "env" ? envSvg(c) : bubSvg(c)}</div>`;
+// 縦のメーター（負荷）。fill は 0〜1.2
+function meterHtml(k, x, y, w = 70, h = 300) {
+  return `<div class="abs" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;border:4px solid var(--ink);border-radius:12px;background:#fff;overflow:visible">
+    <div class="abs" data-k="${k}-f" style="left:4px;right:4px;bottom:4px;height:0;border-radius:6px;background:var(--blue)"></div>
+    <div class="abs center" data-k="${k}-n" style="left:-30px;right:-30px;top:${h + 10}px;font-size:32px;font-weight:700">0%</div></div>`;
+}
+function setMeter(v, k, f, h = 300) {
+  const fl = q(v, k + "-f"); fl.style.height = Math.max(0, Math.min(f, 1.18) * (h - 8)) + "px";
+  fl.style.background = f >= .995 ? "var(--acc)" : f > .01 ? "var(--blue)" : "transparent";
+  q(v, k + "-n").textContent = Math.round(f * 100) + "%"; q(v, k + "-n").style.color = f >= .995 ? "var(--acc)" : "var(--ink)";
+}
+// 受付（ゲートウェイ）の箱
+const gateHtml = (k, x, y, w, h, label, kind = "plain") =>
+  `<div class="card" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;${kind === "acc" ? "border-color:var(--acc);background:var(--acc-t)" : "border-color:var(--ink)"}">
+    <div class="abs center" style="left:0;right:0;top:${h - (label.includes("<br>") ? 110 : 70)}px;font-size:34px;font-weight:700;line-height:1.3">${label}</div></div>`;
+// 時計の札
+const clockHtml = (k, txt, x, y) => `<div class="abs" data-k="${k}" style="left:${x}px;top:${y}px;font-size:36px;font-weight:700;padding:10px 26px;border-radius:14px;background:var(--ink);color:#fff;white-space:nowrap">${txt}</div>`;
+// 要点カード（報告書・報道の要約）
+const keyCard = (k, src, lines, x, y, w) =>
+  `<div class="card" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;padding:34px 44px;border-color:var(--ink)">
+    <div style="font-size:28px;color:var(--gray);margin-bottom:14px">${src}</div>
+    ${lines.map((l, i) => `<div data-k="${k}-${i}" style="font-size:44px;line-height:1.45;margin-top:${i ? 18 : 0}px">${l}</div>`).join("")}</div>`;
+// 小さな丸（作業員・通信の粒）
+const dot = (k, r = 16, c = "#9CA3AF") => `<div class="abs" data-k="${k}" style="width:${2 * r}px;height:${2 * r}px;margin:-${r}px 0 0 -${r}px;border-radius:${r}px;background:${c}"></div>`;
+
+// ---------------------------------------------------------------- 0 つかみ
+// 夜の世界地図。都市の間を行き交う線が、次々に途切れる
+const CITIES = [[330, 380], [470, 470], [560, 330], [900, 300], [980, 420], [1060, 330], [1180, 520], [1400, 360], [1520, 470], [1600, 330], [1450, 640], [760, 640]];
+const LINKS = [[0, 2], [1, 4], [2, 3], [3, 5], [4, 6], [5, 7], [6, 8], [7, 9], [8, 10], [1, 11], [11, 6], [0, 1], [3, 4], [9, 8], [5, 8], [2, 4]];
+V(0, v => {
+  el(v, `<div class="abs" data-k="map" style="left:200px;top:200px;width:1520px;height:560px;border-radius:280px;background:#0f1b33"></div>`);
+  let s = "";
+  LINKS.forEach(([a, b], i) => { const [x1, y1] = CITIES[a], [x2, y2] = CITIES[b]; s += `<path data-k="ln${i}" d="M ${x1} ${y1} Q ${(x1 + x2) / 2} ${Math.min(y1, y2) - 70} ${x2} ${y2}" stroke="#7fb0ff" stroke-width="5" fill="none"/>`; });
+  CITIES.forEach(([x, y], i) => { s += `<circle data-k="ct${i}" cx="${x}" cy="${y}" r="13" fill="#cfe0ff"/>`; });
+  svg(v, 1920, 1080, s);
+  for (let i = 0; i < 6; i++) el(v, icon("pk" + i, i % 2 ? "bub" : "env", i % 2 ? "var(--blue)" : "var(--ink)"));
+  el(v, clockHtml("clk", "日本時間 11月13日（金）午前1時20分", 560, 110));
+  el(v, `<div class="abs center" data-k="h24" style="left:560px;top:800px;width:800px;font-size:72px;font-weight:700">ほぼ <span style="color:var(--acc);font-size:110px">24</span> 時間</div>`);
+}, (v, t) => {
+  show(q(v, "map"), seg(t, .05, .35)); show(q(v, "clk"), seg(t, .2, .5));
+  const cut0 = P(0, .45);
+  LINKS.forEach((l, i) => {
+    const tc = cut0 + i * .35;
+    const e = q(v, "ln" + i);
+    e.style.opacity = seg(t, .2, .6) * (1 - .85 * seg(t, tc, tc + .4));
+    e.setAttribute("stroke", t > tc ? "#E4572E" : "#7fb0ff");
+    e.setAttribute("stroke-dasharray", t > tc ? "10 26" : "none");
+  });
+  CITIES.forEach((c, i) => q(v, "ct" + i).style.opacity = seg(t, .1, .4));
+  // 線の上を封筒・吹き出しが流れる（線が切れると消える）
+  for (let i = 0; i < 6; i++) {
+    const li = (i * 3) % LINKS.length, [a, b] = LINKS[li], [x1, y1] = CITIES[a], [x2, y2] = CITIES[b];
+    const u = (t * .45 + i / 6) % 1, mx = (x1 + x2) / 2, my = Math.min(y1, y2) - 70;
+    const x = (1 - u) * (1 - u) * x1 + 2 * u * (1 - u) * mx + u * u * x2, y = (1 - u) * (1 - u) * y1 + 2 * u * (1 - u) * my + u * u * y2;
+    const e = q(v, "pk" + i); place(e, x, y); e.style.opacity = seg(t, .4, .8) * (1 - seg(t, cut0 + li * .35, cut0 + li * .35 + .3));
+  }
+  pop(q(v, "h24"), seg(t, P(1, .55), P(1, .75)));
+});
+
+// 影響したサービスの名前が積み上がる → 攻撃でも、AIのせいでもない
+const SVCS = ["Exchange（Outlook）", "Teams", "Copilot", "SharePoint", "OneDrive", "Intune", "Power BI", "Planner", "…"];
+V(2, v => {
+  el(v, big("止まった・遅れたサービス", "h", 140, 56));
+  SVCS.forEach((s, i) => el(v, chip(s, "s" + i, 250 + (i % 3) * 480, 270 + Math.floor(i / 3) * 150, 440, 120, i === 0 ? "acc" : "plain", 40)));
+  el(v, `<div class="abs center" data-k="no1" style="left:300px;top:760px;width:620px;height:110px;border:6px solid var(--ink);border-radius:16px;font-size:50px;font-weight:700;transform:rotate(-4deg);background:#fff">攻撃 ではない</div>`);
+  el(v, `<div class="abs center" data-k="no2" style="left:1000px;top:760px;width:620px;height:110px;border:6px solid var(--ink);border-radius:16px;font-size:50px;font-weight:700;transform:rotate(3deg);background:#fff">AIツール でもない</div>`);
+  el(v, noteAt("出典: 最終報告をまとめた報道（The Star, 2026年11月26日）", "src", 905, 160, 160, 28));
+}, (v, t) => {
+  show(q(v, "h"), seg(t, L(2) + .1, L(2) + .4));
+  SVCS.forEach((s, i) => pop(q(v, "s" + i), seg(t, L(2) + .2 + i * .18, L(2) + .45 + i * .18)));
+  const k1 = seg(t, P(3, .3), P(3, .4)), k2 = seg(t, P(3, .75), P(3, .85));
+  q(v, "no1").style.opacity = k1; q(v, "no1").style.transform = `rotate(-4deg) scale(${1.4 - .4 * k1})`;
+  q(v, "no2").style.opacity = k2; q(v, "no2").style.transform = `rotate(3deg) scale(${1.4 - .4 * k2})`;
+  show(q(v, "src"), seg(t, P(3, .3), P(3, .45)));
+});
+
+// 2026年7月。サーバーの奥に、小さなオレンジの点（眠っているバグ）
+V(4, v => {
+  el(v, `<div class="card" data-k="cal" style="left:240px;top:250px;width:520px;height:460px;border-color:var(--ink)">
+    <div class="abs center" style="left:0;right:0;top:0;height:110px;background:var(--ink);color:#fff;font-size:44px;border-radius:18px 18px 0 0">2026年</div>
+    <div class="abs center" data-k="mon" style="left:0;right:0;top:150px;font-size:180px;font-weight:700">11月</div></div>`);
+  el(v, srvHtml("sv", 1080, 260, 400, 470));
+  el(v, `<div class="abs" data-k="bug" style="left:1250px;top:560px;width:60px;height:60px;border-radius:30px;background:var(--acc)"></div>`);
+  el(v, tag("7月から、ずっとここに", "bt", 1110, 780, "acc", 34));
+}, (v, t) => {
+  show(q(v, "cal"), seg(t, L(4) + .05, L(4) + .35)); show(q(v, "sv"), seg(t, L(4) + .15, L(4) + .45));
+  const m = ["11月", "10月", "9月", "8月", "7月"][Math.min(4, Math.floor(lin(t, L(4) + .4, P(4, .45)) * 4.99))];
+  q(v, "mon").textContent = m; q(v, "mon").style.color = m === "7月" ? "var(--acc)" : "var(--ink)";
+  const b = seg(t, P(4, .45), P(4, .6)); q(v, "bug").style.opacity = b; q(v, "bug").style.transform = `scale(${b * (1 + .15 * Math.sin(t * 5))})`;
+  show(q(v, "bt"), seg(t, P(4, .55), P(4, .7)));
+});
+
+// 倒れた仲間の分を、隣が肩代わりする
+V(5, v => {
+  for (let i = 0; i < 5; i++) el(v, srvHtml("s" + i, 300 + i * 270, 420, 160, 200));
+  for (let i = 0; i < 18; i++) el(v, dot("d" + i, 13));
+  el(v, tag("肩代わり", "kt", 790, 690, "blue", 38));
+  el(v, big("ふだんは、障害に<span style='color:var(--blue)'>強く</span>する仕組み", "g", 800, 50));
+}, (v, t) => {
+  for (let i = 0; i < 5; i++) { show(q(v, "s" + i), seg(t, L(5) + .05 + i * .06, L(5) + .35 + i * .06)); setSrv(v, "s" + i, i === 2 && t > P(5, .35) ? 2 : 0); }
+  const down = P(5, .35);
+  for (let i = 0; i < 18; i++) {
+    const col = i % 5, r = rnd(i + 3), u = (t * .6 + r()) % 1;
+    let x = 380 + col * 270, tx = x;
+    if (col === 2 && t > down) tx = 380 + (i % 2 ? 1 : 3) * 270;
+    const k = col === 2 ? seg(t, down, down + .8) : 0;
+    const e = q(v, "d" + i); place(e, lerp(x, tx, k * u), 180 + u * 230); e.style.opacity = seg(t, L(5) + .4, L(5) + .8) * (1 - u * .3);
+  }
+  show(q(v, "kt"), seg(t, down + .5, down + .8));
+  show(q(v, "g"), seg(t, L(6) + .2, L(6) + .6));
+});
+
+// 大きな問い
+V(7, v => {
+  el(v, big("なぜ“<span style='color:var(--blue)'>助け合い</span>”が、<br><span style='color:var(--acc)'>世界中</span>を止めたのか？", "a", 260, 100));
+  el(v, noteAt("出典: Microsoft 暫定事後報告書（EX1550543）／最終報告をまとめた報道（The Star）", "n", 620, 160, 160, 30));
+}, (v, t) => { pop(q(v, "a"), seg(t, L(7) + .1, L(7) + .45)); show(q(v, "n"), seg(t, L(8) + .1, L(8) + .5)); });
+
+// ---------------------------------------------------------------- 1 眠るバグ
+// 受付（ゲートウェイ）: メールもチャットも、まずここを通る
+V(9, v => {
+  el(v, gateHtml("gw", 760, 300, 400, 380, "受付（ゲートウェイ）"));
+  el(v, `<div class="card" data-k="mb" style="left:1380px;top:250px;width:330px;height:480px;border-color:var(--line)">
+    ${[0, 1, 2, 3].map(i => `<div class="abs" style="left:24px;right:24px;top:${40 + i * 92}px;height:60px;border-radius:8px;background:#E5E7EB"></div>`).join("")}
+    <div class="abs center" style="left:0;right:0;top:410px;font-size:32px;font-weight:700">メールボックス</div></div>`);
+  el(v, `<div class="abs" data-k="pc" style="left:180px;top:380px;width:300px;height:210px;border:5px solid var(--ink);border-radius:16px;background:#fff">
+    <div class="abs center" style="left:0;right:0;top:60px;font-size:34px;font-weight:700">パソコン・<br>スマホ</div></div>`);
+  for (let i = 0; i < 6; i++) el(v, icon("p" + i, i % 3 === 2 ? "bub" : "env", i % 3 === 2 ? "var(--blue)" : "var(--ink)"));
+  el(v, tag("通信の出入り口", "tg", 820, 720, "ink", 34));
+}, (v, t) => {
+  show(q(v, "gw"), seg(t, L(9) + .1, L(9) + .4));
+  show(q(v, "pc"), seg(t, L(9) + .2, L(9) + .5)); show(q(v, "mb"), seg(t, L(9) + .3, L(9) + .6));
+  show(q(v, "tg"), seg(t, P(10, .5), P(10, .7)));
+  q(v, "gw").classList.toggle("hl", t > L(11) && t < P(11, .6));
+  for (let i = 0; i < 6; i++) {
+    const u = (t * .32 + i / 6) % 1, x = u < .5 ? lerp(500, 940, u * 2) : lerp(940, 1520, (u - .5) * 2), y = 480 + Math.sin(i * 2) * 30;
+    const e = q(v, "p" + i); place(e, x, y); e.style.opacity = seg(t, L(10), L(10) + .5) * (u > .93 ? (1 - u) / .07 : 1);
+  }
+}, 0);
+
+// 受付の中（たとえ）: 作業員がたくさん。共有の帳簿の部屋に、鍵は1本
+V(12, v => {
+  el(v, `<div class="card" data-k="room" style="left:200px;top:180px;width:1520px;height:660px;border-color:var(--line);background:#FAFAFB"></div>`);
+  el(v, tag("たとえの図", "tt", 230, 200, "gray", 28));
+  el(v, `<div class="card center" data-k="book" style="left:820px;top:330px;width:280px;height:300px;border-color:var(--ink);font-size:40px;line-height:1.4">共有の<br>帳簿</div>`);
+  el(v, `<div class="abs center" data-k="key" style="left:900px;top:650px;width:120px;height:120px;border-radius:60px;background:var(--blue);color:#fff;font-size:64px">🔑</div>`);
+  el(v, tag("ロック（鍵は1本だけ）", "lk", 760, 790, "blue", 38));
+  for (let i = 0; i < 12; i++) el(v, dot("w" + i, 22, "#6B7280"));
+  el(v, `<div class="abs center" data-k="x2" style="left:1130px;top:330px;width:360px;font-size:36px;font-weight:700;color:var(--acc);line-height:1.4">2人同時に書くと<br>壊れる</div>`);
+}, (v, t) => {
+  show(q(v, "room"), seg(t, L(12) + .05, L(12) + .35)); show(q(v, "tt"), seg(t, L(12) + .2, L(12) + .5));
+  pop(q(v, "book"), seg(t, P(12, .5), P(12, .65)));
+  for (let i = 0; i < 12; i++) {
+    const r = rnd(i + 41), cx = (i % 2 ? 1200 : 300) + r() * 400, cy = 270 + r() * 500;
+    const x = cx + Math.sin(t * (1 + r()) + i) * 50, y = cy + Math.cos(t * (.8 + r()) + i) * 40;
+    const e = q(v, "w" + i); place(e, x, y);
+    e.style.opacity = seg(t, L(12) + .3, L(12) + .8);
+  }
+  show(q(v, "x2"), seg(t, L(13) + .2, P(13, .3)));
+  pop(q(v, "key"), seg(t, P(13, .5), P(13, .65)));
+  show(q(v, "lk"), seg(t, L(14) + .05, L(14) + .35));
+  q(v, "key").style.boxShadow = t > L(14) ? "0 0 0 14px var(--blue-t)" : "none";
+}, 0);
+
+// 鍵の前の行列（ロック競合）
+V(15, v => {
+  el(v, `<div class="card center" data-k="book" style="left:1260px;top:300px;width:300px;height:320px;border-color:var(--ink);font-size:40px;line-height:1.4">共有の<br>帳簿</div>`);
+  el(v, `<div class="abs center" data-k="key" style="left:1110px;top:400px;width:120px;height:120px;border-radius:60px;background:var(--blue);color:#fff;font-size:64px">🔑</div>`);
+  for (let i = 0; i < 16; i++) el(v, dot("w" + i, 26, "#6B7280"));
+  el(v, big("ロック競合 ＝ 鍵の前の行列", "h", 160, 60));
+  el(v, `<div class="abs" data-k="arr" style="left:220px;top:620px;width:860px;height:8px;background:var(--acc);border-radius:4px"></div>`);
+  el(v, tag("行列がのびる", "lt", 520, 650, "acc", 34));
+}, (v, t) => {
+  pop(q(v, "key"), seg(t, L(15) + .05, L(15) + .35)); show(q(v, "book"), seg(t, L(15) + .1, L(15) + .4));
+  show(q(v, "h"), seg(t, L(15) + .2, L(15) + .5));
+  const n = Math.round(lerp(2, 16, lin(t, L(15) + .3, E(16) - .5)));
+  for (let i = 0; i < 16; i++) { const e = q(v, "w" + i); place(e, 1060 - i * 60 - (i ? 20 : 0), 460 + Math.sin(t * 6 + i) * (i ? 4 : 0)); e.style.opacity = i < n ? 1 : 0; e.style.background = i === 0 ? "var(--blue)" : "#6B7280"; }
+  const k = seg(t, P(15, .5), P(15, .7)); q(v, "arr").style.opacity = k; q(v, "arr").style.width = (860 * lin(t, P(15, .5), E(16))) + "px"; show(q(v, "lt"), k);
+}, 0);
+
+// CPUとメモリを使い果たす → 応答なし
+V(17, v => {
+  el(v, gateHtml("gw", 760, 260, 400, 420, "ゲートウェイ"));
+  el(v, meterHtml("cpu", 860, 320, 70, 240)); el(v, meterHtml("mem", 990, 320, 70, 240));
+  el(v, `<div class="abs center" style="left:810px;top:290px;width:170px;font-size:26px;font-weight:700" data-k="cl">CPU</div>`);
+  el(v, `<div class="abs center" style="left:940px;top:290px;width:170px;font-size:26px;font-weight:700" data-k="ml">メモリ</div>`);
+  for (let i = 0; i < 5; i++) el(v, icon("e" + i, "env"));
+  el(v, big("応答なし", "no", 740, 64, "var(--acc)"));
+  el(v, noteAt("出典: Microsoft 暫定事後報告書", "src", 840, 160, 160, 28));
+}, (v, t) => {
+  show(q(v, "gw"), seg(t, L(17) + .05, L(17) + .35)); ["cl", "ml"].forEach(k => q(v, k).style.opacity = seg(t, L(17) + .2, L(17) + .5));
+  const f = lerp(.35, 1, seg(t, L(17) + .5, P(17, .85)));
+  setMeter(v, "cpu", f, 240); setMeter(v, "mem", lerp(.4, 1, seg(t, L(17) + .8, P(17, .95))), 240);
+  ["cpu", "mem"].forEach(k => q(v, k).style.opacity = seg(t, L(17) + .2, L(17) + .5));
+  const dead = t > L(18);
+  q(v, "gw").style.borderColor = dead ? "var(--acc)" : "var(--ink)"; q(v, "gw").style.background = dead ? "var(--acc-t)" : "#fff";
+  for (let i = 0; i < 5; i++) {
+    const u = (t * .5 + i / 5) % 1; let x = lerp(200, 740, u); const y = 470 + (i - 2) * 50;
+    if (dead) x = u < .6 ? lerp(200, 740, u / .6) : lerp(740, 300, (u - .6) / .4);
+    const e = q(v, "e" + i); place(e, x, y); e.style.opacity = seg(t, L(17) + .4, L(17) + .8);
+  }
+  pop(q(v, "no"), seg(t, L(18) + .2, L(18) + .5)); show(q(v, "src"), seg(t, L(17) + .5, L(17) + .9));
+}, 0);
+
+// 要点カード
+V(19, v => {
+  el(v, keyCard("kc", "Microsoft 暫定事後報告書より", ["Microsoft 365 の<span style='color:var(--acc)'>ゲートウェイ向けの修正</span>に入っていた", "一般の Windows には影響しない"], 300, 260, 1320));
+}, (v, t) => { show(q(v, "kc"), seg(t, L(19) + .05, L(19) + .4)); op(q(v, "kc-1"), seg(t, L(20) + .1, L(20) + .5)); }, 0);
+
+// 古いハードと新しいハード: コアが多いほど、1本の鍵に押しかける
+V(21, v => {
+  [["old", 230, "古いハード", "コア 少"], ["new", 1000, "新しいハード", "コア 多"]].forEach(([k, x, a, b]) => {
+    el(v, `<div class="card" data-k="${k}" style="left:${x}px;top:220px;width:690px;height:520px;border-color:var(--ink)">
+      <div class="abs center" style="left:0;right:0;top:24px;font-size:44px">${a}</div><div class="abs center" style="left:0;right:0;top:86px;font-size:32px;color:var(--gray)">${b}</div></div>`);
+    el(v, `<div class="abs center" data-k="${k}-k" style="left:${x + 540}px;top:440px;width:100px;height:100px;border-radius:50px;background:var(--blue);font-size:52px">🔑</div>`);
+  });
+  for (let i = 0; i < 4; i++) el(v, dot("o" + i, 22, "#6B7280"));
+  for (let i = 0; i < 14; i++) el(v, dot("n" + i, 22, "#6B7280"));
+  el(v, noteAt("コア ＝ 同時に作業できる人数（のようなもの）", "core", 790, 160, 160, 38));
+  el(v, tag("行列が長い", "nl", 1240, 640, "acc", 32));
+}, (v, t) => {
+  show(q(v, "old"), seg(t, L(21) + .05, L(21) + .35)); show(q(v, "new"), seg(t, L(21) + .15, L(21) + .45));
+  ["old-k", "new-k"].forEach(k => op(q(v, k), seg(t, L(21) + .3, L(21) + .6)));
+  const go = seg(t, L(22) + .2, P(22, .6));
+  for (let i = 0; i < 4; i++) { const e = q(v, "o" + i), r = rnd(i + 2); const fx = 300 + r() * 400, fy = 300 + r() * 350; place(e, lerp(fx, 740 - i * 52, go), lerp(fy, 490, go)); op(e, seg(t, L(21) + .4, L(21) + .8)); }
+  for (let i = 0; i < 14; i++) { const e = q(v, "n" + i), r = rnd(i + 20); const fx = 1060 + r() * 420, fy = 300 + r() * 350; const qx = 1510 - (i % 9) * 52, qy = 490 + (i >= 9 ? 70 : 0); place(e, lerp(fx, qx, go), lerp(fy, qy, go)); op(e, seg(t, L(21) + .4, L(21) + .8)); }
+  show(q(v, "nl"), seg(t, P(22, .6), P(22, .75)));
+  q(v, "new").classList.toggle("hl", t > P(22, .6));
+  show(q(v, "core"), seg(t, L(23) + .1, L(23) + .5));
+}, 0);
+
+// テストの部屋（古いハード）と本番（新しいハード）
+V(24, v => {
+  el(v, `<div class="card" data-k="lab" style="left:220px;top:220px;width:680px;height:520px;border-color:var(--line);background:#FAFAFB"><div class="abs center" style="left:0;right:0;top:24px;font-size:46px">負荷テスト</div></div>`);
+  el(v, `<div class="card" data-k="prod" style="left:1020px;top:220px;width:680px;height:520px;border-color:var(--ink)"><div class="abs center" style="left:0;right:0;top:24px;font-size:46px">本番</div></div>`);
+  for (let i = 0; i < 3; i++) { el(v, srvHtml("a" + i, 290 + i * 200, 330, 140, 190)); el(v, srvHtml("b" + i, 1090 + i * 200, 330, 140, 190)); }
+  el(v, tag("古いハード中心", "at", 400, 560, "gray", 34)); el(v, tag("新しいハード", "bt", 1220, 560, "blue", 34));
+  el(v, `<div class="abs center" data-k="ok" style="left:470px;top:620px;width:180px;font-size:80px;font-weight:700;color:var(--green)">✓</div>`);
+  el(v, noteAt("通信の混ざり方も、本番と違っていた", "mix", 790, 160, 160, 38));
+}, (v, t) => {
+  show(q(v, "lab"), seg(t, L(24) + .05, L(24) + .35)); show(q(v, "prod"), seg(t, L(24) + .15, L(24) + .45));
+  for (let i = 0; i < 3; i++) { show(q(v, "a" + i), seg(t, L(24) + .3 + i * .1, L(24) + .6 + i * .1)); show(q(v, "b" + i), seg(t, L(24) + .4 + i * .1, L(24) + .7 + i * .1)); setSrv(v, "a" + i, 0); setSrv(v, "b" + i, 0); }
+  show(q(v, "at"), seg(t, P(24, .2), P(24, .35))); show(q(v, "bt"), seg(t, P(24, .25), P(24, .4)));
+  pop(q(v, "ok"), seg(t, P(24, .4), P(24, .5))); show(q(v, "mix"), seg(t, P(24, .65), P(24, .8)));
+  q(v, "lab").classList.toggle("hl", t > L(25));
+}, 0);
+
+// 7月に配られて、数週間で世界中へ。3か月以上、何も起きない
+V(26, v => {
+  el(v, `<div class="abs" data-k="map" style="left:200px;top:200px;width:1100px;height:520px;border-radius:260px;background:#0f1b33"></div>`);
+  for (let i = 0; i < 40; i++) el(v, dot("m" + i, 10, "var(--acc)"));
+  el(v, `<div class="card" data-k="cal" style="left:1380px;top:230px;width:360px;height:420px;border-color:var(--ink)">
+    <div class="abs center" style="left:0;right:0;top:0;height:96px;background:var(--ink);color:#fff;font-size:40px;border-radius:18px 18px 0 0">2026年</div>
+    <div class="abs center" data-k="mon" style="left:0;right:0;top:130px;font-size:140px;font-weight:700">7月</div></div>`);
+  el(v, big("3か月以上、何も起きない", "q", 780, 56));
+  el(v, `<div class="abs center" data-k="d12" style="left:1380px;top:680px;width:360px;font-size:44px;font-weight:700;color:var(--acc)">11月12日</div>`);
+}, (v, t) => {
+  show(q(v, "map"), seg(t, L(26) + .05, L(26) + .35)); show(q(v, "cal"), seg(t, L(26) + .1, L(26) + .4));
+  const sp = lin(t, L(26) + .4, P(26, .45));
+  for (let i = 0; i < 40; i++) { const r = rnd(i + 9), a = r() * 6.28, rr = Math.sqrt(r()); const e = q(v, "m" + i); place(e, 750 + Math.cos(a) * rr * 500, 460 + Math.sin(a) * rr * 220); op(e, i < sp * 40 ? 1 : 0); }
+  const ms = ["7月", "8月", "9月", "10月", "11月"]; const mi = Math.min(4, Math.floor(lin(t, P(26, .5), L(28)) * 4.99));
+  q(v, "mon").textContent = ms[mi];
+  show(q(v, "q"), seg(t, P(26, .6), P(26, .75)));
+  pop(q(v, "d12"), seg(t, L(28) + .1, L(28) + .4));
+}, 0);
+
+// ---------------------------------------------------------------- 2 3つの重なり
+// 受付のサーバーの帯。ほぼ14%が休み
+V(29, v => {
+  for (let i = 0; i < 50; i++) el(v, srvHtml("s" + i, 240 + (i % 10) * 146, 220 + Math.floor(i / 10) * 112, 100, 90));
+  el(v, `<div class="abs center" data-k="pc" style="left:240px;top:800px;width:1440px;font-size:56px;font-weight:700">前日の別の問題で、ほぼ <span style="color:var(--gray);font-size:80px">14%</span> が停止中</div>`);
+  el(v, tag("それでも余裕あり ✓", "ok", 780, 920, "green", 40));
+}, (v, t) => {
+  for (let i = 0; i < 50; i++) { op(q(v, "s" + i), seg(t, L(29) + .05 + i * .006, L(29) + .3 + i * .006)); setSrv(v, "s" + i, [3, 11, 17, 26, 34, 41, 48].includes(i) && t > P(29, .45) ? 3 : 0); }
+  show(q(v, "pc"), seg(t, P(29, .45), P(29, .6)));
+  show(q(v, "ok"), seg(t, L(31) + .2, L(31) + .6));
+}, 1);
+
+// 受付が2つ。自動のフェイルオーバー
+V(32, v => {
+  el(v, gateHtml("ga", 260, 330, 540, 380, "別の受付"));
+  el(v, gateHtml("gb", 1120, 330, 540, 380, "Outlook のメールも扱う<br>主の受付"));
+  el(v, clockHtml("clk", "日本時間 11月12日 午前10時7分", 610, 160));
+  el(v, `<div class="card" data-k="def" style="left:420px;top:780px;width:1080px;padding:22px 34px;border-color:var(--blue);background:var(--blue-t);font-size:40px;line-height:1.4;text-align:center">フェイルオーバー ＝ 通信を、別の設備へ<b>自動で</b>切り替える仕組み</div>`);
+  for (let i = 0; i < 5; i++) el(v, icon("b" + i, "bub")); for (let i = 0; i < 4; i++) el(v, icon("e" + i, "env"));
+}, (v, t) => {
+  show(q(v, "ga"), seg(t, L(32) + .05, L(32) + .35)); show(q(v, "gb"), seg(t, L(32) + .15, L(32) + .45)); show(q(v, "clk"), seg(t, L(32) + .3, L(32) + .6));
+  show(q(v, "def"), seg(t, L(33) + .1, L(33) + .5));
+  for (let i = 0; i < 5; i++) { const u = (t * .3 + i / 5) % 1; place(q(v, "b" + i), 330 + u * 400, 440 + (i % 2) * 70); op(q(v, "b" + i), seg(t, L(32) + .4, L(32) + .8)); }
+  for (let i = 0; i < 4; i++) { const u = (t * .3 + i / 4) % 1; place(q(v, "e" + i), 1190 + u * 400, 440 + (i % 2) * 70); op(q(v, "e" + i), seg(t, L(32) + .4, L(32) + .8)); }
+}, 1);
+
+// Teams の通信が、主の受付へ移ってくる
+V(34, v => {
+  el(v, gateHtml("ga", 260, 330, 540, 380, "別の受付"));
+  el(v, gateHtml("gb", 1120, 330, 540, 380, "主の受付"));
+  for (let i = 0; i < 6; i++) el(v, icon("b" + i, "bub")); for (let i = 0; i < 6; i++) el(v, icon("e" + i, "env"));
+  el(v, tag("Teams", "tt", 440, 260, "blue", 34)); el(v, tag("Outlook", "ot", 1300, 260, "ink", 34));
+  el(v, noteAt("本来は分かれていた通信（報道より）", "sep", 760, 160, 160, 36));
+  el(v, tag("自動の助け合い ①", "auto", 770, 840, "blue", 44));
+}, (v, t) => {
+  show(q(v, "ga"), seg(t, L(34) + .05, L(34) + .35)); show(q(v, "gb"), seg(t, L(34) + .1, L(34) + .4));
+  show(q(v, "tt"), seg(t, L(34) + .2, L(34) + .5)); show(q(v, "ot"), seg(t, L(34) + .2, L(34) + .5));
+  const mv = seg(t, L(34) + .6, P(34, .7));
+  for (let i = 0; i < 6; i++) { const u = (t * .3 + i / 6) % 1; const x0 = 330 + u * 400, x1 = 1190 + u * 400; place(q(v, "b" + i), lerp(x0, x1, mv), 420 + (i % 3) * 70 - 35 * mv); op(q(v, "b" + i), seg(t, L(34) + .3, L(34) + .6)); }
+  for (let i = 0; i < 6; i++) { const u = (t * .3 + i / 6 + .08) % 1; place(q(v, "e" + i), 1190 + u * 400, 470 + (i % 3) * 70 + 20 * mv); op(q(v, "e" + i), seg(t, L(34) + .3, L(34) + .6)); }
+  q(v, "ga").style.opacity = t > L(34) + .35 ? 1 - .5 * mv : q(v, "ga").style.opacity;
+  q(v, "gb").classList.toggle("hl", mv > .9);
+  show(q(v, "sep"), seg(t, L(35) + .1, L(35) + .5));
+  pop(q(v, "auto"), seg(t, L(37) + .1, L(37) + .4));
+}, 1);
+
+// 北アメリカの仕事の時間。通信量が上がる
+V(38, v => {
+  el(v, `<div class="card" data-k="g" style="left:260px;top:230px;width:1400px;height:560px;border-color:var(--line)"></div>`);
+  svg(v, 1920, 1080, `<path data-k="ln" d="" stroke="var(--blue)" stroke-width="8" fill="none" stroke-linecap="round"/><line x1="320" y1="740" x2="1600" y2="740" stroke="var(--line)" stroke-width="4"/>`);
+  el(v, tag("北アメリカ: 仕事の時間", "na", 1080, 270, "acc", 34));
+  el(v, `<div class="abs" data-k="yl" style="left:290px;top:250px;font-size:32px;font-weight:700;color:var(--gray)">通信の量</div>`);
+}, (v, t) => {
+  show(q(v, "g"), seg(t, L(38) + .05, L(38) + .35)); show(q(v, "yl"), seg(t, L(38) + .2, L(38) + .5));
+  const k = lin(t, L(38) + .3, P(38, .8)); let d = "";
+  for (let i = 0; i <= 60; i++) { const u = i / 60; if (u > k) break; const x = 320 + u * 1280, y = 700 - (u < .55 ? 120 + 30 * Math.sin(u * 12) : 120 + (u - .55) / .45 * 260 + 15 * Math.sin(u * 14)); d += (i ? " L " : "M ") + x.toFixed(0) + " " + y.toFixed(0); }
+  q(v, "ln").setAttribute("d", d || "M 320 580");
+  show(q(v, "na"), seg(t, P(38, .45), P(38, .6)));
+}, 1);
+
+// 3つの札。1つずつなら ✓、重なると赤
+V(39, v => {
+  [["14% 停止中", 0], ["Teams が<br>同じ受付へ", 1], ["北アメリカの<br>ピーク", 2]].forEach(([s, i]) => { el(v, chip(s, "c" + i, 300 + i * 460, 260, 400, 200, "plain", 44)); el(v, `<div class="abs center" data-k="k${i}" style="left:${300 + i * 460}px;top:480px;width:400px;font-size:64px;font-weight:700;color:var(--green)">✓</div>`); });
+  el(v, `<div class="abs" data-k="bar" style="left:300px;top:600px;width:1320px;height:16px;border-radius:8px;background:var(--acc)"></div>`);
+  el(v, clockHtml("clk", "日本時間 11月13日 夜中1時3分　異常を検知", 470, 680));
+  el(v, tag("切り替えから約15時間後", "h15", 760, 790, "gray", 34));
+}, (v, t) => {
+  for (let i = 0; i < 3; i++) { pop(q(v, "c" + i), seg(t, L(39) + .05 + i * .2, L(39) + .35 + i * .2)); pop(q(v, "k" + i), seg(t, L(39) + .4 + i * .2, L(39) + .7 + i * .2) * (1 - seg(t, L(40) + .3, L(40) + .6))); }
+  const red = seg(t, L(40) + .3, L(40) + .7);
+  for (let i = 0; i < 3; i++) { const c = q(v, "c" + i); c.style.borderColor = red > .5 ? "var(--acc)" : "var(--line)"; c.style.background = red > .5 ? "var(--acc-t)" : "#fff"; c.style.transform = `translateX(${(1 - i) * 60 * red}px) scale(${1 - .05 * red})`; }
+  show(q(v, "bar"), red);
+  show(q(v, "h15"), seg(t, P(40, .3), P(40, .45))); show(q(v, "clk"), seg(t, P(40, .55), P(40, .7)));
+}, 1);
+
+// サーバーが応答しなくなり始める
+V(41, v => {
+  for (let i = 0; i < 20; i++) el(v, srvHtml("s" + i, 280 + (i % 10) * 140, 300 + Math.floor(i / 10) * 200, 110, 150));
+  el(v, big("応答しなくなり始める", "h", 160, 56, "var(--acc)"));
+}, (v, t) => {
+  show(q(v, "h"), seg(t, L(41) + .1, L(41) + .4));
+  for (let i = 0; i < 20; i++) { op(q(v, "s" + i), seg(t, L(41) + .05, L(41) + .3)); const r = rnd(i + 50)(); setSrv(v, "s" + i, t > P(41, .2) + r * 4 && r < .4 ? 1 : 0); }
+}, 1);
+
+// ---------------------------------------------------------------- 3 連鎖
+// ヘルスチェック: 見張り役が「元気？」と問い合わせる
+V(42, v => {
+  for (let i = 0; i < 6; i++) el(v, srvHtml("s" + i, 280 + i * 230, 520, 150, 200));
+  el(v, `<div class="abs center" data-k="mg" style="left:880px;top:200px;width:160px;height:160px;border-radius:80px;border:6px solid var(--ink);background:#fff;font-size:80px">🔍</div>`);
+  el(v, `<div class="abs" data-k="bb" style="padding:8px 22px;border-radius:16px;background:var(--ink);color:#fff;font-size:34px;font-weight:700;white-space:nowrap">元気？</div>`);
+  el(v, `<div class="abs" data-k="ans" style="padding:6px 18px;border-radius:14px;background:var(--blue);color:#fff;font-size:30px;font-weight:700">はい</div>`);
+  el(v, tag("ヘルスチェック", "hc", 1080, 250, "blue", 44));
+  el(v, tag("見張り役", "mt", 890, 380, "gray", 30));
+}, (v, t) => {
+  for (let i = 0; i < 6; i++) { show(q(v, "s" + i), seg(t, L(42) + .05 + i * .05, L(42) + .35 + i * .05)); setSrv(v, "s" + i, 0); }
+  pop(q(v, "mg"), seg(t, L(43) + .1, L(43) + .4)); show(q(v, "mt"), seg(t, L(43) + .2, L(43) + .5));
+  const on = t > L(43) + .4, cyc = (t - L(43)) * .9, i = ((Math.floor(cyc) % 6) + 6) % 6, u = cyc - Math.floor(cyc);
+  place(q(v, "bb"), 300 + i * 230, 450); op(q(v, "bb"), on && u < .55 ? 1 : 0);
+  place(q(v, "ans"), 320 + i * 230, 740); op(q(v, "ans"), on && u > .45 && u < .95 ? 1 : 0);
+  show(q(v, "hc"), seg(t, L(44) + .1, L(44) + .4));
+}, 2);
+
+// 返事がない1台を外して、通信を残りに回す
+V(45, v => {
+  for (let i = 0; i < 6; i++) el(v, srvHtml("s" + i, 280 + i * 230, 520, 150, 200));
+  el(v, `<div class="abs center" data-k="x" style="left:${280 + 2 * 230}px;top:520px;width:150px;height:200px;font-size:150px;font-weight:700;color:var(--acc)">×</div>`);
+  for (let i = 0; i < 24; i++) el(v, dot("d" + i, 12));
+  el(v, `<div class="abs center" data-k="ok" style="left:360px;top:820px;width:1200px;font-size:52px;font-weight:700">1台や2台が壊れても、<span style="color:var(--blue)">止まらない</span> ✓</div>`);
+}, (v, t) => {
+  const down = L(45) + .4, out = P(45, .3);
+  for (let i = 0; i < 6; i++) { op(q(v, "s" + i), i === 2 ? 1 - .7 * seg(t, out, out + .5) : 1); setSrv(v, "s" + i, i === 2 && t > down ? 2 : 0); }
+  pop(q(v, "x"), seg(t, out - .2, out + .1));
+  const rr = seg(t, out, out + 1);
+  for (let i = 0; i < 24; i++) {
+    const col = i % 6, r = rnd(i + 70), u = (t * .55 + r()) % 1;
+    let x = 355 + col * 230; if (col === 2) x = lerp(x, 355 + (i % 4 < 2 ? 1 : 3) * 230, rr);
+    const e = q(v, "d" + i); place(e, x, 180 + u * 320); op(e, seg(t, L(45) + .1, L(45) + .4) * (col === 2 && rr < .05 && t > down ? .2 : 1));
+  }
+  show(q(v, "ok"), seg(t, L(47) + .1, L(47) + .5));
+}, 2);
+
+// たとえ話: 10台で分け合う → 1台倒れて 100% → もう1台で 112% → 一気に
+V(48, v => {
+  el(v, tag("たとえ: 10台で分け合う（実際の台数・負荷は公表されていない）", "tt", 360, 120, "gray", 30));
+  for (let i = 0; i < 10; i++) el(v, meterHtml("m" + i, 300 + i * 136, 330, 80, 340));
+  el(v, `<div class="abs" data-k="red" style="left:270px;top:${330 + 4}px;width:1400px;height:0;border-top:6px dashed var(--acc)"></div>`);
+  el(v, tag("バグが出る負荷", "rl", 1440, 260, "acc", 28));
+  el(v, `<div class="abs center" data-k="cap" style="left:300px;top:790px;width:1320px;font-size:52px;font-weight:700"></div>`);
+}, (v, t) => {
+  show(q(v, "tt"), seg(t, L(48) + .05, L(48) + .35));
+  const d1 = L(49) + .3, d2 = L(50) + .3;
+  for (let i = 0; i < 10; i++) {
+    op(q(v, "m" + i), seg(t, L(48) + .1 + i * .04, L(48) + .4 + i * .04));
+    let f = .9 * seg(t, L(48) + .3, P(48, .5));
+    const dead = (i === 4 && t > d1) || (i === 7 && t > d2) || (t > P(50, .6) + (i % 5) * .15);
+    if (t > d1) f = lerp(.9, 1, seg(t, d1 + .2, d1 + 1));
+    if (t > d2) f = lerp(1, 1.125, seg(t, d2 + .2, d2 + .9));
+    if (dead) f = 0;
+    setMeter(v, "m" + i, f, 340);
+    q(v, "m" + i).style.borderColor = dead ? "#9CA3AF" : "var(--ink)";
+    q(v, "m" + i + "-n").textContent = dead ? "停止" : q(v, "m" + i + "-n").textContent; if (dead) q(v, "m" + i + "-n").style.color = "var(--gray)";
+  }
+  op(q(v, "red"), seg(t, P(48, .5), P(48, .7))); show(q(v, "rl"), seg(t, P(48, .5), P(48, .7)));
+  const c = q(v, "cap");
+  c.innerHTML = t < d1 ? "10台が、どれも <b>9割</b>" : t < d2 ? "1台倒れると、残り9台が <span style='color:var(--acc)'>10割</span>" : t < L(51) ? "もう1台で、8台が <span style='color:var(--acc)'>11割以上</span> → 一気に" : "<span style='color:var(--acc)'>助けた側</span>が倒れる";
+  op(c, seg(t, P(48, .55), P(48, .7)));
+}, 2);
+
+// 3D: 連鎖が波のように広がる
+V(52, v => {
+  const p = panel3d(v, "fleet");
+  el(p, `<div class="p3cap" data-k="title" style="left:72px;top:118px;font-size:46px">倒れた分を、自動で隣へ回す</div>`);
+  el(p, `<div class="p3tag" data-k="a" style="left:72px;top:830px;border-color:#E4572E;color:#ffd2c4">2時間以内に、全体へ</div>`);
+  el(p, `<div class="p3tag" data-k="b" style="left:72px;top:900px;border-color:#E4572E;color:#ffd2c4">最悪時、8割以上が応答なし</div>`);
+  el(p, `<div class="p3cap" data-k="src" style="left:1400px;top:1000px;font-size:26px;color:#9aa7bd">出典: Microsoft 暫定事後報告書</div>`);
+}, (v, t) => {
+  use3d(v);
+  G3D.fleet.draw(t, T3(), "cascade");
+  op(q(v, "title"), seg(t, L(52), L(52) + .6));
+  op(q(v, "a"), seg(t, L(54) + .1, L(54) + .5)); op(q(v, "b"), seg(t, P(54, .5), P(54, .65))); op(q(v, "src"), seg(t, L(54) + .1, L(54) + .5));
+}, 2);
+
+// ---------------------------------------------------------------- 4 隔壁
+// 船の区画。水は1部屋で止まる
+V(57, v => {
+  svg(v, 1920, 1080, `<path data-k="hull" d="M 260 360 L 1660 360 L 1520 760 L 400 760 Z" fill="#fff" stroke="var(--ink)" stroke-width="8" stroke-linejoin="round"/>
+    ${[1, 2, 3, 4].map(i => `<line data-k="w${i}" x1="${260 + i * 280}" y1="360" x2="${260 + i * 280}" y2="760" stroke="var(--ink)" stroke-width="10"/>`).join("")}
+    <path data-k="water" d="" fill="#7fb0ff" opacity=".85"/>`);
+  el(v, tag("隔壁", "wt", 790, 270, "ink", 40));
+  el(v, `<div class="abs center" data-k="hole" style="left:500px;top:690px;width:80px;height:80px;font-size:64px;font-weight:700;color:var(--acc)">✕</div>`);
+}, (v, t) => {
+  op(q(v, "hull"), seg(t, L(57) + .05, L(57) + .35));
+  [1, 2, 3, 4].forEach(i => op(q(v, "w" + i), seg(t, L(57) + .2 + i * .1, L(57) + .5 + i * .1)));
+  pop(q(v, "hole"), seg(t, P(57, .45), P(57, .55)));
+  const lvl = seg(t, P(57, .5), E(57)) * 300;
+  const yt = 760 - lvl, xl = 260 + (yt - 360) / 400 * 140;
+  q(v, "water").setAttribute("d", lvl > 1 ? `M ${xl + 4} ${yt} L 535 ${yt} L 535 756 L 404 756 Z` : "");
+  show(q(v, "wt"), seg(t, L(58) + .1, L(58) + .4));
+}, 3);
+
+// 区画に分けたサーバー
+const ZX = [240, 790, 1340];
+function zonesBuild(v) {
+  ZX.forEach((x, z) => {
+    el(v, `<div class="card" data-k="z${z}" style="left:${x}px;top:260px;width:500px;height:440px;border-color:var(--line);background:#FAFAFB"><div class="abs center" style="left:0;right:0;top:18px;font-size:40px">区画${"ABC"[z]}</div></div>`);
+    for (let i = 0; i < 6; i++) el(v, srvHtml(`s${z}_${i}`, x + 40 + (i % 3) * 150, 360 + Math.floor(i / 3) * 160, 110, 130));
+  });
+  [0, 1].forEach(i => el(v, `<div class="abs" data-k="wall${i}" style="left:${ZX[i] + 512}px;top:240px;width:26px;height:480px;border-radius:8px;background:var(--ink)"></div>`));
+}
+V(59, v => {
+  zonesBuild(v);
+  el(v, big("障害を、その区画の中で止める", "h", 780, 52));
+}, (v, t) => {
+  ZX.forEach((x, z) => { show(q(v, "z" + z), seg(t, L(59) + .05 + z * .1, L(59) + .35 + z * .1)); for (let i = 0; i < 6; i++) { op(q(v, `s${z}_${i}`), seg(t, L(59) + .2 + z * .1, L(59) + .5 + z * .1)); setSrv(v, `s${z}_${i}`, z === 0 && t > P(59, .4) ? 1 : 0); } });
+  [0, 1].forEach(i => op(q(v, "wall" + i), seg(t, L(59) + .4, L(59) + .7)));
+  show(q(v, "h"), seg(t, P(59, .5), P(59, .65)));
+}, 3);
+
+// 隔壁が効かず、波が世界中へ
+V(61, v => {
+  zonesBuild(v);
+  el(v, big("隔壁が効かず、<span style='color:var(--acc)'>世界中へ</span>", "h", 780, 56));
+  el(v, noteAt("効かなかった「別の問題」の中身は、暫定報告書に書かれていない", "n", 880, 160, 160, 32));
+}, (v, t) => {
+  const crack = P(61, .55);
+  ZX.forEach((x, z) => { op(q(v, "z" + z), 1); for (let i = 0; i < 6; i++) { op(q(v, `s${z}_${i}`), 1); setSrv(v, `s${z}_${i}`, z === 0 || t > crack + .6 * z + i * .08 ? (t > crack + 1.6 + z * .5 ? 2 : 1) : 0); } });
+  [0, 1].forEach(i => { const w = q(v, "wall" + i); w.style.background = t > crack ? "repeating-linear-gradient(0deg,#9CA3AF 0 26px,transparent 26px 40px)" : "var(--ink)"; op(w, 1); });
+  show(q(v, "h"), seg(t, crack + .6, crack + 1)); show(q(v, "n"), seg(t, L(63) + .1, L(63) + .5));
+  // 最初のフレームから区画が見えている（前の画面と同じ配置なのでフェードの間もつながる）
+}, 3);
+
+// 逃げられたサービスと、逃げられなかったサービス
+V(64, v => {
+  el(v, gateHtml("gw", 760, 330, 400, 360, "壊れたゲートウェイ", "acc"));
+  el(v, gateHtml("alt", 760, 760, 400, 200, "別の通り道"));
+  ["Teams", "OneDrive", "SharePoint", "Office"].forEach((s, i) => el(v, chip(s, "c" + i, 200, 300 + i * 130, 380, 100, "blue", 38)));
+  for (let i = 0; i < 8; i++) el(v, icon("fb" + i, "bub"));
+  svg(v, 1920, 1080, [0, 1, 2, 3].map(i => arrowSvg(`M 590 ${350 + i * 130} C 680 ${350 + i * 130}, 680 860, 750 860`, "ar" + i)).join("") +
+    [0, 1, 2, 3].map(i => `<path data-k="br${i}" d="M 590 ${350 + i * 130} L 740 ${450 + i * 20}" stroke="var(--acc)" stroke-width="6" stroke-dasharray="12 10" fill="none"/>`).join(""));
+  el(v, chip("Exchange Online<br><span style='font-size:30px'>（Outlook のメール）</span>", "ex", 1340, 380, 400, 200, "plain", 40));
+  el(v, `<div class="card" data-k="tq" style="left:200px;top:120px;width:1520px;padding:18px 30px;border-color:var(--blue);background:var(--blue-t);font-size:36px;text-align:center">Teams のチャットや会議は、障害の間もほとんど動いていた（報告書）</div>`);
+}, (v, t) => {
+  show(q(v, "gw"), seg(t, L(64) + .05, L(64) + .35));
+  for (let i = 0; i < 4; i++) {
+    const c = q(v, "c" + i); show(c, seg(t, L(64) + .2 + i * .1, L(64) + .5 + i * .1));
+    const mv = seg(t, P(65, .3) + i * .25, P(65, .3) + i * .25 + .6);
+    op(q(v, "br" + i), seg(t, L(64) + .4, L(64) + .7) * (1 - mv)); op(q(v, "ar" + i), mv);
+    for (let j = 0; j < 2; j++) {   // 矢印の上を吹き出しが流れる（ベジェ曲線の上の点）
+      const u = ((t - L(64)) * .35 + j * .5 + i * .13) % 1, y0 = 350 + i * 130;
+      const x = Math.pow(1 - u, 3) * 590 + 3 * Math.pow(1 - u, 2) * u * 680 + 3 * (1 - u) * u * u * 680 + u * u * u * 750;
+      const y = Math.pow(1 - u, 3) * y0 + 3 * Math.pow(1 - u, 2) * u * y0 + 3 * (1 - u) * u * u * 860 + u * u * u * 860;
+      const b = q(v, "fb" + (i * 2 + j)); place(b, x, y); op(b, mv * (u < .9 ? 1 : (1 - u) * 10));
+    }
+  }
+  show(q(v, "alt"), seg(t, L(65) + .1, L(65) + .4));
+  show(q(v, "ex"), seg(t, L(64) + .3, L(64) + .6));
+  show(q(v, "tq"), seg(t, L(68) + .1, L(68) + .5));
+}, 3);
+
+V(69, v => {
+  el(v, gateHtml("gw", 760, 330, 400, 360, "壊れたゲートウェイ", "acc"));
+  el(v, chip("Exchange Online", "ex", 1300, 420, 440, 140, "plain", 44));
+  for (let i = 0; i < 14; i++) el(v, icon("e" + i, "env"));
+  el(v, big("規模が大きすぎて、外せない", "h", 160, 56));
+  el(v, `<div class="abs center" data-k="h24" style="left:300px;top:780px;width:1320px;font-size:56px;font-weight:700">逃げ道がない → <span style="color:var(--acc)">ほぼ24時間</span></div>`);
+}, (v, t) => {
+  show(q(v, "gw"), seg(t, L(69) + .05, L(69) + .35)); show(q(v, "ex"), seg(t, L(69) + .1, L(69) + .4)); show(q(v, "h"), seg(t, P(69, .4), P(69, .55)));
+  // 封筒が受付の前で積み上がっていく
+  const n = Math.round(lin(t, L(69) + .4, E(70)) * 14);
+  for (let i = 0; i < 14; i++) { const e = q(v, "e" + i); place(e, 690 - (i % 5) * 72, 650 - Math.floor(i / 5) * 60); op(e, i < n ? 1 : 0); }
+  pop(q(v, "h24"), seg(t, L(71) + .1, L(71) + .4));
+}, 3);
+
+// 深刻さは、地域・時間帯・接続のしかたで違った
+V(72, v => {
+  el(v, big("深刻さは、地域・時間帯・接続のしかたで違った", "h", 150, 50));
+  [["Outlook のアプリ", 0], ["ブラウザの Web 版", 1], ["スマホのメール<br><span style='font-size:28px'>（ActiveSync）</span>", 2]].forEach(([s, i]) => el(v, chip(s, "c" + i, 260 + i * 480, 330, 420, 150, "plain", 38)));
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) el(v, `<div class="abs" data-k="b${i}_${j}" style="left:${300 + i * 480 + j * 90}px;top:530px;width:70px;height:220px;border-radius:10px;background:var(--acc)"></div>`);
+  el(v, noteAt("地域ごと（イメージ）", "n", 780, 160, 160, 30));
+  el(v, `<div class="abs center" data-k="q" style="left:560px;top:850px;width:800px;font-size:48px;font-weight:700;padding:16px;border-radius:20px;background:var(--blue-t);color:var(--blue)">「うちは使えたよ」</div>`);
+}, (v, t) => {
+  show(q(v, "h"), seg(t, L(72) + .05, L(72) + .35));
+  for (let i = 0; i < 3; i++) { show(q(v, "c" + i), seg(t, L(73) + .1 + i * .3, L(73) + .4 + i * .3)); for (let j = 0; j < 4; j++) { const r = rnd(i * 7 + j + 3)(); const b = q(v, `b${i}_${j}`); const h = 30 + 190 * (.25 + .75 * Math.abs(Math.sin(t * .6 + r * 6))); b.style.height = h + "px"; b.style.top = (750 - h) + "px"; b.style.opacity = seg(t, L(72) + .3, L(72) + .7) * (.35 + .65 * r); } }
+  op(q(v, "n"), seg(t, L(72) + .3, L(72) + .7));
+  pop(q(v, "q"), seg(t, L(74) + .1, L(74) + .4));
+}, 3);
+
+// ---------------------------------------------------------------- 5 戻せない
+V(75, v => {
+  el(v, srvHtml("sv", 760, 260, 400, 470));
+  el(v, `<div class="abs center" data-k="btn" style="left:1260px;top:420px;width:300px;height:120px;border-radius:60px;background:var(--green);color:#fff;font-size:44px;font-weight:700">再起動</div>`);
+  el(v, `<div class="abs center" data-k="ex" style="left:860px;top:780px;width:200px;font-size:110px;font-weight:700;color:var(--acc)">！</div>`);
+}, (v, t) => {
+  show(q(v, "sv"), seg(t, L(75) + .05, L(75) + .35)); pop(q(v, "btn"), seg(t, L(75) + .3, L(75) + .6));
+  const press = P(75, .7); q(v, "btn").style.transform = t > press && t < press + .25 ? "scale(.9)" : "scale(1)";
+  setSrv(v, "sv", t > press + .2 ? 0 : 2);
+  pop(q(v, "ex"), seg(t, P(76, .5), P(76, .6)));
+}, 4);
+
+// 3D: 待っていた通信が、戻った1台に殺到する
+V(77, v => {
+  const p = panel3d(v, "herd");
+  el(p, `<div class="p3cap" data-k="title" style="left:72px;top:118px;font-size:46px">止まっている間も、通信は来続ける</div>`);
+  el(p, `<div class="p3tag" data-k="w" style="left:760px;top:880px;border-color:#dfe6f2;color:#eef2f8">待っている通信</div>`);
+  el(p, `<div class="p3tag" data-k="r" style="transform:translate(-50%,-100%);border-color:#7fb0ff;color:#cfe0ff">戻った！</div>`);
+  el(p, `<div class="p3tag" data-k="d" style="transform:translate(-50%,-100%);border-color:#E4572E;color:#ffd2c4">また応答なし</div>`);
+}, (v, t) => {
+  use3d(v);
+  const r = G3D.herd.draw(t, T3());
+  op(q(v, "title"), seg(t, L(77), L(77) + .6)); op(q(v, "w"), seg(t, L(77) + .5, L(77) + 1) * (1 - seg(t, L(78), L(78) + .3)));
+  const t0 = L(78) + .2; tagAt(q(v, "r"), r.srv[2]); tagAt(q(v, "d"), r.srv[2]);
+  op(q(v, "r"), seg(t, t0, t0 + .2) * (1 - seg(t, t0 + .8, t0 + 1))); op(q(v, "d"), seg(t, t0 + 1.4, t0 + 1.6) * (1 - seg(t, E(79) - .3, E(79))));
+}, 4);
+
+V(80, v => {
+  el(v, big("サンダリングハード", "h", 280, 96, "var(--acc)"));
+  el(v, big("雷鳴のような群れの殺到", "s", 440, 56));
+  el(v, noteAt("一般的な呼び名（報告書の言葉ではない）", "n", 560, 160, 160, 32));
+  for (let i = 0; i < 30; i++) el(v, dot("d" + i, 16));
+  el(v, srvHtml("sv", 1500, 680, 140, 180));
+}, (v, t) => {
+  pop(q(v, "h"), seg(t, L(80) + .1, L(80) + .4)); show(q(v, "s"), seg(t, L(80) + .3, L(80) + .6)); show(q(v, "n"), seg(t, P(80, .2), P(80, .35)));
+  op(q(v, "sv"), seg(t, L(80) + .3, L(80) + .6)); setSrv(v, "sv", (t - L(80)) % 3 < 1.6 ? 0 : 1);
+  for (let i = 0; i < 30; i++) { const r = rnd(i + 90), u = ((t - L(80)) * .33 + r() * .3) % 1; const e = q(v, "d" + i); place(e, lerp(200 + r() * 300, 1540, ease(u)), lerp(700 + r() * 200, 760, ease(u))); op(e, seg(t, L(80) + .3, L(80) + .7) * (u > .9 ? (1 - u) * 10 : 1)); }
+}, 4);
+
+V(81, v => {
+  [[300, 300], [300, 560], [560, 430]].forEach(([x, y], i) => el(v, `<div class="card center" data-k="dv${i}" style="left:${x}px;top:${y}px;width:200px;height:${i === 1 ? 210 : 150}px;border-color:var(--ink);font-size:32px">${i === 1 ? "スマホ" : "パソコン"}</div>`));
+  el(v, srvHtml("sv", 1440, 360, 200, 260));
+  for (let i = 0; i < 9; i++) el(v, `<div class="abs" data-k="a${i}" style="height:8px;border-radius:4px;background:var(--gray)"></div>`);
+  el(v, tag("つながらない → 少し待って、自動でやり直す", "rt", 560, 160, "gray", 34));
+  el(v, `<div class="abs" data-k="cl" style="left:1000px;top:340px;width:300px;height:300px;border-radius:150px;background:radial-gradient(circle,#9CA3AF 0,#9CA3AF55 60%,transparent 70%)"></div>`);
+}, (v, t) => {
+  for (let i = 0; i < 3; i++) show(q(v, "dv" + i), seg(t, L(81) + .05 + i * .1, L(81) + .35 + i * .1));
+  show(q(v, "sv"), seg(t, L(81) + .2, L(81) + .5)); setSrv(v, "sv", 2); show(q(v, "rt"), seg(t, L(81) + .3, L(81) + .6));
+  for (let i = 0; i < 9; i++) { const u = ((t - L(81)) * .7 + i / 9) % 1, y = 380 + (i % 3) * 120, e = q(v, "a" + i); e.style.left = (780 + u * 500) + "px"; e.style.top = y + "px"; e.style.width = "120px"; op(e, seg(t, L(81) + .5, L(81) + .9) * (1 - u)); }
+  const g = lin(t, L(81) + .5, E(81)); const c = q(v, "cl"); c.style.transform = `scale(${.4 + g * 1.1})`; op(c, seg(t, L(81) + .5, L(81) + 1));
+}, 4);
+
+V(82, v => {
+  el(v, keyCard("kc", "Microsoft 暫定事後報告書より", ["ふだん自動で戻す仕組みは、", "ここまで<span style='color:var(--acc)'>広く止まった状態</span>から戻すようには作られていなかった"], 300, 280, 1320));
+}, (v, t) => { show(q(v, "kc"), seg(t, L(82) + .05, L(82) + .4)); op(q(v, "kc-1"), seg(t, P(82, .4), P(82, .55))); q(v, "kc").classList.toggle("hl", t > L(83)); }, 4);
+
+// 2つの道具: 機能フラグと段階展開
+V(84, v => {
+  el(v, `<div class="card" data-k="fl" style="left:240px;top:220px;width:680px;height:500px;border-color:var(--ink)"><div class="abs center" style="left:0;right:0;top:30px;font-size:50px">機能フラグ</div><div class="abs center" style="left:0;right:0;top:100px;font-size:34px;color:var(--gray)">機能のオン・オフのスイッチ</div></div>`);
+  el(v, `<div class="abs" data-k="sw" style="left:430px;top:420px;width:300px;height:140px;border-radius:70px;background:var(--green)"><div class="abs" data-k="kn" style="left:170px;top:10px;width:120px;height:120px;border-radius:60px;background:#fff"></div></div>`);
+  el(v, `<div class="card" data-k="st" style="left:1000px;top:220px;width:680px;height:500px;border-color:var(--ink)"><div class="abs center" style="left:0;right:0;top:30px;font-size:50px">段階展開</div><div class="abs center" style="left:0;right:0;top:100px;font-size:34px;color:var(--gray)">一部の利用者から、少しずつ配る</div></div>`);
+  for (let i = 0; i < 20; i++) el(v, dot("u" + i, 18, "#D1D5DB"));
+  el(v, big("何かあれば、切る・止める", "h", 790, 54));
+}, (v, t) => {
+  show(q(v, "fl"), seg(t, L(84) + .05, L(84) + .35)); pop(q(v, "sw"), seg(t, L(84) + .3, L(84) + .6));
+  show(q(v, "st"), seg(t, L(85) + .05, L(85) + .35));
+  const n = Math.floor(lin(t, L(85) + .4, E(85)) * 12);
+  const stop = t > P(86, .6);
+  for (let i = 0; i < 20; i++) { const e = q(v, "u" + i); place(e, 1110 + (i % 10) * 50, 470 + Math.floor(i / 10) * 80); op(e, seg(t, L(85) + .2, L(85) + .5)); e.style.background = i < n ? (stop ? "#9CA3AF" : "var(--blue)") : "#D1D5DB"; }
+  const off = seg(t, P(86, .4), P(86, .55)); q(v, "kn").style.left = (170 - 160 * off) + "px"; q(v, "sw").style.background = off > .5 ? "#9CA3AF" : "var(--green)";
+  show(q(v, "h"), seg(t, L(86) + .1, L(86) + .4));
+}, 4);
+
+// 3か月のあいだに積み重なった変更
+V(87, v => {
+  for (let i = 0; i < 8; i++) el(v, `<div class="card center" data-k="c${i}" style="left:660px;top:${760 - i * 74}px;width:600px;height:64px;border-radius:12px;font-size:28px;${i === 0 ? "border-color:var(--acc);background:var(--acc-t)" : "border-color:var(--line);background:#F3F4F6;color:var(--gray)"}">${i === 0 ? "7月の修正（バグ入り）" : "別の変更"}</div>`);
+  el(v, `<div class="abs" data-k="m7" style="left:420px;top:770px;font-size:40px;font-weight:700">7月</div>`);
+  el(v, `<div class="abs" data-k="m11" style="left:400px;top:250px;font-size:40px;font-weight:700">11月</div>`);
+  el(v, `<div class="card" data-k="kc" style="left:1320px;top:300px;width:460px;padding:26px 30px;border-color:var(--ink);font-size:34px;line-height:1.45"><div style="font-size:24px;color:var(--gray);margin-bottom:10px">報告書より</div>数か月前からの潜在バグで、ふだんの巻き戻しやスイッチでは、すぐ戻せなかった</div>`);
+  el(v, `<div class="abs center" data-k="day" style="left:160px;top:120px;width:1600px;font-size:52px;font-weight:700">ここから、<span style="color:var(--acc)">長い1日</span>が始まる</div>`);
+  svg(v, 1920, 1080, `<path data-k="rb" d="M 630 300 C 540 520, 540 700, 645 790" stroke="var(--gray)" stroke-width="7" fill="none" stroke-dasharray="16 12" marker-end="url(#ah)"/>`);
+  el(v, `<div class="abs center" data-k="rbx" style="left:520px;top:500px;width:80px;font-size:72px;font-weight:700;color:var(--acc)">×</div>`);
+  el(v, tag("最近の変更なら、すぐ戻せる", "near", 1290, 760, "gray", 28));
+}, (v, t) => {
+  const rb = q(v, "rb"), len = 560, k = lin(t, P(88, .2), P(88, .55));
+  rb.style.opacity = seg(t, P(88, .2), P(88, .3)); rb.setAttribute("stroke-dashoffset", (1 - k) * 200);
+  pop(q(v, "rbx"), seg(t, P(88, .55), P(88, .65)));
+  show(q(v, "near"), seg(t, L(89) + .1, L(89) + .4));
+  for (let i = 1; i < 8; i++) { const c = q(v, "c" + i); if (t > P(88, .55)) c.style.transform = `translateX(${Math.sin(t * 6 + i) * 6 * (1 - lin(t, P(88, .55), E(88)))}px)`; }
+  show(q(v, "c0"), seg(t, L(87) + .05, L(87) + .35)); op(q(v, "m7"), seg(t, L(87) + .1, L(87) + .4));
+  for (let i = 1; i < 8; i++) show(q(v, "c" + i), seg(t, P(87, .35) + i * .25, P(87, .35) + i * .25 + .3));
+  op(q(v, "m11"), seg(t, P(87, .35) + 2, P(87, .35) + 2.3));
+  show(q(v, "kc"), seg(t, L(88) + .1, L(88) + .5));
+  q(v, "c0").style.boxShadow = t > L(89) ? "0 0 0 12px var(--acc-t)" : "none";
+  show(q(v, "day"), seg(t, L(90) + .1, L(90) + .5));
+}, 4);
+
+// ---------------------------------------------------------------- 6 24時間の攻防
+// 時刻表（日本時間）。h は 11/13 0時からの時間。1時〜25時30分を x160〜1760 に並べる
+const TX = h => 160 + (h - 1) / 24.5 * 1600;
+const PH = [[1, 7, "#E5ECF6", "直して戻す"], [7, 16.33, "#FDF1E6", "負荷を減らす"], [16.33, 25.5, "#E6F4EC", "原因を抜く"]];
+function tlBuild(v) {
+  el(v, `<div class="abs" data-k="tl" style="left:0;top:0;width:1920px;height:300px"></div>`);
+  const tl = q(v, "tl");
+  PH.forEach(([a, b, c, s], i) => el(tl, `<div class="abs" data-k="ph${i}" style="left:${TX(a)}px;top:150px;width:${TX(b) - TX(a)}px;height:60px;background:${c};border-radius:10px"><div class="abs center" style="left:0;right:0;top:10px;font-size:28px;font-weight:700;color:var(--ink)">${s}</div></div>`));
+  [1, 4, 7, 10, 13, 16, 19, 22, 25].forEach(h => el(tl, `<div class="abs center" style="left:${TX(h) - 60}px;top:222px;width:120px;font-size:26px;font-weight:700;color:var(--gray)">${h >= 24 ? (h - 24) + ":00" : h + ":00"}</div>`));
+  el(tl, `<div class="abs" style="left:${TX(1)}px;top:110px;font-size:26px;font-weight:700;color:var(--gray)">11/13（金）</div>`);
+  el(tl, `<div class="abs" style="left:${TX(24) - 10}px;top:110px;font-size:26px;font-weight:700;color:var(--gray)">11/14（土）</div>`);
+  el(tl, `<div class="abs" style="left:${TX(24)}px;top:140px;width:4px;height:80px;background:var(--line)"></div>`);
+  el(tl, `<div class="abs" data-k="cur" style="top:136px;width:8px;height:88px;margin-left:-4px;border-radius:4px;background:var(--ink)"></div>`);
+  el(tl, `<div class="abs" style="left:1590px;top:262px;font-size:24px;font-weight:700;color:var(--gray)">日本時間</div>`);
+}
+function tlDraw(v, t, h, from) { op(q(v, "tl"), from === null ? 1 : seg(t, L(from) + .05, L(from) + .35)); q(v, "cur").style.left = TX(h) + "px"; }
+// 出来事のカード（時刻つき）
+const ev = (k, time, txt, x, y, w, kind = "green", fs = 38) =>
+  `<div class="card" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;padding:22px 30px;border-color:var(--${kind});background:var(--${kind}-t)">
+    <div style="font-size:30px;color:var(--${kind})">${time}</div><div style="font-size:${fs}px;line-height:1.4;margin-top:6px">${txt}</div></div>`;
+
+V(91, v => {
+  tlBuild(v);
+  el(v, ev("e0", "1:03", "接続の異常を検知", 200, 360, 460));
+  el(v, ev("e1", "1:17", "自動の仕組みが、通信を<br>ほかの元気なサーバーへ回し始める", 730, 360, 600, "acc"));
+  el(v, ev("e2", "1:20", "企業の管理者向けの画面で告知", 1400, 360, 360));
+  el(v, tag("肩代わり、始動", "kt", 850, 620, "acc", 34));
+}, (v, t) => {
+  tlDraw(v, t, lerp(1, 1.33, lin(t, L(92), E(95))), 91);
+  show(q(v, "e0"), seg(t, L(92) + .1, L(92) + .4)); show(q(v, "e1"), seg(t, L(93) + .1, L(93) + .4)); show(q(v, "e2"), seg(t, L(95) + .1, L(95) + .4));
+  pop(q(v, "kt"), seg(t, L(94) + .1, L(94) + .4));
+}, 5);
+
+V(96, v => {
+  tlBuild(v);
+  el(v, big("局面1　直して戻す", "h", 330, 56, "var(--blue)"));
+  el(v, ev("e0", "3:00", "サーバーを段階的に再起動して修復", 260, 460, 640));
+  el(v, ev("e1", "4:00", "予定分も含めて、すべてのデプロイと設定変更を停止", 1000, 460, 680));
+  el(v, `<div class="card center" data-k="fz" style="left:560px;top:740px;width:800px;height:120px;border-color:var(--blue);background:var(--blue-t);font-size:44px">変更の凍結（一般的な定番の手）</div>`);
+  el(v, tag("デプロイ ＝ 新しいプログラムを本番に出すこと", "dp", 560, 660, "ink", 32));
+  for (let i = 0; i < 5; i++) el(v, `<div class="card center" data-k="ch${i}" style="left:${1040 + i * 128}px;top:740px;width:112px;height:120px;border-color:var(--line);font-size:26px;color:var(--gray)">変更</div>`);
+}, (v, t) => {
+  show(q(v, "dp"), seg(t, L(98) + .1, L(98) + .4) * (1 - seg(t, P(99, .55), P(99, .65))));
+  for (let i = 0; i < 5; i++) { const c = q(v, "ch" + i); op(c, seg(t, P(97, .5) + i * .15, P(97, .6) + i * .15) * (1 - seg(t, P(99, .55), P(99, .65)))); const lk = t > P(97, .85) + i * .3; c.style.borderColor = lk ? "var(--blue)" : "var(--line)"; c.textContent = lk ? "停止" : "変更"; c.style.color = lk ? "var(--blue)" : "var(--gray)"; }
+  q(v, "e1").classList.toggle("hl", t > L(98) && t < L(99));
+  tlDraw(v, t, lerp(3, 4, lin(t, L(96), L(97) + .5)), null);
+  show(q(v, "h"), seg(t, L(96) + .05, L(96) + .35)); show(q(v, "e0"), seg(t, P(96, .4), P(96, .55))); show(q(v, "e1"), seg(t, L(97) + .1, L(97) + .4));
+  pop(q(v, "fz"), seg(t, P(99, .6), P(99, .75)));
+  q(v, "ph0").style.boxShadow = "0 0 0 6px var(--blue)";
+}, 5);
+
+V(100, v => {
+  tlBuild(v);
+  el(v, ev("e0", "5:00", "ヘルスチェックの失敗を引き起こしていた部品を、迂回", 220, 380, 700));
+  el(v, ev("e1", "6:00", "別のヘルスチェックの方式／止まったサーバーを見つけて再起動し続ける、自動の仕組み", 1000, 380, 700));
+  el(v, `<div class="abs center" data-k="loop" style="left:1200px;top:720px;width:300px;height:140px;font-size:96px;color:var(--green)">↻</div>`);
+}, (v, t) => {
+  tlDraw(v, t, lerp(5, 6, lin(t, L(100), L(101) + .5)), null);
+  show(q(v, "e0"), seg(t, L(100) + .1, L(100) + .4)); show(q(v, "e1"), seg(t, L(101) + .1, L(101) + .4));
+  const l = q(v, "loop"); op(l, seg(t, P(101, .55), P(101, .7))); l.style.transform = `rotate(${(t - L(101)) * 160}deg)`;
+}, 5);
+
+V(102, v => {
+  tlBuild(v);
+  el(v, srvHtml("sv", 1100, 420, 200, 260));
+  for (let i = 0; i < 26; i++) el(v, dot("d" + i, 14));
+  el(v, big("直すだけでは足りない", "h", 760, 50));
+  el(v, big("押し寄せる<span style='color:var(--acc)'>量</span>を減らす", "h2", 840, 56));
+}, (v, t) => {
+  tlDraw(v, t, 6.5, null);
+  show(q(v, "sv"), seg(t, L(102) + .05, L(102) + .35));
+  const c = ((t - L(102)) % 2.6) / 2.6; setSrv(v, "sv", c < .35 ? 0 : c < .7 ? 1 : 2);
+  for (let i = 0; i < 26; i++) { const r = rnd(i + 31), u = clamp((c - .1) / .5); const e = q(v, "d" + i); place(e, lerp(300 + r() * 450, 1200, ease(u)), lerp(420 + r() * 260, 550, ease(u))); op(e, seg(t, L(102) + .2, L(102) + .5)); }
+  show(q(v, "h"), seg(t, L(103) + .1, L(103) + .4)); show(q(v, "h2"), seg(t, P(103, .55), P(103, .7)));
+}, 5);
+
+V(104, v => {
+  tlBuild(v);
+  el(v, big("局面2　負荷を減らす", "h", 330, 56, "#B45309"));
+  el(v, ev("e0", "7:00", "地域ごとに通信を閉じ込めて、別々に戻せないか検討", 220, 460, 720, "acc"));
+  el(v, ev("e1", "8:00", "特定の拠点で、負荷を下げる保護策", 1020, 460, 660, "acc"));
+  el(v, `<div class="card center" data-k="jp" style="left:610px;top:740px;width:700px;height:120px;border-color:var(--ink);font-size:46px">日本: 金曜の朝、仕事が始まる</div>`);
+}, (v, t) => {
+  tlDraw(v, t, lerp(7, 9, lin(t, L(104), E(106))), null);
+  show(q(v, "h"), seg(t, L(104) + .05, L(104) + .35)); show(q(v, "e0"), seg(t, P(104, .3), P(104, .45))); show(q(v, "e1"), seg(t, L(105) + .1, L(105) + .4));
+  pop(q(v, "jp"), seg(t, L(106) + .1, L(106) + .4)); q(v, "ph1").style.boxShadow = "0 0 0 6px var(--acc)";
+}, 5);
+
+V(107, v => {
+  tlBuild(v);
+  el(v, ev("e0", "10:15", "監視の頻度などを調整して、負荷を下げる", 220, 360, 760, "acc"));
+  for (let i = 0; i < 6; i++) el(v, `<div class="abs center" data-k="m${i}" style="left:${1080 + (i % 3) * 200}px;top:${380 + Math.floor(i / 3) * 170}px;width:140px;height:140px;border-radius:70px;border:5px solid var(--ink);background:#fff;font-size:64px">🔍</div>`);
+  el(v, big("見張りの問い合わせも、サーバーの仕事", "h", 760, 46));
+}, (v, t) => {
+  tlDraw(v, t, 10.25, null);
+  show(q(v, "e0"), seg(t, L(107) + .1, L(107) + .4));
+  for (let i = 0; i < 6; i++) { const gone = i >= 2 && t > P(107, .6) + (i - 2) * .2; op(q(v, "m" + i), seg(t, L(107) + .2 + i * .05, L(107) + .5 + i * .05) * (gone ? .15 : 1)); }
+  show(q(v, "h"), seg(t, L(109) + .1, L(109) + .4));
+}, 5);
+
+V(110, v => {
+  tlBuild(v);
+  el(v, ev("e0", "10:53", "接続の異常を見つけて自動で通信を回す仕組みの、一部を止める", 220, 360, 1480, "acc", 40));
+  for (let i = 0; i < 3; i++) el(v, srvHtml("s" + i, 560 + i * 300, 560, 150, 190));
+  svg(v, 1920, 1080, arrowSvg("M 720 600 Q 795 520 860 600", "a0", true) + arrowSvg("M 1020 600 Q 1095 520 1160 600", "a1", true) +
+    `<g data-k="x"><path d="M 740 500 L 1140 700" stroke="var(--acc)" stroke-width="22" stroke-linecap="round"/><path d="M 1140 500 L 740 700" stroke="var(--acc)" stroke-width="22" stroke-linecap="round"/></g>`);
+  el(v, big("助け合いを、<span style='color:var(--acc)'>あえて止めた</span>", "h", 800, 64));
+}, (v, t) => {
+  tlDraw(v, t, 10.88, null);
+  show(q(v, "e0"), seg(t, L(110) + .1, L(110) + .4));
+  for (let i = 0; i < 3; i++) { op(q(v, "s" + i), seg(t, L(110) + .2, L(110) + .5)); setSrv(v, "s" + i, i === 0 ? 2 : 0); }
+  ["a0", "a1"].forEach(k => op(q(v, k), seg(t, L(110) + .4, L(110) + .7)));
+  op(q(v, "x"), seg(t, P(110, .6), P(110, .7)));
+  pop(q(v, "h"), seg(t, L(112) + .3, L(112) + .6));
+}, 5);
+
+V(113, v => {
+  tlBuild(v);
+  el(v, ev("e0", "11:10", "容量を追加", 180, 380, 440, "acc"));
+  el(v, ev("e1", "13:00", "接続方式の調整・再分配・一部の通信を遮断", 680, 380, 560, "acc"));
+  el(v, ev("e2", "14:00", "マシンが不安定な状態で固まり、変更が行き渡らない → 仮想マシンを増強", 1300, 380, 460, "acc", 34));
+  el(v, `<div class="card center" data-k="vm" style="left:1430px;top:720px;width:200px;height:140px;border-color:var(--ink);font-size:34px">仮想マシン</div>`);
+  el(v, `<div class="abs center" data-k="vmu" style="left:1640px;top:730px;width:120px;font-size:80px;font-weight:700;color:var(--green)">↑</div>`);
+}, (v, t) => {
+  show(q(v, "vm"), seg(t, P(114, .3), P(114, .45))); const g = seg(t, P(114, .6), P(114, .85));
+  q(v, "vm").style.transform = `scale(${1 + .35 * g})`; q(v, "vm").style.transformOrigin = "50% 100%"; op(q(v, "vmu"), g);
+  q(v, "e0").classList.toggle("hl", t > L(113) && t < P(113, .35)); q(v, "e1").classList.toggle("hl", t > P(113, .35) && t < L(114));
+  tlDraw(v, t, lerp(11.17, 14, lin(t, L(113), E(114))), null);
+  show(q(v, "e0"), seg(t, L(113) + .1, L(113) + .4)); show(q(v, "e1"), seg(t, P(113, .35), P(113, .5))); show(q(v, "e2"), seg(t, L(114) + .1, L(114) + .4));
+}, 5);
+
+V(115, v => {
+  tlBuild(v);
+  el(v, big("局面3　原因を抜く", "h", 330, 56, "var(--green)"));
+  el(v, ev("e0", "16:20", "欠陥のある変更を取り消す更新を、まず一部に", 220, 450, 720));
+  el(v, ev("e1", "17:00", "安定を確かめて、仕事の時間帯の地域へ広げる", 1020, 450, 680));
+  ["外す", "変更を当てる", "再起動", "戻す"].forEach((s, i) => el(v, chip(s, "c" + i, 260 + i * 370, 730, 300, 110, "green", 38)));
+  svg(v, 1920, 1080, [0, 1, 2].map(i => arrowSvg(`M ${565 + i * 370} 785 L ${625 + i * 370} 785`, "r" + i)).join(""));
+}, (v, t) => {
+  tlDraw(v, t, lerp(16.33, 17, lin(t, L(115), L(116) + .5)), null);
+  show(q(v, "h"), seg(t, L(115) + .05, L(115) + .35)); show(q(v, "e0"), seg(t, P(115, .4), P(115, .55))); show(q(v, "e1"), seg(t, L(116) + .1, L(116) + .4));
+  const cyc = Math.floor(Math.max(0, t - L(117)) * 1.6) % 4;
+  for (let i = 0; i < 4; i++) { const c = q(v, "c" + i); pop(c, seg(t, L(117) + .1 + i * .3, L(117) + .4 + i * .3)); c.classList.toggle("hl", t > L(117) + 1.4 && i === cyc); }
+  for (let i = 0; i < 3; i++) op(q(v, "r" + i), seg(t, L(117) + .4 + i * .3, L(117) + .6 + i * .3));
+  q(v, "ph2").style.boxShadow = "0 0 0 6px var(--green)";
+}, 5);
+
+V(118, v => {
+  el(v, `<div class="card" data-k="rg" style="left:260px;top:220px;width:1400px;height:420px;border-color:var(--line);background:#FAFAFB"><div class="abs" style="left:30px;top:20px;font-size:36px;font-weight:700">1つの地域</div></div>`);
+  for (let i = 0; i < 10; i++) el(v, srvHtml("s" + i, 330 + i * 128, 330, 100, 140));
+  el(v, `<div class="abs" data-k="box" style="left:310px;top:300px;width:${6 * 128 + 10}px;height:210px;border:6px solid var(--green);border-radius:18px"></div>`);
+  el(v, tag("半分以上を、一度に（報告書の例）", "bt", 330, 540, "green", 34));
+  el(v, `<div class="card" data-k="gs" style="left:260px;top:700px;width:1400px;padding:22px 34px;border-color:var(--line);font-size:38px;line-height:1.5"><span style="color:var(--gray);font-size:28px">推測（理由は報告書に書かれていない）</span><br>少しずつ戻すと、戻した分に、また通信が殺到するから</div>`);
+}, (v, t) => {
+  show(q(v, "rg"), seg(t, L(118) + .05, L(118) + .35));
+  const on = P(118, .45);
+  for (let i = 0; i < 10; i++) { op(q(v, "s" + i), seg(t, L(118) + .2, L(118) + .5)); setSrv(v, "s" + i, i < 6 && t > on + .8 ? 0 : 2); }
+  op(q(v, "box"), seg(t, on, on + .3)); show(q(v, "bt"), seg(t, on + .2, on + .5));
+  show(q(v, "gs"), seg(t, L(120) + .2, L(120) + .6));
+}, 5);
+
+// 3D: まとまりごとに一斉に戻る
+V(121, v => {
+  const p = panel3d(v, "fleet");
+  el(p, `<div class="p3cap" data-k="title" style="left:72px;top:118px;font-size:46px">まとまりごとに、一斉に戻す</div>`);
+  [["20:00　アジア太平洋で回復", 0], ["20:35　欧州が正常な水準へ", 1], ["23:17　世界の Web 版メールが正常な水準へ", 2]].forEach(([s, i]) =>
+    el(p, `<div class="p3tag" data-k="r${i}" style="left:72px;top:${830 + i * 70}px;border-color:#7fe0a8;color:#d6f7e4">${s}</div>`));
+}, (v, t) => {
+  use3d(v);
+  G3D.fleet.draw(t, T3(), "recover");
+  op(q(v, "title"), seg(t, L(121), L(121) + .6));
+  op(q(v, "r0"), seg(t, L(121) + .3, L(121) + .7)); op(q(v, "r1"), seg(t, P(121, .55), P(121, .7))); op(q(v, "r2"), seg(t, L(122) + .2, L(122) + .6));
+}, 5);
+
+V(123, v => {
+  tlBuild(v);
+  el(v, ev("e0", "11/14（土）1:10", "影響の終了を確認", 1180, 420, 560));
+  el(v, `<div class="abs" data-k="fri" style="left:${TX(8)}px;top:120px;width:${TX(18) - TX(8)}px;height:120px;border:6px solid var(--acc);border-radius:16px"></div>`);
+  el(v, tag("日本の金曜日の仕事の時間", "ft", TX(13) - 210, 290, "acc", 34));
+  el(v, `<div class="abs center" data-k="h24" style="left:300px;top:640px;width:1320px;font-size:64px;font-weight:700">検知から、ほぼ <span style="color:var(--acc);font-size:96px">24</span> 時間</div>`);
+}, (v, t) => {
+  tlDraw(v, t, lerp(17, 25.17, seg(t, L(123), P(123, .5))), 123);
+  show(q(v, "e0"), seg(t, P(123, .4), P(123, .55))); pop(q(v, "h24"), seg(t, P(123, .6), P(123, .75)));
+  op(q(v, "fri"), seg(t, L(124) + .1, L(124) + .4)); show(q(v, "ft"), seg(t, L(124) + .2, L(124) + .5));
+}, 5);
+
+// ---------------------------------------------------------------- 7 再発防止
+V(125, v => {
+  el(v, `<div class="abs" data-k="src" style="left:300px;top:160px;font-size:32px;font-weight:700;color:var(--gray)">報告書の時点で「対応済み」</div>`);
+  ["接続を処理するコードを、正常だった状態に戻す", "振り分けと接続処理の、見張りを増やす", "振り分けに、ガードレール（連鎖を防ぐ歯止め）"].forEach((s, i) =>
+    el(v, `<div class="card" data-k="c${i}" style="left:300px;top:${240 + i * 170}px;width:1320px;height:140px;border-color:${i === 2 ? "var(--green)" : "var(--line)"};background:${i === 2 ? "var(--green-t)" : "#fff"};font-size:44px;display:flex;align-items:center;padding-left:40px"><span style="color:var(--green);font-size:60px;margin-right:30px">✓</span>${s}</div>`));
+}, (v, t) => {
+  show(q(v, "src"), seg(t, L(125) + .05, L(125) + .35)); show(q(v, "c0"), seg(t, L(125) + .15, L(125) + .45));
+  show(q(v, "c1"), seg(t, P(125, .55), P(125, .7))); show(q(v, "c2"), seg(t, L(126) + .1, L(126) + .4));
+  q(v, "c2").style.boxShadow = t > P(126, .5) ? "0 0 0 12px var(--green-t)" : "none";
+}, 6);
+
+V(127, v => {
+  for (let i = 0; i < 8; i++) el(v, icon("e" + i, "env"));
+  el(v, `<div class="card" data-k="dl" style="left:700px;top:260px;width:520px;height:420px;border-color:var(--ink)"><div class="abs center" style="left:0;right:0;top:20px;font-size:38px">配達の期限</div>
+    <div class="abs" style="left:40px;top:150px;width:440px;height:36px;border-radius:18px;background:#E5E7EB"></div>
+    <div class="abs" data-k="bar" style="left:40px;top:150px;width:240px;height:36px;border-radius:18px;background:var(--blue)"></div>
+    <div class="abs center" data-k="ext" style="left:0;right:0;top:230px;font-size:44px;color:var(--blue)">のばした</div></div>`);
+  el(v, `<div class="abs center" data-k="all" style="left:400px;top:760px;width:1120px;font-size:52px;font-weight:700">配達を待っていたメールは、<span style="color:var(--green)">すべて処理</span></div>`);
+}, (v, t) => {
+  show(q(v, "dl"), seg(t, L(127) + .05, L(127) + .35));
+  const ext = seg(t, L(128) + .3, P(128, .4)); q(v, "bar").style.width = (240 + 200 * ext) + "px"; op(q(v, "ext"), ext);
+  const flow = t > L(129);
+  for (let i = 0; i < 8; i++) { const e = q(v, "e" + i); const u = flow ? clamp((t - L(129)) * .8 - i * .1) : 0; place(e, lerp(260 + (i % 4) * 90, 1560 + (i % 4) * 60, ease(u)), 400 + Math.floor(i / 4) * 90); op(e, seg(t, L(127) + .2, L(127) + .5)); }
+  show(q(v, "all"), seg(t, L(129) + .2, L(129) + .6));
+}, 6);
+
+V(130, v => {
+  el(v, `<div class="abs" data-k="src" style="left:300px;top:200px;font-size:32px;font-weight:700;color:var(--gray)">最終報告での対策（報道より）</div>`);
+  el(v, chip("年末までに、問題を<br><span style='color:var(--acc)'>1つの地域に閉じ込める</span>振り分けへ", "c0", 300, 280, 1320, 200, "plain", 50));
+  el(v, chip("<span style='color:var(--acc)'>新しいハード</span>で負荷テスト", "c1", 300, 540, 1320, 150, "plain", 50));
+  el(v, tag("第1章の見逃しへの対策", "t1", 1240, 710, "gray", 30));
+}, (v, t) => {
+  show(q(v, "src"), seg(t, L(130) + .05, L(130) + .35)); show(q(v, "c0"), seg(t, L(130) + .15, L(130) + .45));
+  show(q(v, "c1"), seg(t, L(131) + .1, L(131) + .4)); show(q(v, "t1"), seg(t, P(131, .5), P(131, .65)));
+}, 6);
+
+V(132, v => {
+  el(v, big("助け合いには、セットで必要なもの", "h", 170, 54));
+  [["断る", "自分が倒れるほどの<br>肩代わりはしない"], ["区切る", "隔壁で<br>その区画に止める"], ["少しずつ戻す", "戻した所に<br>殺到させない"]].forEach(([a, b], i) => {
+    el(v, chip(a, "c" + i, 260 + i * 480, 330, 420, 160, "acc", 60));
+    el(v, `<div class="abs center" data-k="d${i}" style="left:${260 + i * 480}px;top:520px;width:420px;font-size:36px;font-weight:700;line-height:1.45;color:var(--gray)">${b}</div>`);
+  });
+  el(v, noteAt("助け合いがなければ、ふだんの小さな故障で、もっと頻繁に止まる", "n", 740, 160, 160, 38));
+}, (v, t) => {
+  show(q(v, "n"), seg(t, L(133) + .1, L(133) + .4)); show(q(v, "h"), seg(t, L(132) + .1, L(132) + .4));
+  for (let i = 0; i < 3; i++) { pop(q(v, "c" + i), seg(t, L(134) + .2 + i * .6, L(134) + .5 + i * .6)); show(q(v, "d" + i), seg(t, L(134) + .4 + i * .6, L(134) + .7 + i * .6)); }
+}, 6);
+
+V(135, v => {
+  el(v, big("なぜ“<span style='color:var(--blue)'>助け合い</span>”が、<br><span style='color:var(--acc)'>世界中</span>を止めたのか？", "a", 170, 70));
+  el(v, big("悪意ではなく、<span style='color:var(--acc)'>よかれと思った自動の肩代わり</span>", "b", 470, 56));
+  el(v, big("流れを変えた一手の1つは、それを人間が<span style='color:var(--green)'>あえて止めた</span>こと", "c", 600, 46));
+  el(v, `<div class="abs center" data-k="cr" style="left:240px;right:240px;top:820px;font-size:26px;font-weight:700;color:var(--gray);line-height:1.6">出典: Microsoft 暫定事後報告書（EX1550543）／The Star（2026年11月26日）<br>BGM：「昼下がり気分」KK（OpenTracks）</div>`);
+}, (v, t) => {
+  show(q(v, "a"), seg(t, L(135) + .05, L(135) + .35));
+  pop(q(v, "b"), seg(t, L(136) + .1, L(136) + .4)); show(q(v, "c"), seg(t, P(136, .5), P(136, .65)));
+  op(q(v, "cr"), seg(t, E(136) - .5, E(136) + .3));
+});
+
+// ---------- 初期化 ----------
+function init(data) {
+  D = data;
+  const root = document.getElementById("views");
+  VIEWS.sort((a, b) => a.from - b.from);
+  VIEWS.forEach((w, i) => { w.el = el(root, `<div class="view"></div>`); w.build(w.el); w.next = VIEWS[i + 1] ? VIEWS[i + 1].from : null; });
+  // .center（横並びのflex）の直下に<br>があると、行が横に並んでしまう。中身を1つのdivに包んで普通の改行にする
+  document.querySelectorAll("#views .center").forEach(e => {
+    if ([...e.childNodes].some(n => n.nodeName === "BR")) { const w = document.createElement("div"); while (e.firstChild) w.appendChild(e.firstChild); e.appendChild(w); }
+  });
+  return VIEWS.length;
+}
+
+// ---------- 2Dの場面を画面いっぱいに広げる ----------
+// 字幕を出さないので、ヘッダーの下〜画面の下端まで使える。場面ごとに「実際に見えている中身の範囲」を測り、
+// その範囲が FIT の枠に収まる最大の倍率で拡大して、枠の中央に置く（場面ごとに座標を手で直さなくて済む）
+const FIT = { x0: 72, x1: 1848, y0: 116, y1: 1036, max: 1.45 };
+function visibleOpacity(e, root) { let o = 1; for (let n = e; n && n !== root; n = n.parentNode) { if (n.nodeType !== 1) continue; const cs = getComputedStyle(n); if (cs.display === "none" || cs.visibility === "hidden") return 0; o *= +cs.opacity; } return o; }
+function visibleBox(v) {
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  const add = (r, m = 0) => { if (r.width < 1 && r.height < 1) return; b.x0 = Math.min(b.x0, r.left - m); b.y0 = Math.min(b.y0, r.top - m); b.x1 = Math.max(b.x1, r.right + m); b.y1 = Math.max(b.y1, r.bottom + m); };
+  // SVGの図形（線の太さは含まれないので少し余白を足す）
+  v.querySelectorAll("path,circle,ellipse,rect,line,polyline,polygon,text,image").forEach(e => { if (visibleOpacity(e, v) > .05) add(e.getBoundingClientRect(), 8); });
+  // HTMLの文字（要素の箱ではなく、文字そのものの範囲）
+  const w = document.createTreeWalker(v, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode());) { if (!n.textContent.trim() || n.parentNode.closest("svg")) continue; if (visibleOpacity(n.parentNode, v) <= .05) continue; const r = document.createRange(); r.selectNodeContents(n); [...r.getClientRects()].forEach(x => add(x)); }
+  // 枠線や背景のあるHTMLの箱（カードなど）
+  v.querySelectorAll("*").forEach(e => { if (e.closest("svg")) return; const cs = getComputedStyle(e); const deco = parseFloat(cs.borderTopWidth) > 0 || (cs.backgroundColor !== "rgba(0, 0, 0, 0)" && cs.backgroundColor !== "transparent") || cs.backgroundImage !== "none"; if (deco && visibleOpacity(e, v) > .05) add(e.getBoundingClientRect(), parseFloat(cs.boxShadow.match(/(\d+)px\s+[^,]*$/)?.[1] || 0)); });
+  return b;
+}
+function fitView(w) {
+  if (w.fit !== undefined) return;
+  w.fit = null;
+  if (w.el.querySelector(".panel3d")) return;          // 3Dはパネル自体が全面なので拡大しない
+  const v = w.el, s = w.from === 0 ? 0 : L(w.from), n = w.next === null ? E(D.E.length - 1) + 1.5 : L(w.next);
+  v.style.transform = ""; v.style.display = "block";
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (let k = 0; k <= 16; k++) { const t = lerp(s + .35, n - .05, k / 16); w.draw(v, t); const x = visibleBox(v); b.x0 = Math.min(b.x0, x.x0); b.y0 = Math.min(b.y0, x.y0); b.x1 = Math.max(b.x1, x.x1); b.y1 = Math.max(b.y1, x.y1); }
+  if (!isFinite(b.x0)) return;
+  const k = Math.min((FIT.x1 - FIT.x0) / (b.x1 - b.x0), (FIT.y1 - FIT.y0) / (b.y1 - b.y0), FIT.max);
+  const tx = (FIT.x0 + FIT.x1) / 2 - k * (b.x0 + b.x1) / 2, ty = (FIT.y0 + FIT.y1) / 2 - k * (b.y0 + b.y1) / 2;
+  w.fit = { k, tx, ty, box: b };
+  v.style.transformOrigin = "0 0"; v.style.transform = `translate(${tx}px, ${ty}px) scale(${k})`;
+}
+
+// 時刻 t に話している（または直前に話した）セリフの番号
+function lastLineBefore(t) { let idx = -1; D.L.forEach((s, i) => { if (s <= t + 1e-6) idx = i; }); return idx; }
+
+// ---------- 1コマ描く ----------
+function setT(t) {
+  let crumb = -1, dark = false;
+  for (const w of VIEWS) {
+    const s = w.from === 0 ? -1 : L(w.from), n = w.next === null ? Infinity : L(w.next);
+    const fadeIn = w.from === 0 ? seg(t, 0, .6) : seg(t, s - .05, s + .3);
+    const fadeOut = n === Infinity ? 0 : seg(t, n - .05, n + .3);   // 最後の画面は消さない（Infinity-Infinity=NaN になるのを避ける）
+    const op = fadeIn * (1 - fadeOut);
+    const on = op > 0.001;
+    if (on) fitView(w);
+    w.el.style.opacity = op; w.el.style.display = on ? "block" : "none";
+    if (on) w.draw(w.el, t);
+    if (t >= s && t < n) { crumb = w.crumb; dark = !!w.el.querySelector(".panel3d"); }
+  }
+  document.body.classList.toggle("dark", dark);
+  const cr = document.getElementById("crumb");
+  cr.style.opacity = crumb >= 0 ? 1 : 0;
+  [...cr.children].forEach((s, i) => s.classList.toggle("on", i === crumb));
+
+  // 字幕（#sub は display:none で出していない。出したくなったら CSS の display:none を外す）
+  const i = lastLineBefore(t), sub = document.getElementById("sub");
+  if (i < 0 || t > D.E[D.E.length - 1] + .6) { sub.style.opacity = 0; return; }
+  sub.style.opacity = 1;
+  const who = D.who[i], color = SPEAKER_COLOR[who] || "var(--gray)";
+  sub.querySelector(".name").textContent = D.names[who] || who;
+  sub.querySelector(".name").style.background = color;
+  sub.style.borderColor = color;
+  sub.querySelector(".text").textContent = D.texts[i];
+}
+</script>
+</body>
+</html>

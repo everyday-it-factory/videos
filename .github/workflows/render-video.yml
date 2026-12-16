@@ -1,0 +1,227 @@
+# 動画を書き出す（scene.html を1コマずつ撮影して、章ごとのMP4 → 1本の final.mp4 にする）。
+#
+# なぜ Actions で書き出すのか:
+#   Claude の作業環境にはブラウザ（Chrome）が入っておらず、入れることもできないため。
+#   GitHub の ubuntu-latest には Chrome が最初から /usr/bin/google-chrome に入っていて、render.py はそれを使う。
+#
+# きっかけ:
+#   - video/ で始まるブランチに、字幕のタイミング（audio/timeline.json）を変えた push をしたとき
+#     （= 手元で gemini_dialogue_audio.py align をして、その結果を push したとき）。
+#     そのブランチで main から timeline.json か画面（scene.html・scene3d.js・render.py）が変わった動画を書き出す
+#   - 画面やこのワークフローだけを直した push は、コミットメッセージに [render] と書いたときだけ書き出す
+#     （書き出しは40分以上かかるので、直しの途中の push では動かさない。途中の見た目は preview-video.yml で静止画を見る）
+#   - 手動実行（main に入ったあと。workflow_dispatch は main にあるワークフローしか動かせないため）:
+#       gh workflow run render-video.yml --ref video/011-redis -f videos=system-design/011-redis
+#
+# 結果: Actions の実行画面の「Artifacts」に、動画ごとの <動画名>-final（final.mp4）と、点検結果の <動画名>-check が出る。
+#       同じ final.mp4 を、下書き（draft）のリリース「video-<動画名>」に <動画名>.mp4 として添付する（同じ名前があれば置き換える）。
+#       Claude の作業環境は Artifacts の保存先（Azure のストレージ）につながらないが、リリースの添付は GitHub の API で受け取れるため:
+#         gh api -H "Accept: application/octet-stream" repos/<owner>/<repo>/releases/assets/<添付のid> > final.mp4
+#       下書きのリリースは公開されず、タグも作られない（リポジトリに書き込める人にしか見えない）
+#       完成動画は gitに入れない（.gitignore）。Artifacts は 30日で消えるので、要る動画はダウンロードしておく
+#
+# 進め方（速くするため、章ごとに別の実行機で同時に撮影する）:
+#   1. targets: 対象の動画と章の数を決める
+#   2. parts:   章ごとに python render.py parts <章番号>（同時に動く）
+#   3. check:   python render.py check（真っ白・止まったままの点検。parts と同時に動く）
+#   4. join:    章をつなぎ、声（とBGM）を重ねて final.mp4 にする
+#
+# BGM: シリーズの series.json の bgm.file が決まっていればそれを重ねる。null（未定）なら BGM なしで書き出す
+#      （BGMを決めたあとは、もう一度このワークフローを動かす）
+# Gemini の API は使わない（無料枠を減らさない）。声は audio/gemini/ にコミット済みのものを align でつなぐだけ
+name: render-video
+
+on:
+  push:
+    branches: ["video/**", "claude/project-thread-*"]
+    # 変わったファイルで絞らない（[render] の push は outline.md だけを直したものでもよいように）。
+    # 書き出すかどうかは、targets の中で決める（書き出さない push は数秒で終わる）
+  workflow_dispatch:
+    inputs:
+      videos:
+        description: "書き出す動画フォルダ（videos/ の下を空白区切りで。例: system-design/011-redis）"
+        required: true
+      parts_run:
+        description: "撮影済みの章を使い回すときの、前の実行の番号（run id）。空なら章を撮り直す（つなぐ段階だけ失敗したときに使う）"
+        required: false
+        default: ""
+
+permissions:
+  contents: write   # 完成動画を下書きのリリースに添付するため
+  actions: read
+
+concurrency:
+  group: render-video-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  targets:
+    runs-on: ubuntu-latest
+    outputs:
+      parts: ${{ steps.t.outputs.parts }}
+      videos: ${{ steps.t.outputs.videos }}
+      found: ${{ steps.t.outputs.found }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 対象の動画と章を決める
+        id: t
+        env:
+          INPUT_VIDEOS: ${{ github.event.inputs.videos }}
+          BEFORE: ${{ github.event.before }}
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            list=$(for v in $INPUT_VIDEOS; do v=${v#videos/}; echo "videos/${v%/}"; done)
+          else
+            # この push で変わったファイル（新しいブランチの最初の push では、比べる相手がないので空）
+            pushed=""
+            if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
+              pushed=$(git diff --name-only "$BEFORE" HEAD || true)
+            fi
+            # 書き出すのは、timeline.json を変えた push か、コミットメッセージに [render] があるとき
+            if echo "$pushed" | grep -qE '/audio/timeline\.json$' || [[ "$MSG" == *"[render]"* ]]; then
+              # このブランチで（main から分かれてから）timeline.json か画面が変わった動画。
+              # 直前の push との差ではなく main との差で見るのは、[render] で書き出し直すとき、その push で変えていない動画も拾うため
+              list=$(git diff --name-only origin/main...HEAD | grep -E '^videos/[^_/][^/]*/[^_/][^/]*/(audio/timeline\.json|scene\.html|scene3d\.js|render\.py)$' | cut -d/ -f1-3 | sort -u || true)
+            else
+              list=""
+              echo "timeline.json を変えていない push なので書き出しません（書き出すときはコミットメッセージに [render] と書く）"
+            fi
+          fi
+          # 章 = timeline.json の scene が変わるところ（render.py の chapter_bounds と同じ数え方）
+          python3 - $list <<'PY'
+          import json, os, sys
+          parts, videos = [], []
+          for d in sys.argv[1:]:
+              p = os.path.join(d, "audio/timeline.json")
+              if not os.path.exists(p):
+                  print("timeline.json がありません:", d); continue
+              t = json.load(open(p))
+              n = len({x["scene"] for x in t})
+              name = os.path.basename(d)
+              videos.append({"dir": d, "name": name})
+              parts += [{"dir": d, "name": name, "chapter": i} for i in range(n)]
+              print(f"{d}: {n}章、{t[-1]['end'] / 60:.1f}分")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"parts={json.dumps({'include': parts})}\n")
+              f.write(f"videos={json.dumps({'include': videos})}\n")
+              f.write(f"found={'true' if videos else 'false'}\n")
+          PY
+
+  parts:
+    needs: targets
+    if: needs.targets.outputs.found == 'true' && github.event.inputs.parts_run == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.targets.outputs.parts) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 日本語フォントと ffmpeg を入れる（scene.html は Noto Sans CJK JP で描く。実行機には ffmpeg がない）
+        run: sudo apt-get update -q && sudo apt-get install -y -q fonts-noto-cjk ffmpeg
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: ライブラリを入れる（撮影用の playwright と、3Dの three.js）
+        run: |
+          pip install playwright numpy pillow
+          npm ci
+      - name: 章 ${{ matrix.chapter }} を撮影してMP4にする
+        working-directory: ${{ matrix.dir }}
+        run: python render.py parts ${{ matrix.chapter }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}-part-${{ matrix.chapter }}
+          path: ${{ matrix.dir }}/parts/*.mp4
+          retention-days: 3
+          compression-level: 0
+
+  check:
+    needs: targets
+    if: needs.targets.outputs.found == 'true' && github.event.inputs.parts_run == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.targets.outputs.videos) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 日本語フォントと ffmpeg を入れる（scene.html は Noto Sans CJK JP で描く。実行機には ffmpeg がない）
+        run: sudo apt-get update -q && sudo apt-get install -y -q fonts-noto-cjk ffmpeg
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: ライブラリを入れる（撮影用の playwright と、3Dの three.js）
+        run: |
+          pip install playwright numpy pillow
+          npm ci
+      - name: 点検（真っ白・止まったまま）
+        working-directory: ${{ matrix.dir }}
+        run: python render.py check 2>&1 | tee check.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.name }}-check
+          path: |
+            ${{ matrix.dir }}/check.txt
+            ${{ matrix.dir }}/preview/check.png
+          if-no-files-found: ignore
+
+  join:
+    needs: [targets, parts]
+    # parts_run を指定したときは parts が飛ばされる（skipped）ので、always() で止まらないようにする
+    if: always() && needs.targets.outputs.found == 'true' && (needs.parts.result == 'success' || github.event.inputs.parts_run != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.targets.outputs.videos) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: ffmpeg を入れる
+        run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: ライブラリを入れる
+        run: pip install pykakasi soundfile numpy scipy sherpa-onnx playwright   # scipy・sherpa-onnx は align の声紋の点検で使う
+      - name: 章ごとのMP4を集める
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ${{ matrix.name }}-part-*
+          path: ${{ matrix.dir }}/parts
+          merge-multiple: true
+          run-id: ${{ github.event.inputs.parts_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: 声をつなぐ（audio/dialogue.wav。gitに入れていないので作り直す。Gemini は使わない）
+        run: python tools/gemini_tts/gemini_dialogue_audio.py align ${{ matrix.dir }}
+      - name: BGMを下ごしらえする（シリーズの曲が決まっているときだけ）
+        id: bgm
+        run: |
+          series=$(dirname "${{ matrix.dir }}")
+          file=$(python3 -c "import json;print(json.load(open('$series/series.json'))['bgm']['file'] or '')")
+          if [ -n "$file" ]; then
+            python tools/prepare_bgm.py ${{ matrix.dir }}
+            echo "arg=audio/bgm_ready.wav" >> "$GITHUB_OUTPUT"
+          else
+            echo "このシリーズのBGMは未定なので、BGMなしで書き出します"
+          fi
+      - name: 章をつなぎ、声とBGMを重ねる
+        working-directory: ${{ matrix.dir }}
+        run: |
+          python render.py join final.mp4 ${{ steps.bgm.outputs.arg }}
+          ffprobe -v error -show_entries format=duration,size -of default=nw=1 final.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}-final
+          path: ${{ matrix.dir }}/final.mp4
+          retention-days: 30
+          compression-level: 0
+      - name: 下書きのリリースに添付する（Claude の作業環境から受け取れるように）
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: tools/attach_draft_release.sh "${{ matrix.name }}" "${{ matrix.dir }}/final.mp4" "${{ matrix.name }}.mp4" video/mp4

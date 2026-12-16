@@ -1,0 +1,14 @@
+{
+ "_説明": "シリーズ「IT身近な疑問」の動画の設定。tools/prepare_bgm.py が読む。曲を変えるときはここだけ直す（コードには曲名を書かない）",
+ "name": "IT身近な疑問",
+ "bgm": {
+  "file": "assets/bgm/hirusagari_kibun.mp3",
+  "_file": "リポジトリ直下からのパス。曲ファイルは assets/bgm/ に置き、assets/bgm/README.md に出典を書く",
+  "below": 18,
+  "_below": "声より何dB小さくするか",
+  "xfade": 4,
+  "_xfade": "ループのつなぎ目を重ねる秒数",
+  "credit": "BGM：「昼下がり気分」 KK（OpenTracks / 旧DOVA-SYNDROME）",
+  "_credit": "概要欄（description.md）に書くクレジット"
+ }
+}

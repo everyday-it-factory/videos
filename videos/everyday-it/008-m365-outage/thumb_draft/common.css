@@ -1,0 +1,13 @@
+* { margin:0; padding:0; box-sizing:border-box; }
+body { width:1280px; height:720px; overflow:hidden; font-family:"Noto Sans CJK JP",sans-serif; color:#1F2937; position:relative; background:#F7F8FA; }
+.abs { position:absolute; }
+.stroke { text-shadow:7px 7px 0 #fff,-7px -7px 0 #fff,7px -7px 0 #fff,-7px 7px 0 #fff,0 7px 0 #fff,7px 0 0 #fff,0 -7px 0 #fff,-7px 0 0 #fff; }
+.dstroke { text-shadow:0 0 18px rgba(7,13,28,.9), 4px 4px 0 #070d1c, -4px -4px 0 #070d1c, 4px -4px 0 #070d1c, -4px 4px 0 #070d1c; }
+.acc { color:#E4572E; }
+.tag { display:inline-block; padding:8px 22px; border-radius:14px; font-size:34px; font-weight:900; color:#fff; background:#E4572E; }
+/* 008: 抽象化したサーバー・封筒 */
+.srv { position:absolute; background:#fff; border:8px solid #1F2937; border-radius:18px; }
+.srv i { position:absolute; left:14px; right:14px; top:14px; height:26px; border-radius:8px; background:#2F6FB0; }
+.srv u { position:absolute; left:18px; right:18px; height:8px; border-radius:4px; background:#D1D5DB; }
+.srv.hot { border-color:#E4572E; background:#FDECE7; box-shadow:0 0 0 10px rgba(228,87,46,.25); } .srv.hot i { background:#E4572E; }
+.srv.off { border-color:#9CA3AF; background:#E5E7EB; } .srv.off i { background:#9CA3AF; }

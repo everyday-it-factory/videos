@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>動画の部品の見た目 比較</title>
+<meta name="claude:search" content="解説動画に出てくるサーバー・データベース・キャッシュ・端末の見た目を、いまの見た目と3つの案で並べて比べるページ。同じ構成図の上をリクエストの粒が流れるアニメーションを、再生ボタンとつまみで同じ瞬間に止めて見比べられる。暗い背景に光る3D、明るいアイソメトリックの3D、平たいアイコンの構成図の3種類。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b1020,#e8ecf6);--sub:light-dark(#4b5563,#a3acbf);--zone:light-dark(#eef2ff,#141a2e);--line:light-dark(#d6dcf0,#2a3150);--cob:#1240e0;--acc:#E4572E}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "Noto Sans JP",system-ui,sans-serif;overflow-x:clip}
+header{background:var(--cob);color:#fff;padding:28px 16px 30px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+header .wrap{padding:0}
+h1{font-size:clamp(26px,4vw,44px);line-height:1.15;margin:0 0 10px;font-weight:900}
+header p{margin:0;max-width:62em;font-size:17px;opacity:.95}
+.bar{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:center;padding:14px 16px;background:var(--zone);border-bottom:1px solid var(--line)}
+@media(min-width:900px){.bar{position:sticky;top:0;z-index:5}}
+.bar .in{max-width:1240px;margin:0 auto;width:100%;display:flex;flex-wrap:wrap;gap:12px 18px;align-items:center}
+button{font:inherit;font-weight:700;font-size:16px;min-height:44px;padding:0 20px;border-radius:10px;border:2px solid var(--cob);background:var(--cob);color:#fff;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+input[type=range]{flex:1 1 260px;height:44px;accent-color:var(--cob)}
+#cap{flex:1 1 100%;font-weight:700;font-size:17px;min-height:1.6em}
+main{padding:24px 0 48px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr);gap:28px}
+@media(min-width:1000px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+article h2{font-size:22px;line-height:1.3;margin:0 0 4px}
+article .kicker{color:var(--sub);font-weight:700;font-size:14px;margin:0 0 8px}
+.stage{position:relative;aspect-ratio:16/9;border-radius:14px;overflow:hidden;container-type:inline-size;background:#0b1528;border:1px solid var(--line)}
+.stage canvas,.stage svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.tag{position:absolute;transform:translate(-50%,calc(-100% - .3em));white-space:nowrap;font-weight:700;font-size:max(12px,1.85cqw);line-height:1.25;padding:.25em .7em;border-radius:.45em;pointer-events:none;text-align:center}
+.tag.below{transform:translate(-50%,.4em)}
+.tag small{display:block;font-size:.72em;font-weight:700;opacity:.85}
+.tag i{display:inline-block;width:.62em;height:.62em;border-radius:50%;margin-right:.35em;vertical-align:.05em}
+.now .tag{background:rgba(7,13,28,.78);border:2px solid #7fb0ff;color:#cfe0ff}
+.glow .tag{background:rgba(9,16,32,.82);border:1.5px solid rgba(160,190,255,.35);color:#eef3ff}
+.iso .tag{background:#fff;color:#1F2937;border:1.5px solid #cbd5e1;box-shadow:0 2px 6px rgba(15,23,42,.12)}
+.hot{border-color:var(--acc)!important;box-shadow:0 0 0 .25em rgba(228,87,46,.35)}
+.badge{position:absolute;transform:translate(-50%,-50%);width:2.2em;height:2.2em;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:900;font-size:max(12px,1.7cqw);border:2px solid #fff;pointer-events:none}
+.note{position:absolute;transform:translate(0,-50%);font-weight:700;font-size:max(12px,1.7cqw);padding:.2em .6em;border-radius:.4em;white-space:nowrap;pointer-events:none}
+.scap{position:absolute;left:2.2cqw;bottom:2cqw;font-weight:700;font-size:max(12px,1.6cqw);padding:.25em .7em;border-radius:.4em;background:rgba(0,0,0,.5);color:#fff}
+.iso .scap,.flat .scap{background:rgba(255,255,255,.9);color:#1F2937;border:1px solid #cbd5e1}
+.err{position:absolute;inset:0;display:grid;place-items:center;color:#fff;padding:20px;text-align:center}
+.rates{margin:12px 0 6px;display:grid;gap:6px}
+.rate{display:grid;grid-template-columns:9.5em minmax(0,1fr) 2em;gap:10px;align-items:center;font-size:15px}
+.rate b{display:block;height:12px;border-radius:6px;background:var(--zone);position:relative;overflow:hidden}
+.rate b span{position:absolute;inset:0 auto 0 0;background:var(--cob);border-radius:6px}
+.rate em{font-style:normal;font-weight:700;text-align:right}
+article ul{margin:8px 0 0;padding-left:1.2em}
+article li{margin:2px 0}
+.small{font-size:14px;color:var(--sub)}
+section.rec{margin-top:40px;padding:24px;border-radius:14px;background:var(--zone)}
+section.rec h2{font-size:clamp(22px,3vw,30px);line-height:1.2;margin:0 0 10px}
+.cols{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;margin-top:14px}
+@media(min-width:800px){.cols{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.cols h3{margin:0 0 4px;font-size:18px}
+.cols p{margin:0}
+.dict{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:14px}
+.dict div{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center;font-weight:700;font-size:15px}
+.dict svg{width:64px;height:64px;display:block;margin:0 auto 4px}
+.dict small{display:block;font-weight:400;color:var(--sub);font-size:13px}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <h1>サーバーを「ひと目でわかる絵」にする：見た目の案 3つ</h1>
+  <p>いまの動画では、サーバーもデータベースもキャッシュも同じ暗い箱で、名札を読まないと区別できません。案ではどれも「形で種類、色で役割、文字で名前」を示します。下の4つは同じ構成・同じ動きで、見た目だけが違います。</p>
+</div></header>
+<div class="bar"><div class="in">
+  <button id="play" type="button">一時停止</button>
+  <input id="seek" type="range" min="0" max="12" step="0.02" value="0" aria-label="時刻">
+  <div id="cap" aria-live="polite"></div>
+</div></div>
+<main class="wrap">
+  <div class="grid" id="grid"></div>
+
+  <section class="rec">
+    <h2>おすすめ：構成図は案C、見せ場の3Dは案B。部品の形は全部の案で共通にする</h2>
+    <p>何度も出てくる「全体の構成図」は、面接でホワイトボードに描く図に近い案Cがいちばん正確に伝わります。動きで見せたい場面だけ、明るい立体の案Bにします。2Dの図と3Dの場面が同じ明るい背景になるので、場面が変わっても目が慣れたままです。いまの光る雰囲気を残したいなら、案Bの代わりに案Aを選べます。</p>
+    <div class="cols">
+      <div><h3>システムデザインのシリーズ</h3><p>構成図（地図）が主役なので案Cを基本にします。名札には「キャッシュ（Redis）」のように役割と製品名の両方を書き、面接で使う言葉に合わせます。</p></div>
+      <div><h3>IT身近な疑問のシリーズ</h3><p>身近な題材なので、親しみやすい案Bの立体を多めに使えます。構成図が出る回は案Cで揃えます。</p></div>
+      <div><h3>どちらにも共通</h3><p>下の「部品の形」を辞書として決め、2Dのアイコンと3Dの立体を同じ形にします。見る人は1回覚えれば、どの回でも読めます。</p></div>
+    </div>
+    <div class="dict" id="dict"></div>
+    <p class="small" style="margin-top:14px">点数はこのページを作った Claude の見立てです。書き出し済みの動画は作り直しません。どの案を選んでも、変わるのはこれから作る回です。</p>
+  </section>
+</main>
+
+<script type="importmap">{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+<script type="module">
+{
+// ---------- 部品のアイコン（案Cと、下の辞書で使う。3Dの形と同じ考え方） ----------
+const IC = {
+  server: (c='#2F6FB0') => `<rect x="14" y="5" width="36" height="54" rx="4" fill="#E8F0FA" stroke="#1F2937" stroke-width="2.5"/>
+    ${[10,26,42].map(y=>`<rect x="18" y="${y}" width="28" height="12" rx="2" fill="#fff" stroke="#1F2937" stroke-width="1.8"/>
+    <line x1="21" y1="${y+4}" x2="30" y2="${y+4}" stroke="#6B7280" stroke-width="1.6"/><line x1="21" y1="${y+8}" x2="30" y2="${y+8}" stroke="#6B7280" stroke-width="1.6"/>
+    <circle cx="38" cy="${y+6}" r="2" fill="#22c55e"/><circle cx="43" cy="${y+6}" r="2" fill="${c}"/>`).join('')}`,
+  db: (c='#2E8B57') => `<path d="M12 14 v36 a20 7 0 0 0 40 0 v-36" fill="#E6F4EC" stroke="#1F2937" stroke-width="2.5"/>
+    <path d="M12 26 a20 7 0 0 0 40 0 M12 38 a20 7 0 0 0 40 0" fill="none" stroke="${c}" stroke-width="2.5"/>
+    <ellipse cx="32" cy="14" rx="20" ry="7" fill="#fff" stroke="#1F2937" stroke-width="2.5"/>`,
+  cache: (c='#D99A1E') => `<rect x="14" y="14" width="36" height="36" rx="4" fill="#FDF3DC" stroke="#1F2937" stroke-width="2.5"/>
+    ${[20,28,36,44].map(y=>`<line x1="6" y1="${y}" x2="14" y2="${y}" stroke="#1F2937" stroke-width="2.2"/><line x1="50" y1="${y}" x2="58" y2="${y}" stroke="#1F2937" stroke-width="2.2"/>`).join('')}
+    <path d="M35 18 L24 34 H31 L28 46 L40 29 H33 Z" fill="${c}" stroke="#1F2937" stroke-width="2" stroke-linejoin="round"/>`,
+  device: () => `<rect x="6" y="14" width="40" height="26" rx="3" fill="#DBEAFE" stroke="#1F2937" stroke-width="2.5"/>
+    <path d="M2 44 H50 L46 50 H6 Z" fill="#E5E7EB" stroke="#1F2937" stroke-width="2.5" stroke-linejoin="round"/>
+    <rect x="44" y="22" width="16" height="30" rx="3" fill="#fff" stroke="#1F2937" stroke-width="2.5"/><line x1="49" y1="47" x2="55" y2="47" stroke="#1F2937" stroke-width="2"/>`,
+  lb: (c='#7C5CBF') => `<rect x="6" y="10" width="52" height="44" rx="8" fill="#EFEAF8" stroke="#1F2937" stroke-width="2.5"/>
+    <path d="M14 32 H28 M28 32 L44 20 M28 32 L44 44" fill="none" stroke="${c}" stroke-width="4" stroke-linecap="round"/>
+    <path d="M40 15 L50 18 L44 26 Z M40 49 L50 46 L44 38 Z" fill="${c}"/>`,
+};
+const icon = (k, s = 64) => `<svg viewBox="0 0 64 64" width="${s}" height="${s}" aria-hidden="true">${IC[k]()}</svg>`;
+
+const TYPES = { dev:['device','利用者の端末','','#6B7280'], lb:['lb','ロードバランサー','振り分け役','#7C5CBF'], s0:['server','アプリサーバー A','','#2F6FB0'],
+  s1:['server','アプリサーバー B','','#2F6FB0'], cache:['cache','キャッシュ','Redis','#D99A1E'], db:['db','データベース','','#2E8B57'] };
+document.getElementById('dict').innerHTML = [['server','サーバー','前に段が並ぶラック'],['db','データベース','円柱を重ねた形'],['cache','キャッシュ','メモリと稲妻'],['device','利用者の端末','ノートPCとスマホ'],['lb','ロードバランサー','1本が2本に分かれる矢印']]
+  .map(([k,n,s]) => `<div>${icon(k)}${n}<small>${s}</small></div>`).join('');
+
+// ---------- 4つのパネル ----------
+const PANELS = [
+  { id:'now', title:'いまの見た目', kicker:'比べるための基準', rates:null,
+    pts:['どの部品も同じ暗い箱。種類は名札を読まないとわからない','光る板と粒はきれいだが、何が光っているのかが伝わりにくい'] },
+  { id:'glow', title:'案A　光る世界観のまま、形で見分ける', kicker:'暗い背景・ブルームはそのまま', rates:[3,5,4],
+    pts:['サーバーはラック、データベースは円柱、キャッシュはメモリと稲妻。光るのは目印の部分だけ','後ろからの光で輪郭を浮かせる。暗いので細部はまだ見えにくい','手間：3Dの部品の作り方を差し替えるだけ。書き出しの時間はほぼ同じ'] },
+  { id:'iso', title:'案B　明るい背景の立体（アイソメトリック）', kicker:'斜め上から、遠近感なしで見る', rates:[5,2,3],
+    pts:['面の明るさの違いと墨色の輪郭で、形がはっきり見える。影が床に落ちて置き場所もわかる','2Dの図と同じ明るい背景なので、場面が変わっても目がとまどわない','手間：背景と文字の色も変える。光のにじみを外すぶん、書き出しは速くなる'] },
+  { id:'flat', title:'案C　アイコンで描く構成図（2D）', kicker:'ホワイトボードに描く図に近い', rates:[5,2,5],
+    pts:['面接で描く構成図と同じ描き方。部品の名前と矢印の番号がいちばん読みやすい','立体の迫力はない。動きは粒と矢印の色で見せる','手間：いまの2Dの箱（chip）にアイコンを足すだけ。3Dを使わないので書き出しも速い'] },
+];
+const RATE_NAMES = ['ひと目でわかる','いまの雰囲気を残す','手間が少ない'];
+const grid = document.getElementById('grid');
+grid.innerHTML = PANELS.map(p => `<article>
+  <p class="kicker">${p.kicker}</p><h2>${p.title}</h2>
+  <div class="stage ${p.id}" id="st-${p.id}" ${p.id==='iso'||p.id==='flat'?'style="background:#EEF2F7"':''}></div>
+  ${p.rates?`<div class="rates">${p.rates.map((r,i)=>`<div class="rate"><span>${RATE_NAMES[i]}</span><b><span style="width:${r*20}%"></span></b><em>${r}/5</em></div>`).join('')}</div>`:''}
+  <ul>${p.pts.map(x=>`<li>${x}</li>`).join('')}</ul></article>`).join('');
+
+// ---------- 案C：2Dの構成図 ----------
+const POS2 = { dev:[150,380], lb:[400,380], s0:[680,215], s1:[680,545], cache:[1000,215], db:[1000,545] };
+const CW = 210, CH = 150;
+const E2 = { 'dev-lb':['dev','lb'], 'lb-s0':['lb','s0'], 'lb-s1':['lb','s1'], 's0-cache':['s0','cache'], 's0-db':['s0','db'], 's1-cache':['s1','cache'], 's1-db':['s1','db'] };
+function edgePts(a, b) { const [ax, ay] = POS2[a], [bx, by] = POS2[b]; const dx = bx - ax, dy = by - ay;
+  const k = v => Math.min(Math.abs((CW/2+10)/(v[0]||1e-9)), Math.abs((CH/2+10)/(v[1]||1e-9)));
+  const ka = k([dx,dy]), kb = k([dx,dy]); return [ax + dx*ka, ay + dy*ka, bx - dx*kb, by - dy*kb]; }
+function buildFlat(st) {
+  const lines = Object.entries(E2).map(([k,[a,b]]) => { const [x1,y1,x2,y2] = edgePts(a,b); return `<line data-e="${k}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#9CA3AF" stroke-width="5" marker-end="url(#ah)"/>`; }).join('');
+  const cards = Object.entries(TYPES).map(([k,[ic,n,s,c]]) => { const [x,y] = POS2[k];
+    return `<g data-c="${k}"><rect x="${x-CW/2}" y="${y-CH/2}" width="${CW}" height="${CH}" rx="18" fill="#fff" stroke="#C9CED6" stroke-width="4"/>
+      <g transform="translate(${x-36},${y-CH/2+10}) scale(1.125)">${IC[ic]()}</g>
+      <text x="${x}" y="${y+CH/2-(s?34:22)}" text-anchor="middle" font-size="24" font-weight="700" fill="#1F2937">${n}</text>
+      ${s?`<text x="${x}" y="${y+CH/2-10}" text-anchor="middle" font-size="19" font-weight="700" fill="#6B7280">${s}</text>`:''}</g>`; }).join('');
+  st.innerHTML = `<svg viewBox="0 0 1280 720"><defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#9CA3AF"/></marker>
+    <marker id="ahA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#E4572E"/></marker>
+    <marker id="ahB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2F6FB0"/></marker></defs>
+    <rect width="1280" height="720" fill="#F7F8FA"/>${lines}${cards}
+    <circle id="fd" r="14" fill="#E4572E" stroke="#fff" stroke-width="4"/>
+    <g id="fb"><circle r="24" fill="#E4572E" stroke="#fff" stroke-width="3"/><text id="fbt" y="9" text-anchor="middle" font-size="26" font-weight="900" fill="#fff"></text></g>
+    <g id="fn"><rect x="-100" y="-34" width="200" height="40" rx="10" fill="#fff" stroke="#9CA3AF" stroke-width="2"/><text id="fnt" y="-6" text-anchor="middle" font-size="22" font-weight="700" fill="#1F2937"></text></g>
+  </svg><div class="scap"></div>`;
+}
+
+// ---------- 起動 ----------
+const playBtn = document.getElementById('play'), seek = document.getElementById('seek'), cap = document.getElementById('cap');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let T = reduce ? 4.6 : 0, playing = !reduce, last = performance.now();
+playBtn.textContent = playing ? '一時停止' : '再生';
+playBtn.addEventListener('click', () => { playing = !playing; playBtn.textContent = playing ? '一時停止' : '再生'; last = performance.now(); });
+seek.addEventListener('input', () => { T = +seek.value; });
+document.getElementById('st-flat') && buildFlat(document.getElementById('st-flat'));
+
+let mod = null; const views = {};
+const visible = new Set();
+const io = new IntersectionObserver(es => es.forEach(e => e.isIntersecting ? visible.add(e.target.id) : visible.delete(e.target.id)));
+document.querySelectorAll('.stage').forEach(s => io.observe(s));
+
+function tagsFor(st, look) {
+  const tags = {};
+  for (const [k,[ic,n,s,c]] of Object.entries(TYPES)) {
+    const e = document.createElement('div'); e.className = 'tag';
+    e.innerHTML = look==='now' ? `${n}` : `<i style="background:${c}"></i>${n}${s?`<small>${s}</small>`:''}`;
+    st.appendChild(e); tags[k] = e;
+  }
+  const badge = document.createElement('div'); badge.className = 'badge'; st.appendChild(badge);
+  const note = document.createElement('div'); note.className = 'note'; st.appendChild(note);
+  const sc = document.createElement('div'); sc.className = 'scap'; st.appendChild(sc);
+  return { tags, badge, note, sc };
+}
+const pct = (p, el) => { el.style.left = (p.x / 1280 * 100) + '%'; el.style.top = (p.y / 720 * 100) + '%'; };
+function cacheNote(t) { return t > 4.3 && t < 5.2 ? ['入っていない', '#6B7280'] : t > 8.7 && t < 9.9 ? ['覚えた', '#D99A1E'] : null; }
+function hitKey(t, S) {   // いま光らせる部品（粒が届いた直後）
+  const at = [[S[0].b,'lb'],[S[1].b,'s0'],[S[2].b,'cache'],[S[3].b,'db'],[S[4].b,'s0'],[S[5].b,'cache'],[S[6].b,'lb'],[S[7].b,'dev']];
+  const h = at.find(([x]) => t > x - .05 && t < x + .7); return h ? h[1] : null;
+}
+
+function frame(now) {
+  if (playing) { T = (T + (now - last) / 1000) % 12; seek.value = T; }
+  last = now;
+  if (mod) {
+    const step = mod.stepAt(T);
+    cap.textContent = step ? step.text : '（1周おわり。また最初から）';
+    for (const look of ['now','glow','iso']) {
+      const v = views[look]; if (!v || !visible.has('st-' + look)) continue;
+      const r = v.scene.draw(T);
+      for (const k in v.ui.tags) { pct(r.lab[k], v.ui.tags[k]); v.ui.tags[k].classList.toggle('below', r.lab[k].below); v.ui.tags[k].classList.toggle('hot', hitKey(T, mod.STEPS) === k); }
+      v.ui.badge.style.display = r.dot ? 'grid' : 'none';
+      if (r.dot) { pct({ x: r.dot.x, y: r.dot.y - 26 }, v.ui.badge); v.ui.badge.textContent = r.step.n; v.ui.badge.style.background = r.step.kind === 'req' ? '#E4572E' : '#2F6FB0'; }
+      const cn = cacheNote(T); v.ui.note.style.display = cn ? 'block' : 'none';
+      if (cn) { pct(r.cache, v.ui.note); v.ui.note.textContent = cn[0]; v.ui.note.style.background = cn[1]; v.ui.note.style.color = '#fff'; }
+      v.ui.sc.textContent = step ? step.text : '';
+    }
+    drawFlat(T, mod.STEPS, step);
+  }
+  requestAnimationFrame(frame);
+}
+function drawFlat(t, S, step) {
+  const st = document.getElementById('st-flat'); if (!visible.has('st-flat')) return;
+  const sv = st.querySelector('svg');
+  const s = S.find(x => t >= x.a - .05 && t <= x.b + .1);
+  sv.querySelectorAll('line[data-e]').forEach(l => {   // いま粒が通る線だけ色を付ける。返事（逆向き）は矢じりを始点側に付け替える
+    const on = s && l.dataset.e === s.edge, m = on ? (s.kind === 'req' ? 'url(#ahA)' : 'url(#ahB)') : 'url(#ah)';
+    l.setAttribute('stroke', on ? (s.kind === 'req' ? '#E4572E' : '#2F6FB0') : '#9CA3AF'); l.setAttribute('stroke-width', on ? 7 : 5);
+    const back = on && s.dir < 0; l.setAttribute('marker-end', back ? '' : m); l.setAttribute('marker-start', back ? m : ''); });
+  const hk = hitKey(t, S);
+  sv.querySelectorAll('g[data-c]').forEach(g => { const r = g.querySelector('rect'); const on = g.dataset.c === hk; r.setAttribute('stroke', on ? '#E4572E' : '#C9CED6'); r.setAttribute('stroke-width', on ? 6 : 4); });
+  const fd = sv.querySelector('#fd'), fb = sv.querySelector('#fb'), fn = sv.querySelector('#fn');
+  fd.style.display = fb.style.display = s ? '' : 'none';
+  if (s) { const [a, b] = E2[s.edge]; const [x1, y1, x2, y2] = edgePts(a, b); const k0 = Math.min(1, Math.max(0, (t - s.a) / (s.b - s.a))); const k1 = k0 < .5 ? 4*k0*k0*k0 : 1 - Math.pow(-2*k0+2,3)/2; const k = s.dir > 0 ? k1 : 1 - k1;
+    const x = x1 + (x2 - x1) * k, y = y1 + (y2 - y1) * k; fd.setAttribute('cx', x); fd.setAttribute('cy', y); fd.setAttribute('fill', s.kind === 'req' ? '#E4572E' : '#2F6FB0');
+    fb.setAttribute('transform', `translate(${x},${y - 44})`); fb.querySelector('circle').setAttribute('fill', s.kind === 'req' ? '#E4572E' : '#2F6FB0'); sv.querySelector('#fbt').textContent = s.n; }
+  const cn = cacheNote(t); fn.style.display = cn ? '' : 'none';
+  if (cn) { fn.setAttribute('transform', `translate(${POS2.cache[0]},${POS2.cache[1] - CH/2 - 10})`); sv.querySelector('#fnt').textContent = cn[0]; fn.querySelector('rect').setAttribute('stroke', cn[1]); }
+  st.querySelector('.scap').textContent = step ? step.text : '';
+}
+
+import('./parts3d.js').then(m => {
+  mod = m;
+  for (const look of ['now','glow','iso']) {
+    const st = document.getElementById('st-' + look);
+    try { const scene = m.buildScene(look); st.appendChild(scene.canvas); views[look] = { scene, ui: tagsFor(st, look) }; }
+    catch (e) { st.innerHTML = `<div class="err">この端末では3Dを表示できませんでした（${String(e.message || e).replace(/[<>&]/g, '')}）</div>`; }
+  }
+}).catch(e => { document.querySelectorAll('.stage.now,.stage.glow,.stage.iso').forEach(st => st.innerHTML = '<div class="err">3Dの部品を読み込めませんでした。ページを開き直してください。</div>'); });
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

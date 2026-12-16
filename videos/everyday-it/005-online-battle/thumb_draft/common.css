@@ -1,0 +1,23 @@
+* { margin:0; padding:0; box-sizing:border-box; }
+body { width:1280px; height:720px; overflow:hidden; font-family:"Noto Sans CJK JP",sans-serif; color:#1F2937; position:relative; background:#F7F8FA; }
+.abs { position:absolute; }
+.stroke { text-shadow:7px 7px 0 #fff,-7px -7px 0 #fff,7px -7px 0 #fff,-7px 7px 0 #fff,0 7px 0 #fff,7px 0 0 #fff,0 -7px 0 #fff,-7px 0 0 #fff; }
+.dstroke { text-shadow:0 0 18px rgba(7,13,28,.9), 4px 4px 0 #070d1c, -4px -4px 0 #070d1c, 4px -4px 0 #070d1c, -4px 4px 0 #070d1c; }
+.acc { color:#E4572E; }
+.tag { display:inline-block; padding:8px 22px; border-radius:14px; font-size:34px; font-weight:900; color:#fff; background:#E4572E; }
+.win { position:absolute; background:#F1F3F6; border:6px solid #1F2937; border-radius:30px; overflow:hidden; box-shadow:0 24px 50px rgba(31,41,55,.25); }
+.bar { height:54px; background:#fff; border-bottom:4px solid #C9CED6; }
+.bub { display:inline-block; padding:16px 26px; border-radius:26px; font-weight:900; line-height:1.3; }
+.me { background:#E6F4EC; border:5px solid #2E8B57; }
+.ai { background:#fff; border:5px solid #C9CED6; }
+/* 005: 抽象化したゲーム画面・人形・コントローラー */
+.screen { position:absolute; background:#EEF1F5; border:8px solid #1F2937; border-radius:28px; overflow:hidden; box-shadow:0 24px 50px rgba(31,41,55,.25); }
+.fig { position:absolute; }
+.fig .h { position:absolute; left:30px; width:70px; height:70px; border-radius:50%; }
+.fig .b { position:absolute; left:18px; width:94px; border-radius:24px; }
+.pad { position:absolute; width:260px; height:150px; border-radius:75px; background:#1F2937; }
+.pad i { position:absolute; width:36px; height:36px; border-radius:50%; background:#fff; }
+.cell { position:absolute; width:120px; height:110px; border-radius:18px; display:flex; align-items:center; justify-content:center; font-size:60px; font-weight:900; background:#fff; border:6px solid #C9CED6; }
+.cell.g { border:6px dashed #6B7280; color:#6B7280; background:#F9FAFB; }
+.cell.a { border-color:#E4572E; background:#FDECE7; }
+.cell.b { border-color:#2F6FB0; background:#E8F0FA; }

@@ -1,0 +1,29 @@
+<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><link rel="stylesheet" href="common.css"></head><body>
+<!-- A（決定）: 左上にシリーズ名「システムデザイン」の札。題名どおりの問い。右に抽象化したスマホと大きな「支払う」ボタン、指の丸が2回たたく（冒頭の画面と同じ絵） -->
+<svg class="abs" style="left:0;top:0" width="1280" height="720">
+  <!-- 明るい床 -->
+  <rect x="0" y="560" width="1280" height="160" fill="#E9EDF3"/>
+  <!-- スマホ -->
+  <rect x="890" y="60" width="320" height="600" rx="48" fill="#1F2937"/>
+  <rect x="910" y="104" width="280" height="512" rx="24" fill="#fff"/>
+  <rect x="1010" y="78" width="80" height="12" rx="6" fill="#4B5563"/>
+  <!-- 支払うボタン -->
+  <rect x="940" y="420" width="220" height="104" rx="52" fill="#2F6FE4"/>
+  <!-- 指の丸（2回たたく）。ボタンの文字にかからないよう、ボタンの下の縁に置く -->
+  <circle cx="985" cy="528" r="40" fill="none" stroke="#E4572E" stroke-width="6" opacity="0.7"/>
+  <circle cx="985" cy="528" r="22" fill="#E4572E" opacity="0.55"/>
+  <circle cx="1115" cy="528" r="40" fill="none" stroke="#E4572E" stroke-width="6" opacity="0.7"/>
+  <circle cx="1115" cy="528" r="22" fill="#E4572E" opacity="0.55"/>
+  <circle cx="985" cy="590" r="24" fill="#E4572E"/><circle cx="1115" cy="590" r="24" fill="#E4572E"/>
+</svg>
+<div class="abs t" style="left:910px;top:150px;width:280px;text-align:center;font-size:36px;color:#6B7280">お支払い</div>
+<div class="abs t" style="left:910px;top:200px;width:280px;text-align:center;font-size:72px">¥3,000</div>
+<div class="abs t" style="left:940px;top:440px;width:220px;text-align:center;font-size:52px;color:#fff">支払う</div>
+<div class="abs t" style="left:959px;top:568px;width:52px;text-align:center;font-size:30px;color:#fff">1</div>
+<div class="abs t" style="left:1089px;top:568px;width:52px;text-align:center;font-size:30px;color:#fff">2</div>
+<div class="abs" style="left:56px;top:34px"><span class="tag">システムデザイン</span></div>
+<div class="abs t stroke" style="left:56px;top:124px;font-size:86px">決済ボタンを</div>
+<div class="abs t stroke" style="left:50px;top:226px;font-size:118px"><span class="acc">2回</span>押したら</div>
+<div class="abs t stroke" style="left:50px;top:368px;font-size:118px"><span class="acc">2回</span>引かれる？</div>
+<div class="abs" style="left:60px;top:560px"><span class="tag navy">冪等性と冪等キー</span></div>
+</body></html>

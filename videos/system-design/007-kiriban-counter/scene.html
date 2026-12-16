@@ -1,0 +1,858 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<script type="importmap">{"imports":{
+  "three": "../../../node_modules/three/build/three.module.js",
+  "three/addons/": "../../../node_modules/three/examples/jsm/"}}</script>
+<script type="module" src="scene3d.js"></script>
+<!--
+  動画007の画面。render.py が init(data) でデータを渡し、setT(秒) で1コマずつ描く。
+  画面の主役は映像。2人の会話は映像の説明に徹する。字幕は画面に出さない（audio/subtitles.srt をYouTubeの字幕として上げる）
+
+  - 画面（VIEWS）: 「何番目のセリフから表示するか(from)」と、組み立て(build)・描画(draw)の組。
+      V(from, build, draw, crumb) で足す。次の画面の from が来たら 0.35秒でクロスフェードして切り替わる。
+      時刻は L(i)=セリフiの開始, E(i)=終了, P(i,割合)=セリフiの途中 で書く。音声を作り直しても図が追従する。
+      セリフの番号は台本の「解:」「聞:」の行を上から 0, 1, 2… と数えたもの（audio/timeline.json の並び）
+  - 3Dの場面は scene3d.js。canvas をパネル（.panel3d）に入れて G3D.<場面>.draw(t, T3()) を呼ぶ
+  - 配置の決まり: 図は x120〜1800・y100〜860 に描けば、fitView() が場面ごとに画面いっぱい（FIT の枠）へ自動で拡大する。
+    3Dのパネルは画面全体（1920x1080）。3Dの上の文字は、上のヘッダーを避けて top:110px より下に置く
+  - 動きはすべて t（秒）から計算する（同じ t なら毎回同じ絵になる。1コマずつ撮影するため）
+
+  見ている人を離さないための決まり（書き出す前に python render.py check で確かめる）
+  - 画面を真っ白にしない: 画面は L(from) で切り替わるので、見出しか主役の部品を1つ、L(from)+0.1〜0.5秒で出す。
+      細かい部品はセリフの途中（P(i, 0.5) など）から足してよいが、「最初に出す物」を P(...) にしない。
+      悪い例: show(q(v,"title"), seg(t, P(5,.5), P(5,.6)))  → セリフ5の前半、画面が空っぽになる
+      よい例: show(q(v,"title"), seg(t, L(5)+.1, L(5)+.5)); show(q(v,"detail"), seg(t, P(5,.5), P(5,.6)))
+  - 止めたままにしない: 5〜8秒に1回は何かが変わるようにする。話している言葉に合わせて箱を光らせる（.hl）、
+      数字を数え上げる、矢印を伸ばす、など。長いセリフは台本の側で2つに分けて、その間に変化を入れてもよい
+  - 「今日の順番」（章の一覧）を長く出さない: 1画面・5秒前後まで。章の位置は右上の道しるべ（#crumb）が毎回示すので、
+      つかみのあとに全章を1つずつ出す必要はない
+  - 小さい文字を作らない: スマホで見られる。fitView() で拡大される前の大きさで、本文は36px以上、出典などの補足も26px以上
+-->
+<style>
+  :root { --ink:#1F2937; --gray:#6B7280; --line:#C9CED6; --acc:#E4572E; --acc-t:#FDECE7; --blue:#2F6FB0; --blue-t:#E8F0FA;
+          --green:#2E8B57; --green-t:#E6F4EC; --bg:#F7F8FA; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { width:1920px; height:1080px; overflow:hidden; background:var(--bg); font-family:"Noto Sans CJK JP","Noto Sans JP",sans-serif; color:var(--ink); }
+  .mono { font-family:"DejaVu Sans Mono","Noto Sans CJK JP",monospace; }
+  .view { position:absolute; inset:0; opacity:0; }
+  .abs { position:absolute; }
+  .center { display:flex; align-items:center; justify-content:center; text-align:center; }
+  .h1 { position:absolute; left:0; right:0; top:120px; text-align:center; font-size:58px; font-weight:700; }
+  .card { position:absolute; background:#fff; border:4px solid var(--ink); border-radius:24px; font-weight:700; }
+  .hl { border-color:var(--acc) !important; box-shadow:0 0 0 10px var(--acc-t); }
+  .note { font-size:28px; color:var(--gray); font-weight:700; }
+  .pill { display:inline-block; padding:4px 18px; border-radius:999px; font-size:24px; font-weight:700; color:#fff; }
+  /* 章タイトルと道しるべ（今どの章かを右上に出す。V の4つ目の引数 crumb で光らせる番号を指定） */
+  #chapter { position:absolute; left:56px; top:40px; font-size:30px; font-weight:700; color:var(--gray); letter-spacing:.04em; }
+  #crumb { position:absolute; right:48px; top:36px; display:flex; gap:10px; }
+  #crumb span { font-size:22px; font-weight:700; padding:6px 16px; border-radius:999px; background:#fff; border:2px solid var(--line); color:var(--gray); }
+  #crumb span.on { background:var(--acc); border-color:var(--acc); color:#fff; }
+  /* 字幕（画面には出さない。出したくなったら display:none を外す） */
+  #sub { display:none; position:absolute; left:240px; right:240px; bottom:44px; min-height:128px; background:#fff; border:3px solid var(--line);
+         border-radius:20px; padding:20px 34px 22px; font-size:38px; line-height:1.45; font-weight:700; }
+  #sub .name { position:absolute; top:-24px; left:26px; font-size:24px; color:#fff; padding:3px 18px; border-radius:999px; }
+  /* 3Dのパネル（画面全体。大きさは scene3d.js の W, H と同じ）。上のヘッダーは3Dの上に重なる */
+  .panel3d { position:absolute; left:0; top:0; width:1920px; height:1080px; overflow:hidden; background:#070d1c; }
+  body.dark #chapter { color:#9aa7bd; }
+  .panel3d canvas { display:block; }
+  .p3cap { position:absolute; font-weight:700; color:#fff; text-shadow:0 2px 10px rgba(0,0,0,.6); }
+  .p3tag { position:absolute; font-weight:700; font-size:30px; padding:6px 18px; border-radius:12px; background:rgba(7,13,28,.75); border:2px solid; white-space:nowrap; }
+</style>
+</head>
+<body>
+<svg id="defs" width="0" height="0" style="position:absolute"><defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#6B7280"/></marker>
+  <marker id="ahA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#E4572E"/></marker></defs></svg>
+<div id="views"></div>
+<div id="chapter">キリ番アクセスカウンター</div>
+<div id="crumb"><span>要件</span><span>割り込み</span><span>番号札</span><span>100倍</span><span>最後の砦</span></div>
+<div id="sub"><span class="name"></span><span class="text"></span></div>
+
+<script>
+const FPS = 30;
+let D = null;
+// 字幕の色（話者の記号ごと。voices.json の記号と合わせる）
+const SPEAKER_COLOR = { "解": "var(--blue)", "聞": "var(--acc)" };
+
+// ---------- 小道具 ----------
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ease = x => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const seg = (t, a, b) => ease((t - a) / (b - a));       // a秒〜b秒で 0→1 に変わる（なめらかに）
+const lerp = (a, b, k) => a + (b - a) * k;
+function rng(seed) { return () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; }; }
+const L = i => D.L[i], E = i => D.E[i], P = (i, f) => D.L[i] + (D.E[i] - D.L[i]) * f;
+// 出現: 不透明度と、下からふわっと / 拡大しながら
+function show(e, k, dy = 24) { e.style.opacity = k; e.style.transform = `translateY(${(1 - k) * dy}px)`; }
+function pop(e, k) { e.style.opacity = k; e.style.transform = `scale(${0.85 + 0.15 * k})`; }
+// 要素を作る
+function el(parent, html) { const w = document.createElement("div"); w.innerHTML = html.trim(); const e = w.firstChild; parent.appendChild(e); return e; }
+function svg(parent, w, h, inner) { return el(parent, `<svg class="abs" style="left:0;top:0" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${inner}</svg>`); }
+const q = (v, k) => v.querySelector(`[data-k="${k}"]`);
+const qa = (v, k) => [...v.querySelectorAll(`[data-k="${k}"]`)];
+// 矢印（先端の部品は <body> 直下の svg#defs に1つだけ置く。同じidが複数あると、非表示の画面の定義が使われて先端が消えるため）
+const arrowSvg = (d, key, acc = false, dash = false) =>
+  `<path data-k="${key}" d="${d}" stroke="${acc ? "var(--acc)" : "var(--gray)"}" stroke-width="6" fill="none" ${dash ? 'stroke-dasharray="14 10"' : ""} marker-end="url(#${acc ? "ahA" : "ah"})"/>`;
+
+// ---------- 画面の定義 ----------
+const VIEWS = [];
+function V(from, build, draw, crumb = -1) { VIEWS.push({ from, build, draw, crumb }); }
+
+// 3Dのパネル（canvas は scene3d.js が作ったものを入れる）
+function panel3d(v, key) { const p = el(v, `<div class="panel3d"></div>`); p.appendChild(G3D[key].canvas); v.p3 = { p, key }; return p; }
+function use3d(v) { const c = G3D[v.p3.key].canvas; if (c.parentNode !== v.p3.p) v.p3.p.insertBefore(c, v.p3.p.firstChild); }
+const T3 = () => ({ L, E, P });
+// 3Dの上に重ねるラベル。pos は toPanel() の結果（パネル内の座標）
+function tagAt(e, pos, dx = 0, dy = 0) { e.style.left = (pos.x + dx) + "px"; e.style.top = (pos.y + dy) + "px"; }
+
+// ===== 動画007の画面 =====
+// 色の意味: オレンジ = キリ番・当選、青 = 番号・カウンター、灰色 = ふつうの訪問者と通信
+
+const lin = (t, a, b) => clamp((t - a) / (b - a));
+const big = (txt, k, top, size = 80, color = "var(--ink)") =>
+  `<div class="abs" data-k="${k}" style="left:160px;right:160px;top:${top}px;font-size:${size}px;font-weight:700;line-height:1.35;text-align:center;color:${color}">${txt}</div>`;
+const noteAt = (txt, k, top, left = 160, right = 160, fs = 34) =>
+  `<div class="note abs" data-k="${k}" style="left:${left}px;right:${right}px;top:${top}px;line-height:1.5;font-size:${fs}px;text-align:center">${txt}</div>`;
+const chip = (txt, k, x, y, w, h, kind = "plain", fs = 40) => {
+  const st = { plain: "border-color:var(--line);background:#fff", acc: "border-color:var(--acc);background:var(--acc-t)", blue: "border-color:var(--blue);background:var(--blue-t)",
+    gray: "border-color:var(--gray);background:#F3F4F6;color:var(--gray)", dash: "border-style:dashed;border-color:var(--line);background:#F9FAFB;color:var(--gray)" }[kind];
+  return `<div class="card center" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;font-size:${fs}px;line-height:1.3;${st}">${txt}</div>`;
+};
+const code = (txt, k, x, y, w, fs = 40) =>
+  `<div class="abs mono" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;padding:26px 34px;border-radius:18px;background:#1F2937;color:#F3F4F6;font-size:${fs}px;font-weight:700;line-height:1.5;white-space:pre">${txt}</div>`;
+const fmt = n => Math.round(n).toLocaleString("en-US");
+function place(e, x, y) { e.style.left = x + "px"; e.style.top = y + "px"; }
+// 昔の個人サイト（抽象）: ブラウザの枠・タイトルの帯・カウンター
+function homepageHtml(k, x, y, w = 1100, h = 640) {
+  return `<div class="abs" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px">
+    <div class="abs" style="left:0;top:0;width:${w}px;height:${h}px;border:5px solid var(--ink);border-radius:22px;background:#fff"></div>
+    <div class="abs" style="left:0;top:0;width:${w}px;height:64px;border-bottom:4px solid var(--ink);border-radius:22px 22px 0 0;background:#E5E7EB"></div>
+    ${[0, 1, 2].map(i => `<div class="abs" style="left:${28 + i * 40}px;top:20px;width:24px;height:24px;border-radius:12px;background:#9CA3AF"></div>`).join("")}
+    <div class="abs" style="left:0;width:${w}px;top:110px;text-align:center;font-size:56px;font-weight:700">ようこそ！ わたしのホームページ</div>
+    <div class="abs" style="left:0;width:${w}px;top:220px;text-align:center;font-size:36px;font-weight:700;color:var(--gray)">あなたは</div>
+    <div class="abs mono" data-k="${k}-cnt" style="left:${w / 2 - 300}px;top:280px;width:600px;height:130px;border-radius:14px;background:#111827;color:#7CFF9B;font-size:96px;font-weight:700;letter-spacing:.12em;display:flex;align-items:center;justify-content:center">0000000</div>
+    <div class="abs" style="left:0;width:${w}px;top:430px;text-align:center;font-size:36px;font-weight:700;color:var(--gray)">人目の訪問者です</div>
+  </div>`;
+}
+const pad7 = n => String(Math.round(n)).padStart(7, "0");
+// ブラウザの小さい窓（おめでとうを出すかどうか）
+function winHtml(k, x, y, w = 600, h = 380, label = "") {
+  return `<div class="abs" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px">
+    <div class="abs" data-k="${k}-f" style="left:0;top:0;width:${w}px;height:${h}px;border:5px solid var(--ink);border-radius:20px;background:#fff"></div>
+    <div class="abs" style="left:0;top:0;width:${w}px;height:50px;border-bottom:4px solid var(--ink);border-radius:20px 20px 0 0;background:#E5E7EB"></div>
+    <div class="abs" style="left:24px;top:8px;font-size:28px;font-weight:700;color:var(--gray)">${label}</div>
+    <div class="abs center" data-k="${k}-c" style="left:40px;top:110px;width:${w - 80}px;height:180px;border-radius:18px;background:var(--acc);color:#fff;font-size:52px;font-weight:700">キリ番<br>おめでとう！</div>
+    <div class="abs center" data-k="${k}-e" style="left:40px;top:110px;width:${w - 80}px;height:180px;border-radius:18px;border:5px dashed var(--line);color:var(--gray);font-size:40px;font-weight:700">（何も出ない）</div>
+  </div>`;
+}
+const dot = (k, x, y, r = 22, c = "#9CA3AF") => `<div class="abs" data-k="${k}" style="left:${x - r}px;top:${y - r}px;width:${2 * r}px;height:${2 * r}px;border-radius:${r}px;background:${c}"></div>`;
+
+// ---------------------------------------------------------------- 0 つかみ
+// 昔の個人サイト。カウンターが 1,000,000 まで進み、「キリ番踏み逃げ禁止」
+V(0, v => {
+  el(v, homepageHtml("hp", 410, 150));
+  el(v, `<div class="abs center" data-k="kb" style="left:560px;top:830px;width:800px;height:110px;border-radius:16px;background:var(--acc);color:#fff;font-size:56px;font-weight:700;transform:rotate(-3deg)">キリ番踏み逃げ禁止</div>`);
+  el(v, `<div class="abs" data-k="burst" style="left:1300px;top:400px;font-size:64px;font-weight:700;color:var(--acc)">キリ番！</div>`);
+}, (v, t) => {
+  show(q(v, "hp"), seg(t, .05, .4));
+  // 0.4秒〜セリフ1の30% で 999,990 → 1,000,000 まで数え上げる
+  const k = lin(t, .4, P(1, .3));
+  const n = k < 1 ? 999990 + Math.floor(k * 10) : 1000000;
+  const c = q(v, "hp-cnt"); c.textContent = pad7(n);
+  const hit = n === 1000000;
+  c.style.color = hit ? "#FFB199" : "#7CFF9B"; c.style.boxShadow = hit ? "0 0 0 10px var(--acc)" : "none";
+  pop(q(v, "burst"), seg(t, P(1, .3), P(1, .4)));
+  pop(q(v, "kb"), seg(t, P(1, .55), P(1, .7)));
+});
+
+// カウンターの中身は「今の数 ＋1」→ 1秒に1万回
+V(2, v => {
+  el(v, `<div class="abs mono center" data-k="cnt" style="left:610px;top:230px;width:700px;height:170px;border-radius:20px;background:#111827;color:#7CFF9B;font-size:110px;font-weight:700;letter-spacing:.1em">0999999</div>`);
+  el(v, `<div class="abs center" data-k="plus" style="left:610px;top:450px;width:700px;font-size:76px;font-weight:700;color:var(--blue)">今の数 ＋1</div>`);
+  el(v, `<div class="abs center" data-k="rate" style="left:510px;top:640px;width:900px;font-size:66px;font-weight:700">1秒に <span style="color:var(--acc)">1万回</span></div>`);
+  for (let i = 0; i < 26; i++) el(v, dot("d" + i, 0, 0, 16));
+}, (v, t) => {
+  pop(q(v, "cnt"), seg(t, L(2) + .1, L(2) + .4));
+  show(q(v, "plus"), seg(t, P(2, .35), P(2, .55)));
+  const f = Math.floor(Math.max(0, t - P(2, .5)) * 2);
+  q(v, "cnt").textContent = pad7(999999 + Math.min(f, 1));
+  show(q(v, "rate"), seg(t, P(3, .5), P(3, .65)));
+  // 訪問者の粒が左右から一斉にカウンターへ流れ込む
+  const on = seg(t, P(3, .55), P(3, .7));
+  for (let i = 0; i < 26; i++) {
+    const r = rng(i + 7), side = i % 2 ? 1 : -1, y0 = 180 + r() * 600, ph = ((t * (1.1 + r() * .6) + r()) % 1);
+    const x = side < 0 ? lerp(200, 640, ph) : lerp(1720, 1280, ph), y = lerp(y0, 315, ph);
+    place(q(v, "d" + i), x - 16, y - 16); q(v, "d" + i).style.opacity = on * (1 - ph * .6);
+  }
+});
+
+// おめでとうが2人に出る → 誰にも出ない
+V(4, v => {
+  el(v, winHtml("wa", 300, 250, 600, 380, "訪問者X"));
+  el(v, winHtml("wb", 1020, 250, 600, 380, "訪問者Y"));
+  el(v, big("「おめでとう」が <span style='color:var(--acc)'>2人</span> に出る", "l1", 700, 58));
+  el(v, big("……または、<span style='color:var(--acc)'>誰にも</span> 出ない", "l2", 700, 58));
+}, (v, t) => {
+  show(q(v, "wa"), seg(t, L(4) + .05, L(4) + .35)); show(q(v, "wb"), seg(t, L(4) + .15, L(4) + .45));
+  const sw = P(4, .5);
+  const c = seg(t, L(4) + .3, L(4) + .6) * (1 - seg(t, sw, sw + .25)), e = seg(t, sw + .1, sw + .35);
+  ["wa", "wb"].forEach((w, i) => { pop(q(v, w + "-c"), c); q(v, w + "-e").style.opacity = e; q(v, w + "-f").classList.toggle("hl", c > .5); });
+  show(q(v, "l1"), seg(t, L(4) + .4, L(4) + .7) * (1 - seg(t, sw, sw + .2)));
+  show(q(v, "l2"), seg(t, sw + .15, sw + .4));
+  // 驚きのセリフ: 窓が揺れる
+  const sh = t > L(5) && t < L(5) + .6 ? Math.sin((t - L(5)) * 40) * 8 : 0;
+  q(v, "wa").style.transform += ` translateX(${sh}px)`; q(v, "wb").style.transform += ` translateX(${-sh}px)`;
+});
+
+// 大きな問い
+V(6, v => {
+  el(v, big("<span style='color:var(--acc)'>100万番目</span>を、<br>ちょうど<span style='color:var(--acc)'>1人</span>に当てるには？", "a", 230, 100));
+  el(v, noteAt("システムを設計する面接の、練習にぴったりのお題", "n", 560));
+  ["素朴な作り方", "穴を見つける", "1つずつふさぐ"].forEach((s, i) => el(v, chip(s, "s" + i, 330 + i * 440, 700, 380, 110, i === 2 ? "acc" : "plain", 42)));
+  svg(v, 1920, 1080, arrowSvg("M 715 755 L 765 755", "a0") + arrowSvg("M 1155 755 L 1205 755", "a1"));
+}, (v, t) => {
+  pop(q(v, "a"), seg(t, L(6) + .1, L(6) + .45)); show(q(v, "n"), seg(t, P(6, .45), P(6, .6)));
+  for (let i = 0; i < 3; i++) pop(q(v, "s" + i), seg(t, L(7) + .1 + i * .5, L(7) + .4 + i * .5));
+  q(v, "a0").style.opacity = seg(t, L(7) + .5, L(7) + .7); q(v, "a1").style.opacity = seg(t, L(7) + 1, L(7) + 1.2);
+});
+
+// ---------------------------------------------------------------- 1 要件
+// ホワイトボードに箱を描き始める → ×
+V(8, v => {
+  el(v, `<div class="card" data-k="wb" style="left:360px;top:180px;width:1200px;height:640px;border-color:var(--line)"></div>`);
+  [["ブラウザ", 440], ["Webサーバー", 820], ["データベース", 1200]].forEach(([s, x], i) => el(v, chip(s, "b" + i, x, 400, 300, 140, "plain", 38)));
+  svg(v, 1920, 1080, arrowSvg("M 745 470 L 815 470", "r0") + arrowSvg("M 1125 470 L 1195 470", "r1") +
+    `<g data-k="x"><path d="M 560 260 L 1360 740" stroke="var(--acc)" stroke-width="26" stroke-linecap="round"/><path d="M 1360 260 L 560 740" stroke="var(--acc)" stroke-width="26" stroke-linecap="round"/></g>`);
+  el(v, big("まだ描かない", "no", 860, 64, "var(--acc)"));
+}, (v, t) => {
+  show(q(v, "wb"), seg(t, L(8) + .05, L(8) + .35));
+  for (let i = 0; i < 3; i++) pop(q(v, "b" + i), seg(t, L(8) + .4 + i * .5, L(8) + .7 + i * .5));
+  q(v, "r0").style.opacity = seg(t, L(8) + .8, L(8) + 1); q(v, "r1").style.opacity = seg(t, L(8) + 1.3, L(8) + 1.5);
+  const x = seg(t, P(9, .3), P(9, .45)); q(v, "x").style.opacity = x; pop(q(v, "no"), x);
+}, 0);
+
+// 正確さを2つに分ける
+V(10, v => {
+  el(v, chip("カウンター", "c", 760, 140, 400, 130, "blue", 48));
+  svg(v, 1920, 1080, `<path data-k="l0" d="M 900 275 L 560 400" stroke="var(--line)" stroke-width="8" fill="none"/><path data-k="l1" d="M 1020 275 L 1360 400" stroke="var(--acc)" stroke-width="8" fill="none"/>`);
+  el(v, chip("表示する数字", "a", 260, 400, 600, 130, "gray", 50));
+  el(v, chip("キリ番の判定", "b", 1060, 400, 600, 130, "acc", 50));
+  el(v, `<div class="abs" data-k="ad" style="left:260px;top:570px;width:600px;font-size:40px;font-weight:700;line-height:1.6;color:var(--gray);text-align:center">数秒遅れても OK<br>多少ずれても OK</div>`);
+  el(v, `<div class="abs" data-k="bd" style="left:1060px;top:570px;width:600px;font-size:44px;font-weight:700;line-height:1.6;text-align:center">ちょうど <span style="color:var(--acc);font-size:64px">1人</span><br><span style="color:var(--gray)">2人 ✕　　0人 ✕</span></div>`);
+  el(v, big("難しいのは、ここだけ", "only", 800, 54, "var(--acc)"));
+}, (v, t) => {
+  pop(q(v, "c"), seg(t, L(10) + .1, L(10) + .4));
+  const s = seg(t, P(10, .5), P(10, .7));
+  q(v, "l0").style.opacity = q(v, "l1").style.opacity = s; show(q(v, "a"), s); show(q(v, "b"), seg(t, P(10, .6), P(10, .8)));
+  show(q(v, "ad"), seg(t, P(11, .4), P(11, .6))); q(v, "a").classList.toggle("hl", t > L(11) && t < L(12));
+  show(q(v, "bd"), seg(t, L(12) + .2, L(12) + .6)); q(v, "b").style.boxShadow = t > L(12) ? "0 0 0 12px var(--acc-t)" : "none";
+  q(v, "a").style.opacity = t > L(14) ? 1 - .55 * seg(t, L(14), L(14) + .5) : q(v, "a").style.opacity;
+  q(v, "ad").style.opacity = t > L(14) ? 1 - .55 * seg(t, L(14), L(14) + .5) : q(v, "ad").style.opacity;
+  show(q(v, "only"), seg(t, P(14, .45), P(14, .65)));
+  if (t > L(13) && t < L(14)) { const ph = Math.floor((t - L(13)) * 1.5) % 2; q(v, "a").classList.toggle("hl", ph === 0); q(v, "b").style.boxShadow = ph === 1 ? "0 0 0 14px var(--acc)" : "0 0 0 12px var(--acc-t)"; }
+}, 0);
+
+// 確かめることの一覧。「到着順でなくてよい」に札を付ける
+V(15, v => {
+  el(v, big("ほかに確かめること", "h", 150, 56));
+  const rows = ["同じ人の再読み込みも、1回と数える", "カウンターが壊れても、ページは出す", "キリ番は、到着順でなくてよい"];
+  rows.forEach((s, i) => el(v, chip(s, "r" + i, 360, 290 + i * 170, 1200, 130, i === 2 ? "acc" : "plain", 46)));
+  el(v, chip("キリ番は、到着順で厳密に100万番目？", "r2q", 360, 630, 1200, 130, "plain", 46));
+  el(v, `<div class="abs center" data-k="tag" style="left:1380px;top:590px;width:300px;height:96px;border-radius:14px;background:var(--acc);color:#fff;font-size:42px;font-weight:700;transform:rotate(8deg)">あとで効く</div>`);
+}, (v, t) => {
+  show(q(v, "h"), seg(t, L(15) + .05, L(15) + .35));
+  show(q(v, "r0"), seg(t, L(15) + .2, L(15) + .5)); show(q(v, "r1"), seg(t, P(15, .5), P(15, .65)));
+  show(q(v, "r2q"), seg(t, L(16) + .2, L(16) + .5) * (1 - seg(t, P(16, .6), P(16, .7))));
+  show(q(v, "r2"), seg(t, P(16, .62), P(16, .75))); q(v, "r2").classList.toggle("hl", t > P(16, .8));
+  const k = seg(t, L(18) + .1, L(18) + .4); q(v, "tag").style.opacity = k; q(v, "tag").style.transform = `rotate(8deg) scale(${1.6 - .6 * k})`;
+  if (t > L(17) && t < L(18)) q(v, "r2").style.transform = `translateX(${Math.sin((t - L(17)) * 14) * 6}px)`;
+}, 0);
+
+// 見積もり: 次のキリ番まで最大100秒
+V(19, v => {
+  el(v, big("ピーク　1秒に <span style='color:var(--acc)'>1万回</span>", "a", 200, 64));
+  el(v, `<div class="abs mono" data-k="f" style="left:0;right:0;top:360px;text-align:center;font-size:76px;font-weight:700">1,000,000 ÷ 10,000 = <span data-k="ans" style="color:var(--acc)">100</span> 秒</div>`);
+  el(v, `<div class="abs" data-k="bar" style="left:360px;top:560px;width:1200px;height:70px;border-radius:35px;background:#E5E7EB;overflow:hidden"><div data-k="fill" class="abs" style="left:0;top:0;height:70px;background:var(--blue)"></div></div>`);
+  el(v, noteAt("次のキリ番まで、最大でこれだけ", "n", 670));
+}, (v, t) => {
+  pop(q(v, "a"), seg(t, L(19) + .1, L(19) + .4));
+  show(q(v, "f"), seg(t, P(19, .45), P(19, .6)));
+  q(v, "ans").textContent = Math.round(100 * seg(t, P(19, .55), P(19, .85)));
+  show(q(v, "bar"), seg(t, P(19, .55), P(19, .65))); q(v, "fill").style.width = 1200 * seg(t, P(19, .6), E(19)) + "px";
+  q(v, "n").style.opacity = seg(t, P(19, .75), P(19, .9));
+});
+
+// 1ミリ秒に約10人。キリ番の前後で、何人もがほぼ同時に届く
+V(20, v => {
+  el(v, `<div class="abs" data-k="win" style="left:560px;top:200px;width:800px;height:420px;border:6px solid var(--blue);border-radius:24px;background:var(--blue-t)"></div>`);
+  el(v, `<div class="abs" data-k="wl" style="left:560px;top:130px;width:800px;text-align:center;font-size:50px;font-weight:700;color:var(--blue)">1ミリ秒の間に</div>`);
+  for (let i = 0; i < 10; i++) el(v, dot("d" + i, 0, 0, 34));
+  el(v, big("およそ <span style='color:var(--acc)'>10人</span>", "n", 660, 70));
+  ["999,999", "1,000,000", "1,000,001"].forEach((s, i) => el(v, `<div class="abs mono center" data-k="nb${i}" style="left:${470 + i * 340}px;top:800px;width:300px;height:90px;border-radius:14px;font-size:40px;font-weight:700;${i === 1 ? "background:var(--acc);color:#fff" : "background:#fff;border:4px solid var(--blue);color:var(--blue)"}">${s}</div>`));
+  el(v, noteAt("同時に来ても、番号がぶつからないように", "s", 920));
+}, (v, t) => {
+  show(q(v, "win"), seg(t, L(20) + .05, L(20) + .35)); show(q(v, "wl"), seg(t, L(20) + .1, L(20) + .4));
+  for (let i = 0; i < 10; i++) {
+    const r = rng(i * 13 + 5), tx = 640 + (i % 5) * 160, ty = 330 + Math.floor(i / 5) * 160;
+    const k = seg(t, L(20) + .3 + i * .12, L(20) + .8 + i * .12);
+    place(q(v, "d" + i), lerp(tx - 700 - r() * 300, tx, k) - 34, ty - 34); q(v, "d" + i).style.opacity = k;
+  }
+  pop(q(v, "n"), seg(t, P(20, .35), P(20, .5)));
+  for (let i = 0; i < 3; i++) pop(q(v, "nb" + i), seg(t, P(20, .6) + i * .15, P(20, .7) + i * .15));
+  show(q(v, "s"), seg(t, L(21) + .1, L(21) + .4));
+  const pulse = t > L(21) ? .5 + .5 * Math.sin((t - L(21)) * 6) : 0;
+  q(v, "nb1").style.boxShadow = `0 0 0 ${8 + 8 * pulse}px var(--acc-t)`;
+});
+
+// ---------------------------------------------------------------- 2 割り込み
+// 素朴な作り方: 読む → 1足す → 書き戻す
+V(22, v => {
+  [["① 読む", "SELECT n"], ["② 1足す", "n = n + 1"], ["③ 書き戻す", "UPDATE n"]].forEach(([a, b], i) => {
+    el(v, chip(a, "s" + i, 220 + i * 520, 340, 440, 120, "plain", 50));
+    el(v, `<div class="abs mono" data-k="c${i}" style="left:${220 + i * 520}px;top:490px;width:440px;text-align:center;font-size:40px;font-weight:700;color:var(--gray)">${b}</div>`);
+  });
+  svg(v, 1920, 1080, arrowSvg("M 670 400 L 730 400", "r0") + arrowSvg("M 1190 400 L 1250 400", "r1"));
+  el(v, big("素朴な作り方", "h", 190, 56));
+}, (v, t) => {
+  show(q(v, "h"), seg(t, L(22) + .05, L(22) + .35));
+  const at = [P(22, .35), P(22, .6), P(22, .8)];
+  for (let i = 0; i < 3; i++) { pop(q(v, "s" + i), seg(t, at[i], at[i] + .3)); q(v, "c" + i).style.opacity = seg(t, at[i] + .2, at[i] + .5); }
+  q(v, "s0").style.opacity = Math.max(+q(v, "s0").style.opacity, seg(t, L(22) + .1, L(22) + .4));
+  q(v, "r0").style.opacity = seg(t, at[1] - .1, at[1] + .1); q(v, "r1").style.opacity = seg(t, at[2] - .1, at[2] + .1);
+}, 1);
+
+// 2人が時間の順に動く図（読む→書き戻す の間に割り込まれる）
+// lanes: X（上）・データベース（中）・Y（下）。横が時間
+function raceBuild(v, steps) {
+  el(v, `<div class="abs" data-k="ax" style="left:300px;top:880px;width:1400px;border-top:5px solid var(--line)"></div>`);
+  el(v, `<div class="abs note" data-k="axl" style="left:1600px;top:890px;font-size:30px">時間 →</div>`);
+  [["訪問者X", 220], ["データベース", 480], ["訪問者Y", 740]].forEach(([s, y], i) => {
+    el(v, `<div class="abs" data-k="ln${i}" style="left:60px;top:${y - 28}px;width:280px;white-space:nowrap;font-size:38px;font-weight:700;${i === 1 ? "color:var(--blue)" : ""}">${s}</div>`);
+    el(v, `<div class="abs" data-k="lr${i}" style="left:340px;top:${y}px;width:1380px;border-top:4px ${i === 1 ? "solid var(--blue)" : "dashed var(--line)"}"></div>`);
+  });
+  el(v, `<div class="abs mono center" data-k="db" style="left:360px;top:440px;width:280px;height:80px;border-radius:14px;background:var(--blue-t);border:4px solid var(--blue);font-size:40px;font-weight:700;color:var(--blue)">999,999</div>`);
+  steps.forEach((s, i) => {
+    const y = s.who === "X" ? 140 : 660;
+    el(v, `<div class="abs mono center" data-k="st${i}" style="left:${s.x}px;top:${y}px;width:300px;height:110px;border-radius:14px;background:#fff;border:4px solid ${s.acc ? "var(--acc)" : "var(--line)"};font-size:34px;font-weight:700;line-height:1.3">${s.txt}</div>`);
+    el(v, `<div class="abs" data-k="sl${i}" style="left:${s.x + 148}px;top:${s.who === "X" ? 254 : 524}px;height:132px;border-left:5px ${s.write ? "solid" : "dotted"} ${s.acc ? "var(--acc)" : "var(--gray)"}"></div>`);
+  });
+}
+function raceDraw(v, t, steps) {
+  show(q(v, "ax"), 1, 0); q(v, "axl").style.opacity = 1;
+  for (let i = 0; i < 3; i++) { q(v, "ln" + i).style.opacity = 1; q(v, "lr" + i).style.opacity = 1; }
+  let val = steps.v0;
+  steps.forEach((s, i) => {
+    const k = seg(t, s.at, s.at + .35); pop(q(v, "st" + i), k); q(v, "sl" + i).style.opacity = k;
+    if (s.write && t > s.at + .3) val = s.val;
+  });
+  q(v, "db").textContent = fmt(val);
+  const moveTo = steps.filter(s => s.write && t > s.at + .3).pop();
+  place(q(v, "db"), moveTo ? moveTo.x + 10 : 360, 440);
+}
+const RACE1 = (() => { const s = [
+  { who: "X", x: 420, txt: "読む<br>999,999" }, { who: "Y", x: 760, txt: "読む<br>999,999" },
+  { who: "X", x: 1100, txt: "書く<br>1,000,000", write: true, val: 1000000, acc: true }, { who: "Y", x: 1400, txt: "書く<br>1,000,000", write: true, val: 1000000, acc: true }]; s.v0 = 999999; return s; })();
+V(23, v => {
+  raceBuild(v, RACE1);
+  el(v, `<div class="abs" data-k="gap" style="left:420px;top:120px;width:1000px;height:760px;border-radius:24px;background:rgba(228,87,46,.08);border:4px dashed var(--acc)"></div>`);
+  el(v, `<div class="abs" data-k="gapl" style="left:420px;top:60px;width:660px;text-align:center;font-size:40px;font-weight:700;color:var(--acc)">読んでから書くまでの、すき間</div>`);
+  el(v, `<div class="abs center" data-k="cx" style="left:1110px;top:40px;width:280px;height:80px;border-radius:14px;background:var(--acc);color:#fff;font-size:36px;font-weight:700">おめでとう！</div>`);
+  el(v, `<div class="abs center" data-k="cy" style="left:1410px;top:780px;width:280px;height:80px;border-radius:14px;background:var(--acc);color:#fff;font-size:36px;font-weight:700">おめでとう！</div>`);
+  el(v, `<div class="abs note" data-k="only1" style="left:1440px;top:290px;width:420px;font-size:34px;color:var(--acc)">2回来たのに<br>＋1 しか増えていない</div>`);
+}, (v, t) => {
+  RACE1[0].at = L(23) + .1; RACE1[1].at = P(23, .55); RACE1[2].at = L(24) + .1; RACE1[3].at = P(24, .45);
+  raceDraw(v, t, RACE1);
+  q(v, "cx").style.transform = `scale(${.85 + .15 * seg(t, L(25) + .1, L(25) + .4)})`; q(v, "cx").style.opacity = seg(t, L(25) + .1, L(25) + .4);
+  pop(q(v, "cy"), seg(t, L(25) + .3, L(25) + .6));
+  show(q(v, "only1"), seg(t, P(25, .55), P(25, .7)));
+  q(v, "gap").style.opacity = seg(t, L(26) + .1, L(26) + .45); q(v, "gapl").style.opacity = seg(t, L(26) + .2, L(26) + .5);
+}, 1);
+
+// 足し算をデータベースの中で
+V(27, v => {
+  el(v, big("足し算を、データベースの中で", "h", 200, 56));
+  el(v, code("UPDATE counter\n   SET n = n + 1", "c", 520, 330, 880, 56));
+  el(v, `<div class="abs" data-k="q" style="left:0;right:0;top:640px;text-align:center;font-size:48px;font-weight:700">データベースが <span style="color:var(--blue)">1つずつ順番に</span> 足してくれる</div>`);
+  for (let i = 0; i < 5; i++) el(v, dot("d" + i, 0, 0, 26, "var(--blue)"));
+}, (v, t) => {
+  show(q(v, "h"), seg(t, L(27) + .05, L(27) + .35)); pop(q(v, "c"), seg(t, L(27) + .2, L(27) + .55));
+  show(q(v, "q"), seg(t, P(28, .3), P(28, .5)));
+  // 粒が1つずつ順に通り抜ける
+  for (let i = 0; i < 5; i++) {
+    const ph = ((t - P(28, .4)) * .7 - i * .2); const k = clamp(ph);
+    place(q(v, "d" + i), lerp(500, 1420, k) - 26, 800 - 26); q(v, "d" + i).style.opacity = t > P(28, .4) && ph > 0 && ph < 1 ? 1 : 0;
+  }
+}, 1);
+
+// n+1 の後に別の文で読み直すと、誰にも当たらない
+const RACE2 = (() => { const s = [
+  { who: "X", x: 420, txt: "n＋1<br>→ 1,000,000", write: true, val: 1000000 }, { who: "Y", x: 780, txt: "n＋1<br>→ 1,000,001", write: true, val: 1000001 },
+  { who: "X", x: 1140, txt: "SELECT n<br>→ 1,000,001", acc: true }]; s.v0 = 999999; return s; })();
+V(29, v => {
+  raceBuild(v, RACE2);
+  el(v, `<div class="abs" data-k="think" style="left:1460px;top:150px;width:420px;font-size:38px;font-weight:700;color:var(--acc);line-height:1.4">「自分は<br>1,000,001番だ」</div>`);
+  el(v, `<div class="abs" data-k="empty" style="left:0;top:0;width:1920px;height:1080px;background:rgba(247,248,250,.92)"></div>`);
+  el(v, winHtml("wa", 300, 300, 600, 380, "訪問者X")); el(v, winHtml("wb", 1020, 300, 600, 380, "訪問者Y"));
+  el(v, big("誰にも出ない", "none", 740, 60, "var(--acc)"));
+  el(v, `<div class="abs" data-k="fix" style="left:260px;top:220px;width:1400px;height:560px;border-radius:30px;background:#fff;border:6px solid var(--blue)"></div>`);
+  el(v, `<div class="abs" data-k="fixt" style="left:260px;top:300px;width:1400px;text-align:center;font-size:54px;font-weight:700;line-height:1.9">足す　＋　<span style="color:var(--blue)">足した後の値を受け取る</span><br>↓<br>1つの操作で</div>`);
+}, (v, t) => {
+  RACE2[0].at = L(29) + .1; RACE2[1].at = P(29, .5); RACE2[2].at = L(30) + .1;
+  raceDraw(v, t, RACE2);
+  show(q(v, "think"), seg(t, P(30, .5), P(30, .7)));
+  const e = seg(t, L(31) + .05, L(31) + .35);
+  q(v, "empty").style.opacity = Math.max(e * (1 - seg(t, L(32), L(32) + .3)), seg(t, L(32), L(32) + .3));
+  ["wa", "wb"].forEach(w => { q(v, w).style.opacity = e * (1 - seg(t, L(32), L(32) + .3)); q(v, w + "-c").style.opacity = 0; q(v, w + "-e").style.opacity = 1; });
+  show(q(v, "none"), e * (1 - seg(t, L(32), L(32) + .3)));
+  const f = seg(t, L(32) + .1, L(32) + .45); pop(q(v, "fix"), f); q(v, "fixt").style.opacity = f;
+}, 1);
+
+// ---------------------------------------------------------------- 3 番号札
+V(33, v => {
+  el(v, code("INCR visits", "c", 610, 200, 700, 80));
+  el(v, `<div class="abs" data-k="d1" style="left:0;right:0;top:420px;text-align:center;font-size:54px;font-weight:700">1増やして、<span style="color:var(--blue)">増やした後の値</span>を返す</div>`);
+  el(v, `<div class="abs mono center" data-k="b0" style="left:420px;top:600px;width:360px;height:120px;border-radius:16px;border:5px solid var(--blue);background:var(--blue-t);font-size:48px;font-weight:700;color:var(--blue)">999,999</div>`);
+  el(v, `<div class="abs mono center" data-k="op" style="left:810px;top:620px;width:300px;font-size:44px;font-weight:700;color:var(--gray)">INCR →</div>`);
+  el(v, `<div class="abs mono center" data-k="b1" style="left:1140px;top:600px;width:360px;height:120px;border-radius:16px;background:var(--acc);font-size:48px;font-weight:700;color:#fff">1,000,000</div>`);
+  el(v, noteAt("Redis：データを手元の記憶（メモリ）に置いて、すばやく読み書きする置き場所", "n", 800, 160, 160, 32));
+}, (v, t) => {
+  pop(q(v, "c"), seg(t, L(33) + .1, L(33) + .45)); q(v, "n").style.opacity = seg(t, P(33, .3), P(33, .5));
+  show(q(v, "d1"), seg(t, L(34) + .1, L(34) + .4));
+  show(q(v, "b0"), seg(t, P(34, .3), P(34, .45))); q(v, "op").style.opacity = seg(t, P(34, .45), P(34, .6)); pop(q(v, "b1"), seg(t, P(34, .6), P(34, .8)));
+}, 2);
+
+// 3D: 番号札の窓口
+V(35, v => {
+  const p = panel3d(v, "kiosk");
+  el(p, `<div class="p3cap" data-k="title" style="left:80px;top:130px;font-size:52px">番号札を配る窓口（INCR）</div>`);
+  el(p, `<div class="p3cap" data-k="sub" style="left:80px;top:205px;font-size:34px;color:#cfe0ff">割り込まれずに、1人に1枚ずつ</div>`);
+  for (let i = 0; i < 3; i++) el(p, `<div class="p3tag mono" data-k="tg${i}" style="transform:translate(-50%,-100%)"></div>`);
+  el(p, `<div class="p3cap" data-k="only" style="left:0;right:0;top:860px;text-align:center;font-size:56px;color:#ffb199">1,000,000 番の札は、1枚だけ</div>`);
+}, (v, t) => {
+  use3d(v);
+  const r = G3D.kiosk.draw(t, { tHit: L(38) + .4, t0: L(35) });
+  q(v, "title").style.opacity = seg(t, L(35), L(35) + .4); q(v, "sub").style.opacity = seg(t, L(35) + .3, L(35) + .7);
+  for (let i = 0; i < 3; i++) {
+    const e = q(v, "tg" + i), g = r.tags[i];
+    if (!g) { e.style.opacity = 0; continue; }
+    e.textContent = fmt(g.n); tagAt(e, g.pos); e.style.opacity = t > L(35) + .3 ? 1 : 0;
+    e.style.borderColor = g.hit ? "#E4572E" : "#7fb0ff"; e.style.color = g.hit ? "#ffb199" : "#cfe0ff"; e.style.fontSize = g.hit ? "40px" : "30px";
+  }
+  show(q(v, "only"), seg(t, L(38) + .8, L(38) + 1.2));
+}, 2);
+
+// データベースでも: RETURNING
+V(39, v => {
+  el(v, big("データベース（PostgreSQL）でも", "h", 200, 52));
+  el(v, code("UPDATE counter\n   SET n = n + 1\nRETURNING n", "c", 500, 310, 920, 56));
+  el(v, `<div class="abs mono center" data-k="r" style="left:760px;top:680px;width:400px;height:110px;border-radius:16px;background:var(--acc);color:#fff;font-size:50px;font-weight:700">→ 1,000,000</div>`);
+}, (v, t) => {
+  show(q(v, "h"), seg(t, L(39) + .05, L(39) + .35)); pop(q(v, "c"), seg(t, L(39) + .15, L(39) + .5));
+  q(v, "c").style.boxShadow = t > P(39, .45) ? "0 0 0 10px var(--blue-t)" : "none";
+  pop(q(v, "r"), seg(t, P(39, .65), P(39, .85)));
+}, 2);
+
+// 速さ: 必要な1万回 と Redis 1台の測定例。データベースの1行は順番待ち
+const BAR = 1300 / 180000;   // 1回/秒あたりのpx（18万回で1300px）
+V(40, v => {
+  el(v, `<div class="abs" data-k="l0" style="left:200px;top:200px;font-size:42px;font-weight:700">必要なのは</div>`);
+  el(v, `<div class="abs" data-k="b0" style="left:200px;top:260px;height:80px;border-radius:0 16px 16px 0;background:var(--acc)"></div>`);
+  el(v, `<div class="abs" data-k="v0" style="left:${220 + 10000 * BAR}px;top:268px;font-size:52px;font-weight:700;color:var(--acc);white-space:nowrap">毎秒 1万回</div>`);
+  el(v, `<div class="abs" data-k="l1" style="left:200px;top:400px;font-size:42px;font-weight:700">Redis 1台（公式の測定例）</div>`);
+  el(v, `<div class="abs" data-k="b1" style="left:200px;top:460px;height:80px;border-radius:0 16px 16px 0;background:var(--blue)"></div>`);
+  el(v, `<div class="abs" data-k="b1r" style="left:${200 + 72000 * BAR}px;top:460px;width:${(180000 - 72000) * BAR}px;height:80px;border-radius:0 16px 16px 0;background:repeating-linear-gradient(45deg,#8fb5de 0 14px,#bcd3ec 14px 28px)"></div>`);
+  el(v, `<div class="abs" data-k="v1" style="left:200px;top:560px;font-size:44px;font-weight:700;color:var(--blue)">毎秒 約7万〜18万回<span style="font-size:30px;color:var(--gray)">（パイプラインなし。条件で変わる）</span></div>`);
+  el(v, `<div class="abs" data-k="dbt" style="left:200px;top:700px;font-size:42px;font-weight:700">データベースの1行を更新</div>`);
+  el(v, `<div class="abs" data-k="row" style="left:1180px;top:680px;width:260px;height:110px;border-radius:16px;border:5px solid var(--ink);background:#fff;display:flex;align-items:center;justify-content:center;font-size:40px;font-weight:700">1行</div>`);
+  for (let i = 0; i < 7; i++) el(v, dot("q" + i, 0, 0, 26));
+  el(v, `<div class="abs" data-k="wait" style="left:200px;top:800px;font-size:40px;font-weight:700;color:var(--gray)">同じ行の更新は、<span style="color:var(--acc)">順番待ち</span>（行ロック）</div>`);
+}, (v, t) => {
+  show(q(v, "l0"), seg(t, L(40) + .05, L(40) + .35)); q(v, "b0").style.width = 10000 * BAR * seg(t, L(40) + .2, L(40) + .7) + "px"; q(v, "v0").style.opacity = seg(t, L(40) + .5, L(40) + .8);
+  const a = L(41) + .1;
+  show(q(v, "l1"), seg(t, a, a + .3)); q(v, "b1").style.width = 72000 * BAR * seg(t, a + .2, a + 1.4) + "px";
+  q(v, "b1r").style.opacity = seg(t, a + 1.3, a + 1.8); q(v, "v1").style.opacity = seg(t, a + 1.4, a + 1.9);
+  const d = L(42) + .1;
+  show(q(v, "dbt"), seg(t, d, d + .3)); pop(q(v, "row"), seg(t, d + .2, d + .5));
+  for (let i = 0; i < 7; i++) {
+    const s = d + .4 + i * .15, k = seg(t, s, s + .5);
+    // 行の前に列を作り、先頭が1つずつ入っていく（とてもゆっくり）
+    const adv = Math.max(0, Math.floor((t - d - 1.6) / 1.4));
+    const pos = Math.max(-1, i - adv);
+    q(v, "q" + i).style.opacity = k * (pos < 0 ? 0 : 1);
+    place(q(v, "q" + i), 1130 - 26 - Math.max(0, pos) * 64 - (1 - k) * 200, 735 - 26);
+  }
+  show(q(v, "wait"), seg(t, P(42, .5), P(42, .65)));
+}, 2);
+
+// ページはカウンターを待たずに返す
+V(43, v => {
+  el(v, homepageHtml("hp", 230, 200, 900, 600));
+  el(v, chip("カウンター", "ct", 1420, 420, 320, 130, "blue", 44));
+  svg(v, 1920, 1080, arrowSvg("M 1400 470 L 1150 470", "ar", false, true));
+  el(v, `<div class="abs note" data-k="n1" style="left:1150px;top:230px;width:700px;font-size:38px;line-height:1.5">① ページ（HTML）を先に返す<br>② 数字はあとから取りに行く</div>`);
+  svg(v, 1920, 1080, `<g data-k="x"><path d="M 1450 400 L 1710 570" stroke="var(--acc)" stroke-width="18" stroke-linecap="round"/><path d="M 1710 400 L 1450 570" stroke="var(--acc)" stroke-width="18" stroke-linecap="round"/></g>`);
+  el(v, big("止まっても、数字が空欄になるだけ", "ok", 860, 50));
+}, (v, t) => {
+  show(q(v, "hp"), seg(t, L(43) + .05, L(43) + .35)); q(v, "hp-cnt").textContent = "-------";
+  show(q(v, "n1"), seg(t, L(43) + .3, L(43) + .7));
+  show(q(v, "ct"), seg(t, P(43, .5), P(43, .65)));
+  const got = seg(t, P(43, .75), E(43)); q(v, "ar").style.opacity = seg(t, P(43, .6), P(43, .7)) * (1 - seg(t, L(44), L(44) + .2));
+  const down = t > L(44) + .1;
+  q(v, "hp-cnt").textContent = down ? "-------" : got > .5 ? "0123456" : "-------";
+  q(v, "x").style.opacity = seg(t, L(44) + .1, L(44) + .35); q(v, "ct").style.opacity = down ? .5 : q(v, "ct").style.opacity;
+  show(q(v, "ok"), seg(t, P(44, .4), P(44, .6)));
+}, 2);
+
+// ---------------------------------------------------------------- 4 100倍
+V(45, v => {
+  el(v, big("1秒に <span style='color:var(--acc)'>100万回</span>", "a", 200, 96));
+  el(v, big("→ キリ番が <span style='color:var(--acc)'>毎秒</span>", "b", 380, 64));
+  el(v, `<div class="abs" data-k="c" style="left:0;right:0;top:500px;text-align:center;font-size:56px;font-weight:700">1日に <span class="mono" data-k="cn" style="color:var(--acc)">0</span> 個の記念品</div>`);
+  for (let i = 0; i < 12; i++) el(v, `<div class="abs" data-k="g${i}" style="left:${420 + i * 92}px;top:640px;width:72px;height:72px;border-radius:10px;background:var(--acc-t);border:4px solid var(--acc)"></div>`);
+  el(v, big("でも、「ちょうど1人」の問題は同じ", "d", 800, 52, "var(--blue)"));
+}, (v, t) => {
+  pop(q(v, "a"), seg(t, L(45) + .1, L(45) + .45));
+  show(q(v, "b"), seg(t, L(46) + .1, L(46) + .4)); show(q(v, "c"), seg(t, P(46, .4), P(46, .55)));
+  q(v, "cn").textContent = fmt(86400 * seg(t, P(46, .45), P(46, .95)));
+  for (let i = 0; i < 12; i++) pop(q(v, "g" + i), seg(t, P(46, .5) + i * .08, P(46, .6) + i * .08));
+  for (let i = 0; i < 12; i++) if (t > L(47) && t < L(48)) q(v, "g" + i).style.transform = `translateY(${Math.sin((t - L(47)) * 8 + i) * 8}px)`;
+  show(q(v, "d"), seg(t, P(48, .2), P(48, .4)));
+}, 3);
+
+// 合計して判定する分割: 誰が100万番目か分からない
+V(49, v => {
+  el(v, big("カウンターを100個に分けて、表示するときに合計", "h", 150, 46));
+  for (let i = 0; i < 100; i++) el(v, `<div class="abs" data-k="c${i}" style="left:${440 + (i % 20) * 52}px;top:${270 + Math.floor(i / 20) * 52}px;width:42px;height:42px;border-radius:8px;background:var(--blue-t);border:3px solid var(--blue)"></div>`);
+  el(v, `<div class="abs" data-k="sum" style="left:0;right:0;top:570px;text-align:center;font-size:58px;font-weight:700">合計 <span class="mono" data-k="sn" style="color:var(--blue)">999,990</span></div>`);
+  el(v, `<div class="abs" data-k="who" style="left:0;right:0;top:690px;text-align:center;font-size:56px;font-weight:700;color:var(--acc)">100万を超えた。……でも、<span style="font-size:90px">誰が？</span></div>`);
+}, (v, t) => {
+  show(q(v, "h"), seg(t, L(49) + .05, L(49) + .35));
+  for (let i = 0; i < 100; i++) {
+    const r = rng(i + 3); pop(q(v, "c" + i), seg(t, L(49) + .2 + i * .012, L(49) + .5 + i * .012));
+    const blink = (Math.sin(t * (3 + r() * 4) + r() * 9) > .85) && t > P(49, .4);
+    q(v, "c" + i).style.background = blink ? "var(--blue)" : "var(--blue-t)";
+  }
+  show(q(v, "sum"), seg(t, P(49, .5), P(49, .65)));
+  q(v, "sn").textContent = fmt(Math.min(1000004, 999990 + Math.floor(Math.max(0, t - P(49, .55)) * 4)));
+  pop(q(v, "who"), seg(t, P(50, .4), P(50, .55)));
+}, 3);
+
+// 飛び飛びに配る分割
+V(51, v => {
+  el(v, big("番号を、飛び飛びに配る", "h", 150, 54));
+  const rows = [["カウンター 0", "0, 100, 200, 300, …"], ["カウンター 1", "1, 101, 201, 301, …"], ["カウンター 2", "2, 102, 202, 302, …"], ["カウンター 99", "99, 199, 299, 399, …"]];
+  rows.forEach(([a, b], i) => {
+    const y = 280 + i * 130 + (i === 3 ? 40 : 0);
+    el(v, chip(a, "a" + i, 300, y, 360, 100, "blue", 38));
+    el(v, `<div class="abs mono" data-k="b${i}" style="left:720px;top:${y + 20}px;font-size:46px;font-weight:700">${b}</div>`);
+  });
+  el(v, `<div class="abs" data-k="dots" style="left:450px;top:640px;font-size:46px;font-weight:700;color:var(--gray)">⋮</div>`);
+  el(v, big("同じ番号は、二度と出ない", "ok", 860, 54, "var(--blue)"));
+}, (v, t) => {
+  show(q(v, "h"), seg(t, L(51) + .05, L(51) + .35));
+  const at = [L(51) + .3, P(51, .45), P(51, .7), P(51, .85)];
+  for (let i = 0; i < 4; i++) { show(q(v, "a" + i), seg(t, at[i], at[i] + .3)); q(v, "b" + i).style.opacity = seg(t, at[i] + .1, at[i] + .5); }
+  q(v, "dots").style.opacity = seg(t, at[3] - .2, at[3]);
+  show(q(v, "ok"), seg(t, L(52) + .1, L(52) + .4));
+}, 3);
+
+// 範囲の払い出し
+V(53, v => {
+  el(v, chip("中央のカウンター", "c", 710, 150, 500, 120, "blue", 44));
+  el(v, `<div class="abs mono" data-k="cmd" style="left:1240px;top:180px;font-size:40px;font-weight:700;color:var(--gray)">INCRBY 1000</div>`);
+  const S = [["サーバーA", "1〜1,000", 260], ["サーバーB", "1,001〜2,000", 760], ["サーバーC", "2,001〜3,000", 1260]];
+  S.forEach(([n, r, x], i) => {
+    el(v, chip(n, "s" + i, x, 560, 400, 110, "plain", 42));
+    el(v, `<div class="abs mono center" data-k="rg${i}" style="left:${x}px;top:420px;width:400px;height:90px;border-radius:14px;background:var(--blue);color:#fff;font-size:38px;font-weight:700">${r}</div>`);
+    el(v, `<div class="abs mono center" data-k="h${i}" style="left:${x}px;top:700px;width:400px;font-size:40px;font-weight:700;color:var(--blue)"></div>`);
+  });
+  el(v, big("中央への書き込みは <span style='color:var(--acc)'>1000分の1</span>", "n", 830, 52));
+}, (v, t) => {
+  pop(q(v, "c"), seg(t, L(53) + .1, L(53) + .4)); q(v, "cmd").style.opacity = seg(t, P(53, .3), P(53, .45));
+  for (let i = 0; i < 3; i++) {
+    show(q(v, "s" + i), seg(t, L(53) + .3 + i * .15, L(53) + .6 + i * .15));
+    const s = P(53, .5) + i * .4, k = seg(t, s, s + .7);
+    q(v, "rg" + i).style.opacity = k; q(v, "rg" + i).style.transform = `translateY(${(1 - k) * -240}px)`;
+    const base = [0, 1000, 2000][i], c = Math.floor(Math.max(0, t - L(54) - .2) * (3 + i));
+    q(v, "h" + i).textContent = t > L(54) + .2 ? `${fmt(base + 1 + c)} 番` : "";
+  }
+  show(q(v, "n"), seg(t, P(54, .5), P(54, .65)));
+}, 3);
+
+// 1500番の人が、500番の人より先に着く →「到着順でなくてよい」
+V(55, v => {
+  el(v, `<div class="abs" data-k="ax" style="left:260px;top:560px;width:1400px;border-top:6px solid var(--line)"></div>`);
+  el(v, `<div class="abs note" data-k="axl" style="left:1560px;top:580px;font-size:32px">着いた順 →</div>`);
+  el(v, `<div class="abs mono center" data-k="p0" style="left:520px;top:400px;width:340px;height:120px;border-radius:16px;background:#fff;border:5px solid var(--blue);font-size:46px;font-weight:700;color:var(--blue)">1,500番</div>`);
+  el(v, `<div class="abs mono center" data-k="p1" style="left:1060px;top:400px;width:340px;height:120px;border-radius:16px;background:#fff;border:5px solid var(--line);font-size:46px;font-weight:700">500番</div>`);
+  el(v, `<div class="abs note" data-k="p0s" style="left:520px;top:620px;width:340px;text-align:center;font-size:32px">サーバーB から</div>`);
+  el(v, `<div class="abs note" data-k="p1s" style="left:1060px;top:620px;width:340px;text-align:center;font-size:32px">サーバーA から</div>`);
+  el(v, `<div class="abs center" data-k="tag" style="left:560px;top:760px;width:800px;height:120px;border-radius:18px;background:var(--acc);color:#fff;font-size:52px;font-weight:700">キリ番は、到着順でなくてよい</div>`);
+  el(v, `<div class="abs" data-k="ch1" style="left:560px;top:900px;width:800px;text-align:center;font-size:30px;font-weight:700;color:var(--gray)">（最初に確かめたこと）</div>`);
+}, (v, t) => {
+  show(q(v, "ax"), seg(t, L(55) + .05, L(55) + .3), 0); q(v, "axl").style.opacity = seg(t, L(55) + .1, L(55) + .4);
+  const k0 = seg(t, L(55) + .2, P(55, .45)), k1 = seg(t, P(55, .4), P(55, .8));
+  q(v, "p0").style.opacity = k0; q(v, "p0").style.transform = `translateX(${(1 - k0) * -300}px)`;
+  q(v, "p1").style.opacity = k1; q(v, "p1").style.transform = `translateX(${(1 - k1) * -500}px)`;
+  q(v, "p0s").style.opacity = k0; q(v, "p1s").style.opacity = k1;
+  const k = seg(t, P(56, .35), P(56, .6)); q(v, "tag").style.opacity = k; q(v, "tag").style.transform = `translateY(${(1 - k) * 260}px) scale(${.8 + .2 * k})`;
+  q(v, "ch1").style.opacity = seg(t, P(56, .6), P(56, .8));
+  q(v, "tag").style.boxShadow = t > L(57) ? `0 0 0 ${10 + 8 * Math.abs(Math.sin((t - L(57)) * 5))}px var(--acc-t)` : "none";
+}, 3);
+
+// ---------------------------------------------------------------- 5 最後の砦
+V(58, v => {
+  const S = [["サーバーA", "1,001〜…", 260], ["サーバーB", "1,002,001〜…", 760], ["サーバーC", "999,001〜1,000,000", 1260]];
+  S.forEach(([n, r, x], i) => {
+    el(v, chip(n, "s" + i, x, 420, 400, 120, i === 2 ? "plain" : "plain", 44));
+    el(v, `<div class="abs mono center" data-k="rg${i}" style="left:${x - 20}px;top:300px;width:440px;height:90px;border-radius:14px;background:${i === 2 ? "var(--blue)" : "#E5E7EB"};color:${i === 2 ? "#fff" : "var(--gray)"};font-size:34px;font-weight:700">${r}</div>`);
+  });
+  svg(v, 1920, 1080, `<g data-k="x"><path d="M 1300 400 L 1620 580" stroke="var(--acc)" stroke-width="20" stroke-linecap="round"/><path d="M 1620 400 L 1300 580" stroke="var(--acc)" stroke-width="20" stroke-linecap="round"/></g>`);
+  el(v, `<div class="abs mono center" data-k="k" style="left:1260px;top:640px;width:400px;height:100px;border-radius:14px;border:5px dashed var(--acc);font-size:40px;font-weight:700;color:var(--acc)">1,000,000番</div>`);
+  el(v, big("誰にも配られない", "none", 790, 58, "var(--acc)"));
+  el(v, `<div class="abs mono" data-k="hand" style="left:1260px;top:560px;width:400px;text-align:center;font-size:38px;font-weight:700;color:var(--blue)"></div>`);
+  el(v, `<div class="abs" data-k="dep" style="left:1230px;top:620px;width:460px;height:140px;border-radius:24px;box-shadow:0 0 0 12px var(--acc-t)"></div>`);
+}, (v, t) => {
+  for (let i = 0; i < 3; i++) { show(q(v, "s" + i), seg(t, L(58) + .1 + i * .15, L(58) + .4 + i * .15)); show(q(v, "rg" + i), seg(t, L(58) + .3 + i * .15, L(58) + .6 + i * .15)); }
+  q(v, "rg2").style.boxShadow = t > P(58, .5) ? "0 0 0 10px var(--blue-t)" : "none";
+  const hd = Math.min(999999, 999990 + Math.floor(Math.max(0, t - P(58, .45)) * 2.2));
+  q(v, "hand").textContent = t > P(58, .45) ? `${fmt(hd)} 番` : ""; q(v, "hand").style.opacity = t > P(59, .25) ? 0 : 1;
+  const x = seg(t, P(59, .2), P(59, .35)); q(v, "x").style.opacity = x; q(v, "s2").style.opacity = 1 - .5 * x;
+  pop(q(v, "k"), seg(t, P(59, .3), P(59, .5))); show(q(v, "none"), seg(t, P(59, .5), P(59, .7)));
+  q(v, "dep").style.opacity = seg(t, L(60) + .1, L(60) + .4);
+}, 4);
+
+// 当たりの条件を書き換える
+V(61, v => {
+  el(v, big("当たりの条件", "h", 160, 52, "var(--gray)"));
+  el(v, `<div class="abs mono center" data-k="old" style="left:460px;top:280px;width:1000px;height:140px;border-radius:20px;border:5px solid var(--line);background:#fff;font-size:60px;font-weight:700">番号 ＝ 1,000,000</div>`);
+  svg(v, 1920, 1080, `<path data-k="strike" d="M 480 350 L 1440 350" stroke="var(--acc)" stroke-width="12"/>`);
+  el(v, `<div class="abs center" data-k="new" style="left:260px;top:500px;width:1400px;height:300px;border-radius:24px;border:6px solid var(--acc);background:var(--acc-t);font-size:56px;font-weight:700;line-height:1.6"><div>番号が <span class="mono" style="color:var(--acc)">1,000,000 以上</span><br>で、まだ当選者がいなければ<br>→ 当選を<span style="color:var(--acc)">試す</span></div></div>`);
+}, (v, t) => {
+  show(q(v, "h"), seg(t, L(61) + .05, L(61) + .3)); pop(q(v, "old"), seg(t, L(61) + .1, L(61) + .4));
+  const s = seg(t, P(61, .55), P(61, .75)); q(v, "strike").style.strokeDasharray = "960"; q(v, "strike").style.strokeDashoffset = 960 * (1 - s);
+  q(v, "old").style.opacity = t > P(61, .75) ? 1 - .5 * seg(t, P(61, .75), E(61)) : q(v, "old").style.opacity;
+  pop(q(v, "new"), seg(t, L(62) + .1, L(62) + .45));
+}, 4);
+
+// 当選の表と一意制約
+V(63, v => {
+  el(v, `<div class="abs mono" data-k="tn" style="left:330px;top:170px;font-size:44px;font-weight:700">当選の表（kiriban_winners）</div>`);
+  const cols = [["何回目のキリ番", 420], ["番号", 380], ["受け取りコード", 460]];
+  let x = 330;
+  cols.forEach(([c, w], i) => {
+    el(v, `<div class="abs center" data-k="hd${i}" style="left:${x}px;top:250px;width:${w}px;height:100px;border:4px solid var(--ink);background:${i === 0 ? "var(--acc-t)" : "#E5E7EB"};font-size:38px;font-weight:700">${c}</div>`);
+    [["1", "1,000,003", "X7K2-…"], ["2", "", ""], ["3", "", ""]].forEach((r, j) =>
+      el(v, `<div class="abs mono center" data-k="c${i}${j}" style="left:${x}px;top:${346 + j * 96}px;width:${w}px;height:100px;border:4px solid var(--ink);background:#fff;font-size:40px;font-weight:700;color:${j === 0 ? "var(--ink)" : "var(--line)"}">${r[i] || "—"}</div>`));
+    x += w - 4;
+  });
+  el(v, `<div class="abs" data-k="uq" style="left:330px;top:250px;width:420px;height:388px;border-radius:12px;box-shadow:0 0 0 10px var(--acc)"></div>`);
+  el(v, `<div class="abs" data-k="ul" style="left:330px;top:680px;width:1300px;font-size:46px;font-weight:700"><span style="color:var(--acc)">同じ値の行は、2つ入れられない</span></div>`);
+  el(v, `<div class="abs center" data-k="name" style="left:330px;top:780px;width:500px;height:110px;border-radius:18px;background:var(--acc);color:#fff;font-size:56px;font-weight:700">一意制約</div>`);
+}, (v, t) => {
+  show(q(v, "tn"), seg(t, L(63) + .05, L(63) + .35));
+  for (let i = 0; i < 3; i++) { show(q(v, "hd" + i), seg(t, L(63) + .2 + i * .1, L(63) + .5 + i * .1)); for (let j = 0; j < 3; j++) show(q(v, `c${i}${j}`), seg(t, L(63) + .4 + j * .1, L(63) + .7 + j * .1)); }
+  q(v, "uq").style.opacity = seg(t, P(63, .5), P(63, .65)); show(q(v, "ul"), seg(t, P(63, .6), P(63, .75)));
+  pop(q(v, "name"), seg(t, L(64) + .1, L(64) + .4));
+}, 4);
+
+// 3D: サーバーCが落ちても、1,000,003番が当選。2人目は弾かれる
+V(65, v => {
+  const p = panel3d(v, "winner");
+  el(p, `<div class="p3cap" data-k="title" style="left:0;right:0;top:130px;text-align:center;font-size:52px">当選の表に、入れるのは1人だけ</div>`);
+  ["A", "B", "C"].forEach((s, i) => el(p, `<div class="p3tag" data-k="sv${i}" style="border-color:#7fb0ff;color:#cfe0ff;transform:translate(-50%,-100%)">サーバー${s}</div>`));
+  ["1回目", "2回目", "3回目"].forEach((s, i) => el(p, `<div class="p3tag" data-k="sl${i}" style="border-color:#7fb0ff;color:#cfe0ff;transform:translate(-50%,-140%);font-size:26px">${s}</div>`));
+  el(p, `<div class="p3tag" data-k="tb" style="border-color:#E4572E;color:#ffb199;transform:translate(-50%,0)">当選の表</div>`);
+  el(p, `<div class="p3tag mono" data-k="n1" style="border-color:#7fb0ff;color:#cfe0ff;transform:translate(-50%,-100%)">1,000,003</div>`);
+  el(p, `<div class="p3tag mono" data-k="n2" style="border-color:#7fb0ff;color:#cfe0ff;transform:translate(-50%,-100%)">1,000,005</div>`);
+  el(p, `<div class="p3cap" data-k="won" style="left:0;right:0;top:880px;text-align:center;font-size:54px;color:#ffb199">1,000,003番が当選</div>`);
+  el(p, `<div class="p3cap" data-k="rej" style="left:0;right:0;top:880px;text-align:center;font-size:54px;color:#cfd5df">2人目は、何もせずに終わる</div>`);
+  el(p, `<div class="p3cap" data-k="both" style="left:0;right:0;top:860px;text-align:center;font-size:54px;color:#fff;line-height:1.4">0人も、2人も、<span style="color:#ffb199">1つの決まり</span>で防ぐ</div>`);
+}, (v, t) => {
+  use3d(v);
+  const ev = { down: L(65) + .2, go1: P(65, .3), hit1: P(65, .3) + 2.2, go2: L(66) + .4, hit2: L(66) + 2.4 };
+  const r = G3D.winner.draw(t, ev);
+  q(v, "title").style.opacity = seg(t, L(65), L(65) + .4);
+  r.servers.forEach((pos, i) => { tagAt(q(v, "sv" + i), pos); q(v, "sv" + i).style.opacity = seg(t, L(65) + .1, L(65) + .5) * (i === 2 ? 1 - .7 * seg(t, ev.down, ev.down + .6) : 1); });
+  r.slots.forEach((pos, i) => { tagAt(q(v, "sl" + i), pos); q(v, "sl" + i).style.opacity = seg(t, L(65) + .2, L(65) + .6); });
+  q(v, "sl0").style.borderColor = t > ev.hit1 ? "#E4572E" : "#7fb0ff"; q(v, "sl0").style.color = t > ev.hit1 ? "#ffb199" : "#cfe0ff";
+  tagAt(q(v, "tb"), r.table); q(v, "tb").style.opacity = seg(t, L(65) + .2, L(65) + .6);
+  tagAt(q(v, "n1"), r.d1); q(v, "n1").style.opacity = t > ev.go1 && t < ev.hit1 ? 1 : 0;
+  tagAt(q(v, "n2"), r.d2); q(v, "n2").style.opacity = t > ev.go2 ? 1 - .6 * seg(t, ev.hit2, ev.hit2 + .3) : 0;
+  q(v, "won").style.opacity = seg(t, ev.hit1 + .1, ev.hit1 + .4) * (1 - seg(t, ev.hit2, ev.hit2 + .3));
+  q(v, "rej").style.opacity = seg(t, ev.hit2 + .3, ev.hit2 + .6) * (1 - seg(t, L(67), L(67) + .3));
+  q(v, "both").style.opacity = seg(t, L(67) + .2, L(67) + .5);
+}, 4);
+
+// SQL: 行が返ってきた人だけ、おめでとう
+V(68, v => {
+  el(v, code("INSERT INTO kiriban_winners\nVALUES (1, 1000003, 'X7K2-…', now())\nON CONFLICT (kiriban) DO NOTHING\nRETURNING kiriban;", "c", 260, 150, 1400, 42));
+  el(v, chip("1,000,003番 → 1行返る → <span style='color:var(--acc)'>おめでとう！</span>", "r0", 260, 560, 1400, 120, "acc", 46));
+  el(v, chip("1,000,005番 → 0行 → 何もしない", "r1", 260, 710, 1400, 120, "gray", 46));
+  el(v, `<div class="abs" data-k="u" style="left:290px;top:${150 + 26 + 63 * 2}px;width:930px;height:66px;border-radius:10px;border:4px solid var(--acc)"></div>`);
+}, (v, t) => {
+  pop(q(v, "c"), seg(t, L(68) + .1, L(68) + .45)); q(v, "u").style.opacity = seg(t, P(68, .25), P(68, .4));
+  show(q(v, "r0"), seg(t, P(68, .5), P(68, .65))); show(q(v, "r1"), seg(t, P(68, .7), P(68, .85)));
+}, 4);
+
+// 第1章の「到着順でなくてよい」が、条件の横に来る
+V(69, v => {
+  el(v, `<div class="abs center" data-k="cond" style="left:260px;top:260px;width:1400px;height:260px;border-radius:24px;border:6px solid var(--acc);background:var(--acc-t);font-size:52px;font-weight:700;line-height:1.6"><div>番号が <span class="mono" style="color:var(--acc)">1,000,000 以上</span>で、<br>まだ当選者がいなければ当選を試す</div></div>`);
+  el(v, `<div class="abs center" data-k="tag" style="left:560px;top:620px;width:800px;height:120px;border-radius:18px;background:var(--acc);color:#fff;font-size:52px;font-weight:700">キリ番は、到着順でなくてよい</div>`);
+  el(v, noteAt("この確認がなければ、この条件は使えない", "n", 800));
+}, (v, t) => {
+  show(q(v, "cond"), seg(t, L(69) + .05, L(69) + .35));
+  const k = seg(t, L(69) + .3, P(69, .5)); q(v, "tag").style.opacity = k; q(v, "tag").style.transform = `translate(${(1 - k) * -700}px, ${(1 - k) * 200}px) rotate(${(1 - k) * -10}deg)`;
+  q(v, "n").style.opacity = seg(t, P(69, .55), P(69, .75));
+}, 4);
+
+// Redis が巻き戻る
+V(70, v => {
+  el(v, chip("Redis", "r", 760, 170, 400, 120, "blue", 52));
+  el(v, `<div class="abs mono center" data-k="n" style="left:660px;top:340px;width:600px;height:150px;border-radius:20px;background:#111827;color:#7CFF9B;font-size:90px;font-weight:700">1,000,012</div>`);
+  el(v, `<div class="abs" data-k="rs" style="left:1300px;top:370px;font-size:50px;font-weight:700;color:var(--acc)">再起動 ↺</div>`);
+  el(v, `<div class="abs" data-k="aof" style="left:260px;top:580px;width:1400px;text-align:center;font-size:44px;font-weight:700;line-height:1.6">書き込みをファイルに残す設定（AOF）でも、<br>毎秒書き出す設定なら、<span style="color:var(--acc)">最大1秒分</span>を失うことがある</div>`);
+  el(v, noteAt("Redis の公式ドキュメント（永続化）より", "src", 800, 160, 160, 30));
+}, (v, t) => {
+  pop(q(v, "r"), seg(t, L(70) + .1, L(70) + .4)); show(q(v, "n"), seg(t, L(70) + .2, L(70) + .5));
+  const back = seg(t, P(70, .55), P(70, .9));
+  const up = Math.floor(Math.max(0, Math.min(t, P(70, .5)) - L(70)) * 3);
+  q(v, "n").textContent = fmt(back > 0 ? lerp(1000006 + up, 1000002, back) : 1000006 + up);
+  q(v, "rs").style.opacity = seg(t, P(70, .45), P(70, .6));
+  show(q(v, "aof"), seg(t, L(71) + .1, L(71) + .45)); q(v, "src").style.opacity = seg(t, P(71, .6), P(71, .8));
+}, 4);
+
+// 同じ番号がもう一度出ても、表が止める
+V(72, v => {
+  el(v, `<div class="abs mono center" data-k="p" style="left:300px;top:360px;width:380px;height:130px;border-radius:18px;border:5px solid var(--blue);background:var(--blue-t);font-size:50px;font-weight:700;color:var(--blue)">1,000,003</div>`);
+  el(v, `<div class="abs note" data-k="ps" style="left:300px;top:510px;width:380px;text-align:center;font-size:32px">巻き戻って、もう一度出た番号</div>`);
+  el(v, `<div class="abs center" data-k="slot" style="left:1180px;top:300px;width:480px;height:250px;border-radius:20px;background:var(--acc);color:#fff;font-size:44px;font-weight:700;line-height:1.4"><div>1回目<br><span class="mono">1,000,003</span><br>（当選済み）</div></div>`);
+  svg(v, 1920, 1080, arrowSvg("M 700 425 L 1160 425", "ar", false, true));
+  el(v, `<div class="abs" data-k="x" style="left:880px;top:330px;font-size:110px;font-weight:700;color:var(--acc)">✕</div>`);
+  el(v, big("最後の砦は、表の<span style='color:var(--acc)'>一意制約</span>", "last", 700, 64));
+}, (v, t) => {
+  pop(q(v, "slot"), seg(t, L(72) + .1, L(72) + .4)); show(q(v, "p"), seg(t, L(72) + .15, L(72) + .45)); q(v, "ps").style.opacity = seg(t, L(72) + .3, L(72) + .6);
+  q(v, "ar").style.opacity = seg(t, P(72, .15), P(72, .25));
+  const b = seg(t, P(72, .25), P(72, .4)); q(v, "p").style.transform = `translateX(${Math.sin(Math.PI * b) * 280}px)`;
+  pop(q(v, "x"), seg(t, P(72, .32), P(72, .42)));
+  pop(q(v, "last"), seg(t, P(72, .6), P(72, .75)));
+}, 4);
+
+// ---------------------------------------------------------------- 6 まとめ
+V(73, v => {
+  el(v, `<div class="abs" data-k="a" style="left:260px;top:220px;width:1400px;height:200px;border-radius:24px;border:6px solid var(--blue);background:var(--blue-t)"></div>`);
+  el(v, `<div class="abs" data-k="a1" style="left:330px;top:280px;font-size:62px;font-weight:700;color:var(--gray)">足す</div>`);
+  svg(v, 1920, 1080, `<path data-k="st" d="M 320 320 L 470 320" stroke="var(--acc)" stroke-width="10"/>`);
+  el(v, `<div class="abs" data-k="a2" style="left:560px;top:280px;font-size:62px;font-weight:700;color:var(--blue)">→　番号を配る</div>`);
+  el(v, `<div class="abs" data-k="b" style="left:260px;top:500px;width:1400px;height:200px;border-radius:24px;border:6px solid var(--acc);background:var(--acc-t)"></div>`);
+  el(v, `<div class="abs" data-k="b1" style="left:330px;top:560px;font-size:62px;font-weight:700">最後は、<span style="color:var(--acc)">表の決まり</span>で1人に決める</div>`);
+  for (let i = 0; i < 6; i++) el(v, `<div class="abs mono center" data-k="t${i}" style="left:${330 + i * 210}px;top:780px;width:180px;height:90px;border-radius:12px;border:4px solid var(--blue);background:#fff;color:var(--blue);font-size:30px;font-weight:700">${fmt(999998 + i)}</div>`);
+}, (v, t) => {
+  pop(q(v, "a"), seg(t, L(73) + .1, L(73) + .4)); q(v, "a1").style.opacity = seg(t, L(73) + .2, L(73) + .5);
+  for (let i = 0; i < 6; i++) { const k = seg(t, P(73, .4) + i * .35, P(73, .4) + i * .35 + .3); pop(q(v, "t" + i), k); }
+  q(v, "st").style.strokeDasharray = "150"; q(v, "st").style.strokeDashoffset = 150 * (1 - seg(t, L(74) + .1, L(74) + .4));
+  show(q(v, "a2"), seg(t, L(74) + .3, L(74) + .6));
+  pop(q(v, "b"), seg(t, P(74, .5), P(74, .65))); q(v, "b1").style.opacity = seg(t, P(74, .55), P(74, .7));
+  const hit = t > P(74, .6); q(v, "t2").style.background = hit ? "var(--acc)" : "#fff"; q(v, "t2").style.color = hit ? "#fff" : "var(--blue)"; q(v, "t2").style.borderColor = hit ? "var(--acc)" : "var(--blue)";
+});
+
+// つかみの回収: 踏み逃げだけは防げない
+V(75, v => {
+  el(v, homepageHtml("hp", 410, 130));
+  el(v, `<div class="abs center" data-k="kb" style="left:560px;top:810px;width:800px;height:110px;border-radius:16px;background:var(--acc);color:#fff;font-size:56px;font-weight:700;transform:rotate(-3deg)">キリ番踏み逃げ禁止</div>`);
+  el(v, `<div class="abs" data-k="ring" style="left:540px;top:790px;width:840px;height:150px;border-radius:24px;box-shadow:0 0 0 14px var(--acc-t)"></div>`);
+  el(v, `<div class="abs" data-k="sys" style="left:1400px;top:810px;width:500px;font-size:46px;font-weight:700;color:var(--acc);line-height:1.4">これだけは、<br>システムでは防げない</div>`);
+  el(v, `<div class="abs" data-k="ok" style="left:60px;top:330px;width:330px;font-size:50px;font-weight:700;color:var(--blue);line-height:1.4">2人にも、<br>0人にも<br>出さない</div>`);
+  el(v, `<div class="abs" data-k="cr" style="left:0;right:0;top:980px;text-align:center;font-size:28px;font-weight:700;color:var(--gray)">BGM：「昼下がり気分」KK（OpenTracks）</div>`);
+}, (v, t) => {
+  show(q(v, "hp"), seg(t, L(75) + .05, L(75) + .35)); q(v, "hp-cnt").textContent = "1000000";
+  q(v, "hp-cnt").style.color = "#FFB199"; q(v, "hp-cnt").style.boxShadow = "0 0 0 10px var(--acc)";
+  pop(q(v, "kb"), seg(t, L(75) + .2, L(75) + .5));
+  if (t > L(75) + .5 && t < L(76)) q(v, "hp-cnt").style.boxShadow = `0 0 0 ${10 + 10 * Math.abs(Math.sin((t - L(75)) * 3))}px var(--acc)`;
+  show(q(v, "ok"), seg(t, P(75, .4), P(75, .55)) * (1 - seg(t, L(76), L(76) + .3)));
+  q(v, "ring").style.opacity = seg(t, P(76, .4), P(76, .5)); show(q(v, "sys"), seg(t, P(76, .45), P(76, .6)));
+  q(v, "cr").style.opacity = seg(t, L(77), L(77) + .5);
+});
+
+// ---------- 初期化 ----------
+function init(data) {
+  D = data;
+  const root = document.getElementById("views");
+  VIEWS.sort((a, b) => a.from - b.from);
+  VIEWS.forEach((w, i) => { w.el = el(root, `<div class="view"></div>`); w.build(w.el); w.next = VIEWS[i + 1] ? VIEWS[i + 1].from : null; });
+  // .center（横並びのflex）の直下に<br>があると、行が横に並んでしまう。中身を1つのdivに包んで普通の改行にする
+  document.querySelectorAll("#views .center").forEach(e => {
+    if ([...e.childNodes].some(n => n.nodeName === "BR")) { const w = document.createElement("div"); while (e.firstChild) w.appendChild(e.firstChild); e.appendChild(w); }
+  });
+  return VIEWS.length;
+}
+
+// ---------- 2Dの場面を画面いっぱいに広げる ----------
+// 字幕を出さないので、ヘッダーの下〜画面の下端まで使える。場面ごとに「実際に見えている中身の範囲」を測り、
+// その範囲が FIT の枠に収まる最大の倍率で拡大して、枠の中央に置く（場面ごとに座標を手で直さなくて済む）
+const FIT = { x0: 72, x1: 1848, y0: 116, y1: 1036, max: 1.45 };
+function visibleOpacity(e, root) { let o = 1; for (let n = e; n && n !== root; n = n.parentNode) { if (n.nodeType !== 1) continue; const cs = getComputedStyle(n); if (cs.display === "none" || cs.visibility === "hidden") return 0; o *= +cs.opacity; } return o; }
+function visibleBox(v) {
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  const add = (r, m = 0) => { if (r.width < 1 && r.height < 1) return; b.x0 = Math.min(b.x0, r.left - m); b.y0 = Math.min(b.y0, r.top - m); b.x1 = Math.max(b.x1, r.right + m); b.y1 = Math.max(b.y1, r.bottom + m); };
+  // SVGの図形（線の太さは含まれないので少し余白を足す）
+  v.querySelectorAll("path,circle,ellipse,rect,line,polyline,polygon,text,image").forEach(e => { if (visibleOpacity(e, v) > .05) add(e.getBoundingClientRect(), 8); });
+  // HTMLの文字（要素の箱ではなく、文字そのものの範囲）
+  const w = document.createTreeWalker(v, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode());) { if (!n.textContent.trim() || n.parentNode.closest("svg")) continue; if (visibleOpacity(n.parentNode, v) <= .05) continue; const r = document.createRange(); r.selectNodeContents(n); [...r.getClientRects()].forEach(x => add(x)); }
+  // 枠線や背景のあるHTMLの箱（カードなど）
+  v.querySelectorAll("*").forEach(e => { if (e.closest("svg")) return; const cs = getComputedStyle(e); const deco = parseFloat(cs.borderTopWidth) > 0 || (cs.backgroundColor !== "rgba(0, 0, 0, 0)" && cs.backgroundColor !== "transparent") || cs.backgroundImage !== "none"; if (deco && visibleOpacity(e, v) > .05) add(e.getBoundingClientRect(), parseFloat(cs.boxShadow.match(/(\d+)px\s+[^,]*$/)?.[1] || 0)); });
+  return b;
+}
+function fitView(w) {
+  if (w.fit !== undefined) return;
+  w.fit = null;
+  if (w.el.querySelector(".panel3d")) return;          // 3Dはパネル自体が全面なので拡大しない
+  const v = w.el, s = w.from === 0 ? 0 : L(w.from), n = w.next === null ? E(D.E.length - 1) + 1.5 : L(w.next);
+  v.style.transform = ""; v.style.display = "block";
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (let k = 0; k <= 16; k++) { const t = lerp(s + .35, n - .05, k / 16); w.draw(v, t); const x = visibleBox(v); b.x0 = Math.min(b.x0, x.x0); b.y0 = Math.min(b.y0, x.y0); b.x1 = Math.max(b.x1, x.x1); b.y1 = Math.max(b.y1, x.y1); }
+  if (!isFinite(b.x0)) return;
+  const k = Math.min((FIT.x1 - FIT.x0) / (b.x1 - b.x0), (FIT.y1 - FIT.y0) / (b.y1 - b.y0), FIT.max);
+  const tx = (FIT.x0 + FIT.x1) / 2 - k * (b.x0 + b.x1) / 2, ty = (FIT.y0 + FIT.y1) / 2 - k * (b.y0 + b.y1) / 2;
+  w.fit = { k, tx, ty, box: b };
+  v.style.transformOrigin = "0 0"; v.style.transform = `translate(${tx}px, ${ty}px) scale(${k})`;
+}
+
+// 時刻 t に話している（または直前に話した）セリフの番号
+function lastLineBefore(t) { let idx = -1; D.L.forEach((s, i) => { if (s <= t + 1e-6) idx = i; }); return idx; }
+
+// ---------- 1コマ描く ----------
+function setT(t) {
+  let crumb = -1, dark = false;
+  for (const w of VIEWS) {
+    const s = w.from === 0 ? -1 : L(w.from), n = w.next === null ? Infinity : L(w.next);
+    const fadeIn = w.from === 0 ? seg(t, 0, .6) : seg(t, s - .05, s + .3);
+    const fadeOut = n === Infinity ? 0 : seg(t, n - .05, n + .3);   // 最後の画面は消さない（Infinity-Infinity=NaN になるのを避ける）
+    const op = fadeIn * (1 - fadeOut);
+    const on = op > 0.001;
+    if (on) fitView(w);
+    w.el.style.opacity = op; w.el.style.display = on ? "block" : "none";
+    if (on) w.draw(w.el, t);
+    if (t >= s && t < n) { crumb = w.crumb; dark = !!w.el.querySelector(".panel3d"); }
+  }
+  document.body.classList.toggle("dark", dark);
+  const cr = document.getElementById("crumb");
+  cr.style.opacity = crumb >= 0 ? 1 : 0;
+  [...cr.children].forEach((s, i) => s.classList.toggle("on", i === crumb));
+
+  // 字幕（#sub は display:none で出していない。出したくなったら CSS の display:none を外す）
+  const i = lastLineBefore(t), sub = document.getElementById("sub");
+  if (i < 0 || t > D.E[D.E.length - 1] + .6) { sub.style.opacity = 0; return; }
+  sub.style.opacity = 1;
+  const who = D.who[i], color = SPEAKER_COLOR[who] || "var(--gray)";
+  sub.querySelector(".name").textContent = D.names[who] || who;
+  sub.querySelector(".name").style.background = color;
+  sub.style.borderColor = color;
+  sub.querySelector(".text").textContent = D.texts[i];
+}
+</script>
+</body>
+</html>

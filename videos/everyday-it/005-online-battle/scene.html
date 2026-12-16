@@ -1,0 +1,884 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<script type="importmap">{"imports":{
+  "three": "../../../node_modules/three/build/three.module.js",
+  "three/addons/": "../../../node_modules/three/examples/jsm/"}}</script>
+<script type="module" src="scene3d.js"></script>
+<!--
+  動画の画面（雛形）。render.py が init(data) でデータを渡し、setT(秒) で1コマずつ描く。
+  画面の主役は映像。2人の会話は映像の説明に徹する。字幕は画面に出さない（audio/subtitles.srt をYouTubeの字幕として上げる）
+
+  - 画面（VIEWS）: 「何番目のセリフから表示するか(from)」と、組み立て(build)・描画(draw)の組。
+      V(from, build, draw, crumb) で足す。次の画面の from が来たら 0.35秒でクロスフェードして切り替わる。
+      時刻は L(i)=セリフiの開始, E(i)=終了, P(i,割合)=セリフiの途中 で書く。音声を作り直しても図が追従する。
+      セリフの番号は台本の「解:」「聞:」の行を上から 0, 1, 2… と数えたもの（audio/timeline.json の並び）
+  - 3Dの場面は scene3d.js。canvas をパネル（.panel3d）に入れて G3D.<場面>.draw(t, T3()) を呼ぶ
+  - 配置の決まり: 図は x120〜1800・y100〜860 に描けば、fitView() が場面ごとに画面いっぱい（FIT の枠）へ自動で拡大する。
+    3Dのパネルは画面全体（1920x1080）。3Dの上の文字は、上のヘッダーを避けて top:110px より下に置く
+  - 動きはすべて t（秒）から計算する（同じ t なら毎回同じ絵になる。1コマずつ撮影するため）
+
+  見ている人を離さないための決まり（書き出す前に python render.py check で確かめる）
+  - 画面を真っ白にしない: 画面は L(from) で切り替わるので、見出しか主役の部品を1つ、L(from)+0.1〜0.5秒で出す。
+      細かい部品はセリフの途中（P(i, 0.5) など）から足してよいが、「最初に出す物」を P(...) にしない。
+      悪い例: show(q(v,"title"), seg(t, P(5,.5), P(5,.6)))  → セリフ5の前半、画面が空っぽになる
+      よい例: show(q(v,"title"), seg(t, L(5)+.1, L(5)+.5)); show(q(v,"detail"), seg(t, P(5,.5), P(5,.6)))
+  - 止めたままにしない: 5〜8秒に1回は何かが変わるようにする。話している言葉に合わせて箱を光らせる（.hl）、
+      数字を数え上げる、矢印を伸ばす、など。長いセリフは台本の側で2つに分けて、その間に変化を入れてもよい
+  - 「今日の順番」（章の一覧）を長く出さない: 1画面・5秒前後まで。章の位置は右上の道しるべ（#crumb）が毎回示すので、
+      つかみのあとに全章を1つずつ出す必要はない
+  - 小さい文字を作らない: スマホで見られる。fitView() で拡大される前の大きさで、本文は36px以上、出典などの補足も26px以上
+-->
+<style>
+  :root { --ink:#1F2937; --gray:#6B7280; --line:#C9CED6; --acc:#E4572E; --acc-t:#FDECE7; --blue:#2F6FB0; --blue-t:#E8F0FA;
+          --green:#2E8B57; --green-t:#E6F4EC; --bg:#F7F8FA; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { width:1920px; height:1080px; overflow:hidden; background:var(--bg); font-family:"Noto Sans CJK JP","Noto Sans JP",sans-serif; color:var(--ink); }
+  .mono { font-family:"DejaVu Sans Mono","Noto Sans CJK JP",monospace; }
+  .view { position:absolute; inset:0; opacity:0; }
+  .abs { position:absolute; }
+  .center { display:flex; align-items:center; justify-content:center; text-align:center; }
+  .h1 { position:absolute; left:0; right:0; top:120px; text-align:center; font-size:58px; font-weight:700; }
+  .card { position:absolute; background:#fff; border:4px solid var(--ink); border-radius:24px; font-weight:700; }
+  .hl { border-color:var(--acc) !important; box-shadow:0 0 0 10px var(--acc-t); }
+  .note { font-size:28px; color:var(--gray); font-weight:700; }
+  .pill { display:inline-block; padding:4px 18px; border-radius:999px; font-size:24px; font-weight:700; color:#fff; }
+  /* 章タイトルと道しるべ（今どの章かを右上に出す。V の4つ目の引数 crumb で光らせる番号を指定） */
+  #chapter { position:absolute; left:56px; top:40px; font-size:30px; font-weight:700; color:var(--gray); letter-spacing:.04em; }
+  #crumb { position:absolute; right:48px; top:36px; display:flex; gap:10px; }
+  #crumb span { font-size:22px; font-weight:700; padding:6px 16px; border-radius:999px; background:#fff; border:2px solid var(--line); color:var(--gray); }
+  #crumb span.on { background:var(--acc); border-color:var(--acc); color:#fff; }
+  /* 字幕（画面には出さない。出したくなったら display:none を外す） */
+  #sub { display:none; position:absolute; left:240px; right:240px; bottom:44px; min-height:128px; background:#fff; border:3px solid var(--line);
+         border-radius:20px; padding:20px 34px 22px; font-size:38px; line-height:1.45; font-weight:700; }
+  #sub .name { position:absolute; top:-24px; left:26px; font-size:24px; color:#fff; padding:3px 18px; border-radius:999px; }
+  /* 3Dのパネル（画面全体。大きさは scene3d.js の W, H と同じ）。上のヘッダーは3Dの上に重なる */
+  .panel3d { position:absolute; left:0; top:0; width:1920px; height:1080px; overflow:hidden; background:#070d1c; }
+  body.dark #chapter { color:#9aa7bd; }
+  .panel3d canvas { display:block; }
+  .p3cap { position:absolute; font-weight:700; color:#fff; text-shadow:0 2px 10px rgba(0,0,0,.6); }
+  .p3tag { position:absolute; font-weight:700; font-size:30px; padding:6px 18px; border-radius:12px; background:rgba(7,13,28,.75); border:2px solid; white-space:nowrap; }
+  /* 動画005: フレームの表のマス・動く点・照準 */
+  .cellx { border:4px solid var(--line); background:#fff; border-radius:16px; font-size:40px; font-weight:700; }
+  .cellx.acc { border-color:var(--acc); background:var(--acc-t); }
+  .cellx.blue { border-color:var(--blue); background:var(--blue-t); }
+  .cellx.guess { border:4px dashed var(--gray); background:#F9FAFB; color:var(--gray); }
+  .cellx.ghost { border:4px dashed var(--acc); background:#fff; color:var(--acc); }
+  .cellx.empty { border-color:transparent; background:transparent; }
+  .dot { position:absolute; width:34px; height:34px; margin:-17px 0 0 -17px; border-radius:50%; background:var(--acc); opacity:0; }
+  .dot.bl { background:var(--blue); }
+  .xh { border:6px solid var(--acc); border-radius:50%; }
+  .xh::before, .xh::after { content:""; position:absolute; background:var(--acc); }
+  .xh::before { left:56px; top:-18px; width:6px; height:154px; }
+  .xh::after { top:56px; left:-18px; height:6px; width:154px; }
+</style>
+</head>
+<body>
+<svg id="defs" width="0" height="0" style="position:absolute"><defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#6B7280"/></marker>
+  <marker id="ahA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#E4572E"/></marker></defs></svg>
+<div id="views"></div>
+<div id="chapter">オンライン対戦の仕組み</div>
+<div id="crumb"><span>遅れ</span><span>つなぎ方</span><span>ボタン</span><span>予想</span><span>サーバー</span></div>
+<div id="sub"><span class="name"></span><span class="text"></span></div>
+
+<script>
+const FPS = 30;
+let D = null;
+// 字幕の色（話者の記号ごと。voices.json の記号と合わせる）
+const SPEAKER_COLOR = { "解": "var(--blue)", "聞": "var(--acc)" };
+
+// ---------- 小道具 ----------
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ease = x => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const seg = (t, a, b) => ease((t - a) / (b - a));       // a秒〜b秒で 0→1 に変わる（なめらかに）
+const lerp = (a, b, k) => a + (b - a) * k;
+function rng(seed) { return () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; }; }
+const L = i => D.L[i], E = i => D.E[i], P = (i, f) => D.L[i] + (D.E[i] - D.L[i]) * f;
+// 出現: 不透明度と、下からふわっと / 拡大しながら
+function show(e, k, dy = 24) { e.style.opacity = k; e.style.transform = `translateY(${(1 - k) * dy}px)`; }
+function pop(e, k) { e.style.opacity = k; e.style.transform = `scale(${0.85 + 0.15 * k})`; }
+// 要素を作る
+function el(parent, html) { const w = document.createElement("div"); w.innerHTML = html.trim(); const e = w.firstChild; parent.appendChild(e); return e; }
+function svg(parent, w, h, inner) { return el(parent, `<svg class="abs" style="left:0;top:0" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${inner}</svg>`); }
+const q = (v, k) => v.querySelector(`[data-k="${k}"]`);
+const qa = (v, k) => [...v.querySelectorAll(`[data-k="${k}"]`)];
+// 矢印（先端の部品は <body> 直下の svg#defs に1つだけ置く。同じidが複数あると、非表示の画面の定義が使われて先端が消えるため）
+const arrowSvg = (d, key, acc = false, dash = false) =>
+  `<path data-k="${key}" d="${d}" stroke="${acc ? "var(--acc)" : "var(--gray)"}" stroke-width="6" fill="none" ${dash ? 'stroke-dasharray="14 10"' : ""} marker-end="url(#${acc ? "ahA" : "ah"})"/>`;
+
+// ---------- 画面の定義 ----------
+const VIEWS = [];
+function V(from, build, draw, crumb = -1) { VIEWS.push({ from, build, draw, crumb }); }
+
+// 3Dのパネル（canvas は scene3d.js が作ったものを入れる）
+function panel3d(v, key) { const p = el(v, `<div class="panel3d"></div>`); p.appendChild(G3D[key].canvas); v.p3 = { p, key }; return p; }
+function use3d(v) { const c = G3D[v.p3.key].canvas; if (c.parentNode !== v.p3.p) v.p3.p.insertBefore(c, v.p3.p.firstChild); }
+const T3 = () => ({ L, E, P });
+// 3Dの上に重ねるラベル。pos は toPanel() の結果（パネル内の座標）
+function tagAt(e, pos, dx = 0, dy = 0) { e.style.left = (pos.x + dx) + "px"; e.style.top = (pos.y + dy) + "px"; }
+
+// ===== 動画005の画面 =====
+// 色の意味: オレンジ = 自分・自分の入力、青 = 相手・サーバーの正解、点線 = 予想
+
+// 点を (x1,y1)→(x2,y2) の k の位置に置く（k が 0か1 のときは隠す）
+// 複数の要素をまとめて足す（el は最初の1つしか足さないため）
+function elAll(parent, html) { const w = document.createElement("div"); w.innerHTML = html.trim(); [...w.children].forEach(c => parent.appendChild(c)); }
+function dotAt(e, x1, y1, x2, y2, k, vis = true) {
+  e.style.left = lerp(x1, x2, k) + "px"; e.style.top = lerp(y1, y2, k) + "px";
+  e.style.opacity = vis && k > .001 && k < .999 ? 1 : 0;
+}
+const lin = (t, a, b) => clamp((t - a) / (b - a));          // a〜b秒で 0→1（等速）
+const big = (txt, k, top, size = 80, color = "var(--ink)") =>
+  `<div class="abs center" data-k="${k}" style="left:160px;right:160px;top:${top}px;font-size:${size}px;font-weight:700;line-height:1.35;color:${color}">${txt}</div>`;
+const noteAt = (txt, k, top, left = 160, right = 160) =>
+  `<div class="note abs center" data-k="${k}" style="left:${left}px;right:${right}px;top:${top}px;line-height:1.5">${txt}</div>`;
+
+// 0 つかみ: 0.1秒の比較
+V(0, v => {
+  el(v, `<div class="card center" data-k="a" style="left:180px;top:250px;width:700px;height:380px;flex-direction:column;gap:18px">
+    <div style="font-size:44px;color:var(--gray)">Webのシステム</div>
+    <div style="font-size:96px">0.1<span style="font-size:52px">秒</span></div>
+    <div style="font-size:44px;color:var(--green)">返ってくれば速い ✓</div></div>`);
+  el(v, `<div class="card center" data-k="b" style="left:1040px;top:250px;width:700px;height:380px;flex-direction:column;gap:18px;border-color:var(--acc)">
+    <div style="font-size:44px;color:var(--gray)">対戦ゲーム</div>
+    <div style="font-size:96px;color:var(--acc)">0.1<span style="font-size:52px">秒</span></div>
+    <div style="font-size:44px;color:var(--acc)">遅れて見えたら、よけられない</div></div>`);
+  el(v, big("遠くの人と遊んでも、遅れを感じない？", "q", 690, 56));
+}, (v, t) => {
+  show(q(v, "a"), seg(t, .2, .6));
+  pop(q(v, "b"), seg(t, L(1) + .1, L(1) + .5));
+  show(q(v, "q"), seg(t, L(2) + .1, L(2) + .5));
+});
+
+// 3 遅れは隠している
+V(3, v => {
+  el(v, big("遅れは、なくなっていない", "a", 300, 88));
+  el(v, big("見えないように、<span style='color:var(--acc)'>隠している</span>", "b", 470, 88));
+}, (v, t) => {
+  pop(q(v, "a"), seg(t, L(3) + .1, L(3) + .45));
+  pop(q(v, "b"), seg(t, P(3, .5), P(3, .65)));
+  q(v, "b").style.transform += ` scale(${1 + .06 * Math.sin(Math.PI * clamp((t - L(4)) / .6))})`;
+});
+
+// 5 道しるべ（5秒前後）
+const STEPS = ["遅れ", "つなぎ方", "ボタン", "予想", "サーバー"];
+V(5, v => {
+  STEPS.forEach((s, i) => {
+    el(v, `<div class="card center" data-k="s${i}" style="left:${150 + i * 330}px;top:420px;width:290px;height:150px;font-size:48px">${s}</div>`);
+    if (i < 4) svg(v, 1920, 1080, arrowSvg(`M ${445 + i * 330} 495 L ${475 + i * 330} 495`, "ar" + i));
+  });
+}, (v, t) => {
+  STEPS.forEach((s, i) => {
+    pop(q(v, "s" + i), seg(t, L(5) + .1 + i * .25, L(5) + .45 + i * .25));
+    q(v, "s" + i).classList.toggle("hl", t > L(5) + .3 + i * .25 && t < L(5) + .8 + i * .25);
+    if (i < 4) q(v, "ar" + i).style.opacity = seg(t, L(5) + .3 + i * .25, L(5) + .5 + i * .25);
+  });
+});
+
+// 6 光ファイバー
+V(6, v => {
+  el(v, `<div class="abs" data-k="fiber" style="left:200px;top:330px;width:1520px;height:90px;border-radius:45px;background:#EEF2F7;border:4px solid var(--line)"></div>`);
+  for (let i = 0; i < 3; i++) el(v, `<div class="abs" data-k="p${i}" style="top:351px;width:160px;height:48px;border-radius:24px;background:linear-gradient(90deg,rgba(228,87,46,0),var(--acc));"></div>`);
+  el(v, `<div class="abs note" data-k="fl" style="left:200px;top:260px;font-size:36px;color:var(--ink)">光ファイバー（ガラスの中を光が走る）</div>`);
+  el(v, big("1,000kmで、往復およそ<span style='color:var(--acc)'>10ミリ秒</span>", "a", 500, 80));
+  el(v, noteAt("TeleGeography（海底ケーブルなどの調査会社）の目安。物理で決まる下限", "n", 640));
+}, (v, t) => {
+  show(q(v, "fiber"), seg(t, .0, .3), 0); show(q(v, "fl"), seg(t, L(6) + .1, L(6) + .5));
+  for (let i = 0; i < 3; i++) {
+    const k = ((t - L(6)) / 2.2 + i / 3) % 1;
+    const e = q(v, "p" + i); e.style.left = (200 + k * 1360) + "px"; e.style.opacity = t > L(6) + .1 ? Math.sin(Math.PI * k) : 0;
+  }
+  pop(q(v, "a"), seg(t, L(8) + .1, L(8) + .5));
+  show(q(v, "n"), seg(t, P(8, .5), P(8, .65)));
+}, 0);
+
+// 9 東京からの距離 → ミリ秒 → フレーム
+const CITIES = [["大阪", "約400km", 4.0], ["シンガポール", "約5,300km", 53.2], ["ロサンゼルス", "約8,800km", 88.1], ["サンパウロ", "約18,500km", 185.3]];
+const BX = 470, PXMS = 1050 / 185.3, BY = 220, RH = 140, FRAME = 16.667;
+V(9, v => {
+  el(v, `<div class="abs" data-k="ttl" style="left:160px;top:120px;font-size:44px;font-weight:700">東京からの往復時間（直線距離で計算した下限）</div>`);
+  for (let i = 1; i <= 11; i++) el(v, `<div class="abs" data-k="g${i}" style="left:${BX + i * FRAME * PXMS}px;top:${BY - 6}px;height:${RH * 4}px;border-left:4px dashed #E9B9A6"></div>`);
+  el(v, `<div class="abs" data-k="z" style="left:${BX + 100 * PXMS}px;top:${BY - 40}px;height:${RH * 4 + 40}px;border-left:5px solid var(--blue)"></div>`);
+  el(v, `<div class="abs" data-k="zl" style="left:${BX + 100 * PXMS + 14}px;top:${BY - 44}px;font-size:32px;font-weight:700;color:var(--blue)">0.1秒</div>`);
+  CITIES.forEach(([n, km, ms], i) => {
+    const y = BY + i * RH;
+    el(v, `<div class="abs" data-k="lab${i}" style="left:160px;top:${y + 4}px;width:300px"><div style="font-size:42px;font-weight:700">${n}</div><div class="note">${km}</div></div>`);
+    el(v, `<div class="abs" data-k="ext${i}" style="left:${BX}px;top:${y + 20}px;height:70px;border-radius:0 14px 14px 0;border:4px dashed var(--acc);background:#fff"></div>`);
+    el(v, `<div class="abs" data-k="bar${i}" style="left:${BX}px;top:${y + 20}px;height:70px;border-radius:0 14px 14px 0;background:var(--acc)"></div>`);
+    el(v, `<div class="abs" data-k="val${i}" style="left:${BX + Math.max(ms * PXMS, 10) + 24}px;top:${y + 8}px;white-space:nowrap">
+      <div style="font-size:40px;font-weight:700">${Math.round(ms)}ミリ秒</div>
+      <div data-k="fr${i}" style="font-size:34px;font-weight:700;color:var(--acc)">${(ms / FRAME).toFixed(1)}フレーム</div></div>`);
+  });
+  el(v, `<div class="abs" data-k="hl" style="left:140px;top:${BY + 2 * RH - 6}px;width:1660px;height:124px;border:6px solid var(--acc);border-radius:24px"></div>`);
+  el(v, `<div class="abs" data-k="fbadge" style="left:1250px;top:110px;font-size:44px;font-weight:700;color:var(--acc);border:4px solid var(--acc);background:#fff;padding:6px 24px;border-radius:16px">1フレーム ＝ 約16.7ミリ秒</div>`);
+  el(v, `<div class="abs" data-k="five" style="left:1210px;top:${BY + 2 * RH + 24}px;font-size:44px;font-weight:700;color:#fff;background:var(--acc);padding:6px 26px;border-radius:999px">5フレーム以上ずれる</div>`);
+  el(v, `<div class="abs note" data-k="gn" style="left:${BX}px;top:${BY + RH * 4 + 10}px;font-size:32px">点線の1マス ＝ 1フレーム（約16.7ミリ秒）</div>`);
+  el(v, `<div class="abs note" data-k="en" style="left:${BX}px;top:${BY + RH * 4 + 10}px;font-size:32px;color:var(--acc)">点線の部分: 実際はケーブルの回り道や途中の機械で、もっと遅い</div>`);
+}, (v, t) => {
+  show(q(v, "ttl"), seg(t, L(9) + .1, L(9) + .5));
+  const at = [L(9) + .3, P(9, .3), P(9, .6), P(9, .85)];
+  CITIES.forEach(([n, km, ms], i) => {
+    show(q(v, "lab" + i), seg(t, at[i] - .2, at[i] + .2));
+    const w = Math.max(ms * PXMS, 10);
+    q(v, "bar" + i).style.width = w * seg(t, at[i], at[i] + .7) + "px";
+    q(v, "ext" + i).style.width = w * (1 + .45 * seg(t, L(10) + .2 + i * .1, L(10) + 1 + i * .1)) + "px";
+    q(v, "ext" + i).style.opacity = t > L(10) && t < L(12) ? 1 : 0;
+    show(q(v, "val" + i), seg(t, at[i] + .5, at[i] + .8));
+    const ek = t > L(10) && t < L(12) ? seg(t, L(10) + .2 + i * .1, L(10) + 1 + i * .1) : 0;
+    q(v, "val" + i).style.left = (BX + w * (1 + .45 * ek) + 24) + "px";
+    q(v, "fr" + i).style.opacity = seg(t, P(12, .45) + i * .5, P(12, .45) + i * .5 + .3);
+  });
+  q(v, "en").style.opacity = t > L(10) && t < L(12) ? seg(t, P(10, .5), P(10, .65)) : 0;
+  q(v, "z").style.opacity = q(v, "zl").style.opacity = t > L(11) && t < L(12) + .2 ? seg(t, L(11) + .1, L(11) + .5) : 0;
+  for (let i = 1; i <= 11; i++) q(v, "g" + i).style.opacity = seg(t, L(12) + .1 + i * .05, L(12) + .4 + i * .05);
+  q(v, "gn").style.opacity = seg(t, L(12) + .5, L(12) + .9);
+  pop(q(v, "five"), seg(t, P(13, .45), P(13, .6)));
+  const fb = t > L(12) && t < L(13) ? seg(t, P(12, .3), P(12, .42)) : 0; pop(q(v, "fbadge"), fb);
+  const h = seg(t, L(13) + .1, L(13) + .5); q(v, "hl").style.opacity = h; q(v, "hl").style.transform = `scale(${1.03 - .03 * h})`;
+}, 0);
+
+// 14 10ミリ秒に気づく（Riot Games）
+V(14, v => {
+  el(v, big("<span style='color:var(--acc);font-size:150px'>10</span>ミリ秒の差に、人が気づく", "a", 260, 80));
+  el(v, noteAt("『VALORANT』を運営するRiot Gamesの社内テスト。20〜50ミリ秒の差が撃ち合いの勝敗を分けることが多かった", "n", 520, 220, 220));
+}, (v, t) => {
+  pop(q(v, "a"), seg(t, L(14) + .1, L(14) + .5));
+  show(q(v, "n"), seg(t, P(14, .55), P(14, .7)));
+}, 0);
+
+// 16 4フレームで反応が変わる（ストリートファイターV）
+V(16, v => {
+  el(v, big("ガード後の停止が <span style='color:var(--acc)'>4フレーム</span> 延びると", "a", 180, 68));
+  for (let i = 0; i < 4; i++) el(v, `<div class="card center" data-k="f${i}" style="left:${520 + i * 230}px;top:340px;width:190px;height:150px;font-size:48px">+${i + 1}</div>`);
+  el(v, big("反撃に、反応しやすくなる", "b", 540, 68));
+  el(v, noteAt("『ストリートファイターV』の調整の例（約0.07秒）", "n", 650));
+  el(v, big("遅れは0にできない → <span style='color:var(--acc)'>遅れがある前提</span>で作る", "c", 740, 60));
+}, (v, t) => {
+  show(q(v, "a"), seg(t, L(16) + .1, L(16) + .5));
+  for (let i = 0; i < 4; i++) { pop(q(v, "f" + i), seg(t, P(16, .25) + i * .35, P(16, .25) + i * .35 + .3)); q(v, "f" + i).classList.toggle("hl", t > P(16, .25) + i * .35 + .2); }
+  show(q(v, "b"), seg(t, P(16, .75), P(16, .9)));
+  show(q(v, "n"), seg(t, P(16, .8), P(16, .95)));
+  pop(q(v, "c"), seg(t, L(17) + .1, L(17) + .5));
+}, 0);
+
+// 18 つなぎ方は2つ
+V(18, v => {
+  svg(v, 1920, 1080, `
+    <line x1="960" y1="200" x2="960" y2="860" stroke="#C9CED6" stroke-width="4" data-k="div"/>
+    <line data-k="lcA" x1="290" y1="600" x2="440" y2="430" stroke="#6B7280" stroke-width="7"/>
+    <line data-k="lcB" x1="730" y1="600" x2="580" y2="430" stroke="#6B7280" stroke-width="7"/>
+    <line data-k="lpA" x1="1210" y1="600" x2="1360" y2="430" stroke="#9CA3AF" stroke-width="5" stroke-dasharray="14 12"/>
+    <line data-k="lpB" x1="1650" y1="600" x2="1500" y2="430" stroke="#9CA3AF" stroke-width="5" stroke-dasharray="14 12"/>
+    <line data-k="lpD" x1="1330" y1="660" x2="1530" y2="660" stroke="#E4572E" stroke-width="10"/>`);
+  el(v, `<div class="abs" data-k="tL" style="left:160px;top:180px;font-size:44px;font-weight:700">クライアント・サーバー方式</div>`);
+  el(v, `<div class="card center" data-k="srv" style="left:330px;top:300px;width:360px;height:130px;font-size:42px;flex-direction:column">ゲームサーバー<div class="note">試合を計算する</div></div>`);
+  el(v, `<div class="card center" data-k="cA" style="left:180px;top:600px;width:220px;height:120px;font-size:42px">端末A</div>`);
+  el(v, `<div class="card center" data-k="cB" style="left:620px;top:600px;width:220px;height:120px;font-size:42px">端末B</div>`);
+  el(v, `<div class="abs note" data-k="via" style="left:300px;top:760px;font-size:34px">試合中は必ずサーバー経由</div>`);
+  el(v, `<div class="abs" data-k="tR" style="left:1060px;top:180px;font-size:44px;font-weight:700">P2P方式</div>`);
+  el(v, `<div class="card center" data-k="mm" style="left:1220px;top:300px;width:420px;height:130px;font-size:40px;flex-direction:column;border-style:dashed;border-color:var(--gray)">マッチングサーバー<div class="note" data-k="nk">相手探しと連絡先の交換だけ</div></div>`);
+  el(v, `<div class="card center hl0" data-k="pA" style="left:1100px;top:600px;width:220px;height:120px;font-size:42px;border-color:var(--acc)">端末A</div>`);
+  el(v, `<div class="card center" data-k="pB" style="left:1540px;top:600px;width:220px;height:120px;font-size:42px;border-color:var(--acc)">端末B</div>`);
+  el(v, `<div class="abs" data-k="direct" style="left:1290px;top:740px;font-size:34px;font-weight:700;color:var(--acc)">試合中は直接（近道）</div>`);
+  el(v, `<div class="abs" data-k="nakodo" style="left:1660px;top:330px;font-size:40px;font-weight:700;color:var(--acc)">＝仲人</div>`);
+  el(v, `<div class="abs mono" data-k="addr" style="left:1080px;top:800px;font-size:32px;font-weight:700;line-height:1.4">連絡先 ＝ IPアドレス ＋ ポート番号<br><span style="color:var(--blue)">203.0.113.5 : 40001</span><span class="note">（説明用の例）</span><br><span data-k="addr2" style="font-size:28px;color:var(--gray)">↑ 住所　　　　 ↑ 窓口番号</span></div>`);
+  for (let i = 0; i < 4; i++) el(v, `<div class="dot ${i < 2 ? "bl" : ""}" data-k="d${i}"></div>`);
+  el(v, `<div class="dot bl" data-k="m0"></div>`); el(v, `<div class="dot bl" data-k="m1"></div>`);
+}, (v, t) => {
+  show(q(v, "tL"), seg(t, L(18) + .1, L(18) + .4)); show(q(v, "srv"), seg(t, L(18) + .2, L(18) + .5));
+  show(q(v, "cA"), seg(t, L(18) + .3, L(18) + .6)); show(q(v, "cB"), seg(t, L(18) + .35, L(18) + .65));
+  ["lcA", "lcB"].forEach(k => q(v, k).style.opacity = seg(t, L(18) + .5, L(18) + .9));
+  show(q(v, "via"), seg(t, P(18, .6), P(18, .75)));
+  const ph = t < L(18) + 1 ? -1 : ((t - L(18) - 1) % 2.4) / 2.4;
+  if (ph >= 0) { dotAt(q(v, "d0"), 290, 600, 440, 430, clamp(ph * 2)); dotAt(q(v, "d1"), 580, 430, 730, 600, clamp(ph * 2 - 1)); }
+  else { q(v, "d0").style.opacity = 0; q(v, "d1").style.opacity = 0; }
+  q(v, "div").style.opacity = seg(t, L(18) + .3, L(18) + .6);
+  show(q(v, "tR"), seg(t, L(19) + .1, L(19) + .4)); show(q(v, "mm"), seg(t, L(19) + .2, L(19) + .5));
+  show(q(v, "pA"), seg(t, L(19) + .3, L(19) + .6)); show(q(v, "pB"), seg(t, L(19) + .35, L(19) + .65));
+  ["lpA", "lpB"].forEach(k => q(v, k).style.opacity = seg(t, L(19) + .5, L(19) + .9));
+  q(v, "lpD").style.opacity = seg(t, P(19, .5), P(19, .7));
+  show(q(v, "direct"), seg(t, L(20) + .1, L(20) + .5));
+  const dim = 1 - .65 * seg(t, L(20) + .1, L(20) + .6);
+  ["tL", "srv", "cA", "cB", "via", "lcA", "lcB", "d0", "d1"].forEach(k => q(v, k).style.opacity = Math.min(parseFloat(q(v, k).style.opacity || 1), dim));
+  q(v, "lpD").style.strokeWidth = 10 + 6 * Math.max(0, Math.sin(Math.PI * clamp((t - L(20)) / .8)));
+  [2, 3].forEach((n, j) => {
+    const k = t < P(19, .6) ? -1 : ((t - P(19, .6) + j * .9) % 1.8) / 1.8;
+    if (k < 0) { q(v, "d" + n).style.opacity = 0; return; }
+    const r = clamp(k / .7); dotAt(q(v, "d" + n), j ? 1530 : 1330, 660, j ? 1330 : 1530, 660, r, k < .7);
+  });
+  pop(q(v, "nakodo"), seg(t, P(21, .6), P(21, .75)));
+  const ck = lin(t, P(21, .25), P(21, .55));
+  dotAt(q(v, "m0"), 1360, 430, 1210, 600, ck, t < L(22)); dotAt(q(v, "m1"), 1500, 430, 1650, 600, ck, t < L(22));
+  q(v, "mm").classList.toggle("hl", t > L(21) && t < L(22));
+  show(q(v, "addr"), seg(t, L(22) + .1, L(22) + .5)); q(v, "addr2").style.opacity = seg(t, P(22, .5), P(22, .65));
+}, 1);
+
+// 23 家のルーター（NAT）とホールパンチング（23〜32）
+const NY = 520;
+V(23, v => {
+  svg(v, 1920, 1080, `
+    <line data-k="wA" x1="350" y1="${NY}" x2="400" y2="${NY}" stroke="#6B7280" stroke-width="7"/>
+    <line data-k="wB" x1="1520" y1="${NY}" x2="1570" y2="${NY}" stroke="#6B7280" stroke-width="7"/>
+    <line data-k="net" x1="640" y1="${NY}" x2="1280" y2="${NY}" stroke="#C9CED6" stroke-width="7" stroke-dasharray="18 14"/>
+    <line data-k="sA" x1="520" y1="${NY - 60}" x2="840" y2="300" stroke="#9CA3AF" stroke-width="5" stroke-dasharray="14 12"/>
+    <line data-k="sB" x1="1400" y1="${NY - 60}" x2="1080" y2="300" stroke="#9CA3AF" stroke-width="5" stroke-dasharray="14 12"/>
+    <line data-k="tA" x1="520" y1="${NY + 60}" x2="840" y2="770" stroke="#9CA3AF" stroke-width="5" stroke-dasharray="14 12"/>
+    <line data-k="tB" x1="1400" y1="${NY + 60}" x2="1080" y2="770" stroke="#9CA3AF" stroke-width="5" stroke-dasharray="14 12"/>`);
+  el(v, `<div class="dot" data-k="f3"></div>`);   // 端末どうしの通信（箱の後ろを通す）
+  el(v, `<div class="abs note" data-k="netl" style="left:860px;top:${NY - 56}px">インターネット</div>`);
+  el(v, `<div class="card center" data-k="dA" style="left:140px;top:${NY - 60}px;width:210px;height:120px;font-size:42px">端末A</div>`);
+  el(v, `<div class="card center" data-k="rA" style="left:400px;top:${NY - 60}px;width:240px;height:120px;font-size:40px;flex-direction:column">ルーターA<div class="note">NAT</div></div>`);
+  el(v, `<div class="card center" data-k="rB" style="left:1280px;top:${NY - 60}px;width:240px;height:120px;font-size:40px;flex-direction:column">ルーターB<div class="note">NAT</div></div>`);
+  el(v, `<div class="card center" data-k="dB" style="left:1570px;top:${NY - 60}px;width:210px;height:120px;font-size:42px">端末B</div>`);
+  el(v, `<div class="abs" data-k="home" style="left:120px;top:${NY - 110}px;width:540px;height:240px;border:4px dashed #C9CED6;border-radius:28px"></div>`);
+  el(v, `<div class="abs note" data-k="homel" style="left:140px;top:${NY + 140}px;font-size:32px">家の中の機器 → まとめて1つの住所で外へ</div>`);
+  el(v, `<div class="card center" data-k="stun" style="left:760px;top:170px;width:400px;height:130px;font-size:38px;flex-direction:column">STUN・マッチング<div class="note">サーバー</div></div>`);
+  el(v, `<div class="card center" data-k="turn" style="left:760px;top:770px;width:400px;height:110px;font-size:36px;border-style:dashed">中継サーバー（TURN）</div>`);
+  el(v, `<div class="abs" data-k="xA" style="left:650px;top:${NY - 70}px;font-size:110px;font-weight:900;color:var(--acc);line-height:1">✕</div>`);
+  el(v, `<div class="abs" data-k="xB" style="left:1195px;top:${NY - 70}px;font-size:110px;font-weight:900;color:var(--acc);line-height:1">✕</div>`);
+  el(v, `<div class="abs" data-k="drop" style="left:600px;top:${NY + 70}px;font-size:36px;font-weight:700;color:var(--acc)">外から突然来た通信は捨てる</div>`);
+  el(v, `<div class="abs mono" data-k="adA" style="left:300px;top:${NY + 80}px;font-size:32px;font-weight:700;line-height:1.45">外から見た住所<br><span style="color:var(--acc)">203.0.113.5:40001</span></div>`);
+  el(v, `<div class="abs mono" data-k="adB" style="left:1290px;top:${NY + 80}px;font-size:32px;font-weight:700;line-height:1.45">外から見た住所<br><span style="color:var(--blue)">198.51.100.7:52000</span></div>`);
+  el(v, `<div class="abs" data-k="okA" style="left:400px;top:${NY - 130}px;font-size:36px;font-weight:700;color:var(--green)">✓ 返事として通す</div>`);
+  el(v, `<div class="abs" data-k="okB" style="left:1280px;top:${NY - 130}px;font-size:36px;font-weight:700;color:var(--green)">✓ 返事として通す</div>`);
+  ["ext", "ext2", "u1", "u2", "x1", "x2", "f1", "f2"].forEach((k, i) => el(v, `<div class="dot ${["ext", "ext2", "u1", "u2"].includes(k) ? "bl" : ""}" data-k="${k}"></div>`));
+}, (v, t) => {
+  ["dA", "rA", "rB", "dB"].forEach((k, i) => show(q(v, k), seg(t, L(23) + .1 + i * .08, L(23) + .45 + i * .08)));
+  ["wA", "wB", "net", "netl"].forEach(k => q(v, k).style.opacity = seg(t, L(23) + .3, L(23) + .6));
+  // 家の中をまとめる枠（24の間だけ）
+  const home = t > L(24) && t < L(25) + .3 ? seg(t, L(24) + .1, L(24) + .5) : 0;
+  q(v, "home").style.opacity = home; q(v, "homel").style.opacity = home;
+  // 外からの通信が捨てられる（25〜26）
+  const e1 = lin(t, L(25) + .3, P(25, .6)); dotAt(q(v, "ext"), 1270, NY, 650, NY, e1, t < L(27));
+  const e2 = lin(t, L(26) + .1, P(26, .5)); dotAt(q(v, "ext2"), 650, NY, 1270, NY, e2, t < L(27));
+  const drop = t < L(27);
+  q(v, "xA").style.opacity = drop ? seg(t, P(25, .6), P(25, .65)) : 0;
+  q(v, "xB").style.opacity = drop ? seg(t, P(26, .5), P(26, .55)) : 0;
+  q(v, "drop").style.opacity = drop ? seg(t, P(25, .65), P(25, .8)) : 0;
+  // ① STUN（27〜28）
+  show(q(v, "stun"), seg(t, L(27) + .1, L(27) + .5));
+  const sl = t < L(29) + 1.4 ? seg(t, L(27) + .3, L(27) + .6) : 1 - seg(t, P(30, .2), P(30, .4));
+  q(v, "sA").style.opacity = q(v, "sB").style.opacity = sl;
+  const up = lin(t, P(27, .45), P(27, .7)), dn = lin(t, P(27, .72), P(27, .97));
+  if (t < P(27, .71)) { dotAt(q(v, "u1"), 520, NY - 60, 840, 300, up); dotAt(q(v, "u2"), 1400, NY - 60, 1080, 300, up); }
+  else { dotAt(q(v, "u1"), 840, 300, 520, NY - 60, dn); dotAt(q(v, "u2"), 1080, 300, 1400, NY - 60, dn); }
+  const ad = t < P(32, .1) ? seg(t, P(27, .9), E(27)) : 0;
+  show(q(v, "adA"), ad); show(q(v, "adB"), ad);
+  q(v, "stun").classList.toggle("hl", t > L(28) && t < L(29));
+  // ② 住所の交換 ③ 同時に送る（29〜31）
+  const x1 = lin(t, L(29) + .1, L(29) + .7), x2 = lin(t, L(29) + .7, L(29) + 1.3);
+  if (t < L(29) + .7) { dotAt(q(v, "x1"), 520, NY - 60, 840, 300, x1); dotAt(q(v, "x2"), 1400, NY - 60, 1080, 300, x1); }
+  else { dotAt(q(v, "x1"), 1080, 300, 1400, NY - 60, x2); dotAt(q(v, "x2"), 840, 300, 520, NY - 60, x2); }
+  const s = lin(t, P(29, .6), E(29) + .2);
+  dotAt(q(v, "f1"), 650, NY, 1270, NY, s); dotAt(q(v, "f2"), 1270, NY, 650, NY, s);
+  const open = t > E(29) + .2;
+  ["rA", "rB"].forEach(k => { q(v, k).style.borderColor = open ? "var(--green)" : ""; q(v, k).style.background = open ? "#E6F4EC" : ""; });
+  q(v, "net").style.stroke = t > P(30, .5) ? "#2E8B57" : ""; q(v, "net").style.strokeDasharray = t > P(30, .5) ? "none" : "18 14";
+  pop(q(v, "okA"), seg(t, L(30) + .1, L(30) + .5)); pop(q(v, "okB"), seg(t, L(30) + .2, L(30) + .6));
+  const fl = (t - L(30) - .6) % 1.8;
+  if (t > L(30) + .6) dotAt(q(v, "f3"), 360, NY, 1560, NY, clamp(fl / 1.5), fl < 1.5); else q(v, "f3").style.opacity = 0;
+  // ④ TURN（32）
+  show(q(v, "turn"), seg(t, L(32) + .1, L(32) + .5));
+  q(v, "tA").style.opacity = q(v, "tB").style.opacity = seg(t, L(32) + .3, L(32) + .7);
+}, 1);
+
+// 33 何を送り合う？
+V(33, v => {
+  el(v, big("つながったあと、何を送り合う？", "h", 170, 66));
+  [["画面", 0], ["キャラクターの位置", 1], ["？", 2]].forEach(([s, i]) =>
+    el(v, `<div class="card center" data-k="c${i}" style="left:${160 + i * 540}px;top:400px;width:500px;height:220px;font-size:46px"><span data-k="w${i}">${s}</span><div class="abs" data-k="x${i}" style="right:-20px;top:-50px;font-size:120px;color:var(--acc);font-weight:900;line-height:1">✕</div></div>`));
+}, (v, t) => {
+  show(q(v, "h"), seg(t, L(33) + .1, L(33) + .5));
+  [0, 1, 2].forEach(i => pop(q(v, "c" + i), seg(t, L(33) + .3 + i * .2, L(33) + .6 + i * .2)));
+  q(v, "x0").style.opacity = seg(t, P(34, .25), P(34, .3)); q(v, "x1").style.opacity = seg(t, P(34, .6), P(34, .65));
+  q(v, "w0").style.color = t > P(34, .25) ? "var(--gray)" : ""; q(v, "w1").style.color = t > P(34, .6) ? "var(--gray)" : "";
+  q(v, "x2").style.opacity = 0;
+  q(v, "c2").classList.toggle("hl", t > P(34, .8));
+}, 1);
+
+// 35〜46 2台が同じゲームを計算する
+const INPUTS = ["→", "→", "→", "A", "A"];
+function lockPanels(v) {
+  const panel = (id, left, title) => `<div class="card" data-k="${id}" style="left:${left}px;top:200px;width:660px;height:470px;border-color:var(--acc);padding:24px 30px">
+    <div style="display:flex;justify-content:space-between;align-items:baseline"><span data-k="${id}t" style="font-size:44px">${title}</span><span class="note" data-k="${id}s" style="font-size:32px">乱数の種 42</span></div>
+    <div style="position:relative;margin-top:16px;height:200px;border-radius:18px;background:#F1F3F6;overflow:hidden">
+      <div class="abs" data-k="${id}me" style="top:100px;width:70px;height:70px;border-radius:35px;background:var(--acc)"></div>
+      <div class="abs" style="left:470px;top:88px;width:80px;height:92px;border-radius:18px;background:var(--blue)"></div>
+      <div class="abs" style="left:420px;top:20px;width:170px;height:20px;border-radius:10px;background:#DDE1E7;overflow:hidden"><div data-k="${id}hp" style="height:100%;width:100%;background:var(--green)"></div></div>
+      <div class="abs" data-k="${id}hn" style="left:420px;top:44px;font-size:32px;font-weight:700">体力 100</div>
+      <div class="abs" data-k="${id}hit" style="left:400px;top:76px;font-size:80px;font-weight:900;color:var(--acc)">!</div></div>
+    <div style="display:flex;gap:14px;margin-top:24px">${INPUTS.map((b, i) => `<div class="center" data-k="${id}c${i}" style="width:96px;height:96px;border:4px solid var(--line);border-radius:18px;font-size:46px;font-weight:700;background:#fff">${b}</div>`).join("")}</div></div>
+`;
+  const res = (id, left) => `<div class="card center" data-k="${id}r" style="left:${left}px;top:700px;width:660px;height:110px;font-size:46px;border-color:var(--acc);background:var(--acc-t)">位置 9・体力 78</div>`;
+  el(v, panel("A", 140, "端末A")); el(v, panel("B", 1120, "端末B")); el(v, res("A", 140)); el(v, res("B", 1120));
+  INPUTS.forEach((b, i) => el(v, `<div class="center abs" data-k="fl${i}" style="width:96px;height:96px;margin:-48px 0 0 -48px;border:4px solid var(--acc);border-radius:18px;font-size:46px;font-weight:700;background:var(--acc-t)">${b}</div>`));
+}
+// 入力 i が届いた時刻の配列 tin から、その時点の位置と体力を出す
+function lockDraw(v, id, t, tin, hpSeq) {
+  let xs = 0, hp = 100, n = 0, hitT = -99;
+  tin.forEach((ti, i) => {
+    if (INPUTS[i] === "→") xs += 3 * seg(t, ti, ti + .3);
+    if (t >= ti) { n = i + 1; if (INPUTS[i] === "A") { hp = hpSeq[i - 3]; hitT = ti; } }
+  });
+  q(v, id + "me").style.left = (40 + xs * 38) + "px";
+  q(v, id + "hp").style.width = hp + "%";
+  q(v, id + "hn").textContent = "体力 " + hp;
+  q(v, id + "hit").style.opacity = t - hitT < .35 ? 1 : 0;
+  INPUTS.forEach((b, i) => { const c = q(v, id + "c" + i); c.style.borderColor = i < n ? "var(--acc)" : ""; c.style.background = i < n ? "var(--acc-t)" : "#fff"; });
+}
+V(35, v => {
+  lockPanels(v);
+  el(v, `<div class="abs center" data-k="mid" style="left:800px;top:250px;width:320px;font-size:40px;font-weight:700;color:var(--acc);line-height:1.4">押したボタン<br>だけを送る</div>`);
+  el(v, `<div class="abs center" data-k="bytes" style="left:800px;top:540px;width:320px;font-size:40px;font-weight:700;line-height:1.4">1フレーム<br><span style="color:var(--acc);font-size:60px">約2バイト</span></div>`);
+}, (v, t) => {
+  show(q(v, "A"), seg(t, L(35) + .1, L(35) + .45)); show(q(v, "B"), seg(t, L(35) + .2, L(35) + .55));
+  q(v, "Ar").style.opacity = q(v, "Br").style.opacity = 0;
+  show(q(v, "mid"), seg(t, L(35) + .4, L(35) + .8));
+  const T0 = L(35) + 1.2, DT = Math.max(.8, (E(36) - T0 - 1) / 5);
+  const tin = INPUTS.map((b, i) => T0 + i * DT + .6);
+  INPUTS.forEach((b, i) => dotAt(q(v, "fl" + i), 640, 520, 1280, 520, lin(t, T0 + i * DT, T0 + i * DT + .6)));
+  lockDraw(v, "A", t, tin, [88, 78]); lockDraw(v, "B", t, tin, [88, 78]);
+  show(q(v, "bytes"), seg(t, P(36, .6), P(36, .75)));
+}, 2);
+
+// 37 Age of Empires
+V(37, v => {
+  el(v, big("『Age of Empires』", "h", 150, 64));
+  el(v, big("<span style='color:var(--acc)'>28.8kbps</span> のモデムで <span style='color:var(--acc)'>8人対戦</span>", "a", 260, 68));
+  el(v, `<div class="card center" data-k="x" style="left:200px;top:440px;width:700px;height:260px;font-size:44px;flex-direction:column;gap:12px;color:var(--gray)">ユニットを1体ずつ送る<div style="font-size:52px;color:var(--acc)">約250体で頭打ち ✕</div></div>`);
+  el(v, `<div class="card center hl" data-k="o" style="left:1020px;top:440px;width:700px;height:260px;font-size:44px;flex-direction:column;gap:12px">命令だけを送る<div style="font-size:40px;color:var(--ink)">全員のパソコンで<br>同じシミュレーション ✓</div></div>`);
+  el(v, noteAt("開発者の記事より（通信部分を作り始めた1996年当時の目標）", "n", 740));
+}, (v, t) => {
+  show(q(v, "h"), seg(t, L(37) + .1, L(37) + .45)); show(q(v, "a"), seg(t, L(37) + .3, L(37) + .7));
+  show(q(v, "n"), seg(t, P(37, .5), P(37, .65)));
+  pop(q(v, "x"), seg(t, L(38) + .1, L(38) + .5)); pop(q(v, "o"), seg(t, P(38, .55), P(38, .7)));
+}, 2);
+
+// 39 決定性 → 乱数の種がずれると → そろえる
+V(39, v => {
+  lockPanels(v);
+  el(v, `<div class="abs center" data-k="eq" style="left:800px;top:380px;width:320px;font-size:64px;font-weight:900"></div>`);
+  el(v, `<div class="abs center" data-k="det" style="left:800px;top:250px;width:320px;font-size:44px;font-weight:700;color:var(--green)">決定性</div>`);
+  el(v, big("同じ状態 ＋ 同じ入力 → 必ず同じ結果", "rule", 900, 52));
+  el(v, big("乱数の種は、<span style='color:var(--acc)'>試合開始時にそろえる</span>", "fix", 900, 52));
+  el(v, big("1のずれ → やがて<span style='color:var(--acc)'>勝ち負けまでずれる</span>（同期ずれ）", "drift", 900, 52));
+  el(v, `<div class="abs center" data-k="ch1" style="left:140px;top:825px;width:660px;font-size:44px;font-weight:700;color:var(--green)">勝った！</div>`);
+  el(v, `<div class="abs center" data-k="ch2" style="left:1120px;top:825px;width:660px;font-size:44px;font-weight:700;color:var(--acc)">負けた…</div>`);
+  el(v, big("相手のボタンが届かないと…？", "next", 900, 52));
+  el(v, `<div class="card center" data-k="w1" style="left:520px;top:1000px;width:380px;height:110px;font-size:46px">待つ？</div>`);
+  el(v, `<div class="card center" data-k="w2" style="left:1020px;top:1000px;width:380px;height:110px;font-size:46px;border-color:var(--acc)">待たずに進む？</div>`);
+}, (v, t) => {
+  show(q(v, "A"), seg(t, L(39) + .1, L(39) + .45)); show(q(v, "B"), seg(t, L(39) + .2, L(39) + .55));
+  const tin = INPUTS.map((b, i) => L(39) + .9 + i * .35);
+  const isC = t >= L(41) + .3;
+  lockDraw(v, "A", t, tin, [88, 78]);
+  lockDraw(v, "B", isC ? t : t, isC ? INPUTS.map((b, i) => L(41) + .9 + i * .3) : tin, isC ? [89, 79] : [88, 78]);
+  q(v, "Bt").textContent = isC ? "端末C" : "端末B";
+  q(v, "Bs").textContent = isC ? "乱数の種 7" : "乱数の種 42"; q(v, "Bs").style.color = isC ? "var(--acc)" : "";
+  INPUTS.forEach((b, i) => q(v, "fl" + i).style.opacity = 0);
+  show(q(v, "Ar"), seg(t, L(39) + 2.8, L(39) + 3.1));
+  const br = q(v, "Br");
+  if (!isC) { show(br, seg(t, L(39) + 2.8, L(39) + 3.1)); br.textContent = "位置 9・体力 78"; br.style.background = ""; br.style.color = ""; }
+  else { show(br, seg(t, L(41) + 2.5, L(41) + 2.8)); br.textContent = "位置 9・体力 79"; br.style.background = "#fff"; br.style.color = "var(--acc)"; }
+  const eq = q(v, "eq");
+  if (!isC) { eq.innerHTML = "<span style='color:var(--green)'>＝</span>"; pop(eq, seg(t, L(39) + 3.1, L(39) + 3.4)); }
+  else { eq.innerHTML = "<span style='color:var(--acc)'>≠</span>"; pop(eq, seg(t, L(41) + 2.8, L(41) + 3.1)); }
+  q(v, "det").style.opacity = t < L(41) ? seg(t, L(40) + .1, L(40) + .5) : 0;
+  const ph = t < L(44) ? 0 : t < L(45) ? 1 : 2;
+  q(v, "rule").style.opacity = t < L(41) ? seg(t, P(40, .3), P(40, .45)) : 0;
+  q(v, "fix").style.opacity = ph === 1 ? seg(t, L(44) + .1, L(44) + .4) : 0;
+  q(v, "next").style.opacity = ph === 2 ? seg(t, L(45) + .1, L(45) + .4) : 0;
+  pop(q(v, "w1"), seg(t, P(46, .2), P(46, .35))); pop(q(v, "w2"), seg(t, P(46, .4), P(46, .55)));
+  const fade = 1 - .6 * seg(t, L(46), L(46) + .4); ["A", "B", "Ar", "Br", "eq"].forEach(k => q(v, k).style.opacity = Math.min(parseFloat(q(v, k).style.opacity || 1), fade));
+  q(v, "B").classList.toggle("hl", t > L(41) && t < L(42));
+  q(v, "drift").style.opacity = t > L(42) && t < L(44) ? seg(t, P(42, .3), P(42, .42)) : 0;
+  const ch = t > L(42) && t < L(44) ? seg(t, P(42, .6), P(42, .75)) : 0; pop(q(v, "ch1"), ch); pop(q(v, "ch2"), ch);
+  ["Ar", "Br"].forEach(k => q(v, k).classList.toggle("hl", t > P(42, .25) && t < L(43) + .3));
+}, 2);
+
+// フレームの表（ディレイ・ロールバックで使う）
+const TX0 = 470, TST = 175, TW = 150;
+const tx = i => TX0 + i * TST;
+function tlBuild(v, n, rows) {
+  for (let i = 0; i < n; i++) el(v, `<div class="abs center" data-k="ax${i}" style="left:${tx(i)}px;top:200px;width:${TW}px;font-size:38px;font-weight:700;color:var(--gray)">F${i + 1}</div>`);
+  rows.forEach(([id, label, y, cells]) => {
+    el(v, `<div class="abs" data-k="${id}L" style="left:140px;top:${y + 14}px;width:310px;font-size:38px;font-weight:700;color:var(--gray);line-height:1.2">${label}</div>`);
+    cells.forEach((c, i) => el(v, `<div class="abs center cellx ${c[1] || ""}" data-k="${id}${i}" style="left:${tx(i)}px;top:${y}px;width:${TW}px;height:96px">${c[0]}</div>`));
+  });
+}
+
+// 47 ディレイ方式
+V(47, v => {
+  el(v, `<div class="abs" data-k="ph" style="top:186px;width:${TW + 24}px;height:440px;border-radius:22px;background:rgba(228,87,46,.09);border:4px solid rgba(228,87,46,.55)"></div>`);
+  tlBuild(v, 8, [
+    ["me", "自分の入力", 260, [["A", "acc"], [""], [""], [""], [""], [""], [""], [""]]],
+    ["op", "相手のF1の入力", 380, [["", "empty"], ["送信中", "guess"], ["送信中", "guess"], ["到着", "blue"], ["", "empty"], ["", "empty"], ["", "empty"], ["", "empty"]]],
+    ["sc", "画面に出る", 500, [["待つ", "guess"], ["待つ", "guess"], ["待つ", "guess"], ["F1", "acc"], ["F2"], ["F3"], ["F4"], ["F5"]]],
+  ]);
+  el(v, `<div class="abs" data-k="brk" style="left:${tx(0) + TW / 2}px;top:612px;height:30px;border:5px solid var(--acc);border-top:none;border-radius:0 0 12px 12px"></div>`);
+  el(v, `<div class="abs" data-k="brkL" style="left:${tx(0) + TW / 2}px;top:654px;font-size:40px;font-weight:700;color:var(--acc)">押してから3フレーム遅れる</div>`);
+  el(v, `<div class="abs" data-k="ggpo" style="left:140px;top:740px;font-size:44px;font-weight:700">ふつうの回線（5〜150ミリ秒）＝ <span style="color:var(--acc)">1〜9フレーム</span>の遅れ</div>`);
+  el(v, `<div class="abs note" data-k="ggpon" style="left:140px;top:810px;font-size:30px">GGPO（格闘ゲーム向けの通信ライブラリ）の説明より。1秒60フレームの場合</div>`);
+}, (v, t) => {
+  for (let i = 0; i < 8; i++) show(q(v, "ax" + i), seg(t, L(47) + .1, L(47) + .4), 8);
+  ["meL", "opL", "scL"].forEach(k => show(q(v, k), seg(t, L(47) + .1, L(47) + .45)));
+  const T0 = L(47) + .6;
+  const cur = t < L(49) ? 3 * lin(t, T0, P(48, .55)) : 3 + 4 * lin(t, L(49), E(49));
+  const DT = (P(48, .55) - T0) / 3;
+  q(v, "ph").style.left = (tx(0) - 12 + cur * TST) + "px"; q(v, "ph").style.opacity = t > T0 ? 1 : 0;
+  for (let i = 0; i < 8; i++) {
+    const k = cur >= i - .001 && t >= T0 ? 1 : 0;
+    ["me", "op", "sc"].forEach(r => { const e = q(v, r + i); e.style.opacity = .25 + .75 * k; e.style.color = k < .5 ? "transparent" : ""; });
+    q(v, "ax" + i).style.color = Math.floor(cur + .001) === i ? "var(--acc)" : "var(--gray)";
+  }
+  const b = seg(t, T0 + 3 * DT + .3, T0 + 3 * DT + .7);
+  q(v, "brk").style.width = 3 * TST * b + "px"; q(v, "brk").style.opacity = b; show(q(v, "brkL"), b);
+  show(q(v, "ggpo"), seg(t, L(49) + .1, L(49) + .5)); show(q(v, "ggpon"), seg(t, P(49, .4), P(49, .55)));
+}, 3);
+
+// 50 ロールバック方式（50〜57）
+V(50, v => {
+  el(v, `<div class="abs" data-k="ph" style="top:186px;width:${TW + 24}px;height:440px;border-radius:22px;background:rgba(228,87,46,.09);border:4px solid rgba(228,87,46,.55)"></div>`);
+  tlBuild(v, 6, [
+    ["me", "自分の入力<br><span style='font-size:28px'>すぐ画面に出る</span>", 260, [["→", "acc"], ["→", "acc"], ["→", "acc"], ["→", "acc"], [""], [""]]],
+    ["op", "相手の入力", 380, [["↓"], ["↓?", "guess"], ["↓?", "guess"], ["↓?", "guess"], [""], [""]]],
+    ["re", "計算し直し", 500, [["", "empty"], ["計算", "ghost"], ["計算", "ghost"], ["描く", "acc"], ["", "empty"], ["", "empty"]]],
+  ]);
+  el(v, `<div class="abs" data-k="title" style="left:140px;top:110px;font-size:48px;font-weight:700">ロールバック方式：<span style="color:var(--acc)">待たずに進める</span></div>`);
+  el(v, `<div class="abs" data-k="guessL" style="left:${tx(1)}px;top:640px;font-size:40px;font-weight:700;color:var(--gray)">点線 ＝「前と同じ」と予想して埋めた</div>`);
+  el(v, `<div class="abs" data-k="why" style="left:${tx(1)}px;top:710px;font-size:36px;font-weight:700;line-height:1.5">しゃがんでいる人は、次もたいていしゃがんだまま<br></div>`);
+  el(v, `<div class="abs" data-k="why2" style="left:${tx(1)}px;top:770px;font-size:36px;font-weight:700;color:var(--acc)">押し方を変える瞬間は、押し続けている時間よりずっと少ない</div>`);
+  el(v, `<div class="dot bl" data-k="pkt" style="width:50px;height:50px;margin:-25px 0 0 -25px"></div>`);
+  el(v, `<div class="abs" data-k="pktL" style="left:1560px;top:340px;font-size:36px;font-weight:700;color:var(--blue);line-height:1.35">本物が届いた<br>F2は「A」</div>`);
+  el(v, `<div class="abs" data-k="miss" style="font-size:80px;font-weight:900;color:var(--acc);line-height:1">✕</div>`);
+  svg(v, 1920, 1080, `<path data-k="back" d="M ${tx(3) + TW / 2} 190 C ${tx(3)} 120, ${tx(1) + TW} 120, ${tx(1) + TW / 2 + 12} 188" fill="none" stroke="#E4572E" stroke-width="7" marker-end="url(#ahA)"/>`);
+  el(v, `<div class="abs" data-k="backL" style="left:${tx(3) + TW + 30}px;top:110px;font-size:38px;font-weight:700;color:var(--acc)">保存しておいた状態に戻る</div>`);
+  el(v, `<div class="abs" data-k="noDraw" style="left:${tx(1)}px;top:640px;font-size:40px;font-weight:700;color:var(--acc)">F2・F3は計算し直すだけ。画面には描かない</div>`);
+}, (v, t) => {
+  show(q(v, "title"), seg(t, L(50) + .1, L(50) + .45));
+  if (t > L(57)) q(v, "title").style.opacity = 1 - seg(t, L(57), L(57) + .2);
+  for (let i = 0; i < 6; i++) show(q(v, "ax" + i), seg(t, L(50) + .1, L(50) + .4), 8);
+  ["meL", "opL"].forEach(k => show(q(v, k), seg(t, L(50) + .15, L(50) + .5)));
+  q(v, "reL").style.opacity = seg(t, L(57) + .8, L(57) + 1.1);
+  const T0 = L(50) + .8, DT = Math.min(1.1, Math.max(.7, (E(51) - T0) / 4));
+  let hc = clamp((t - T0) / DT, 0, 3);
+  const rb0 = L(57) + .1, rb1 = L(57) + .9, rf0 = L(57) + 1.0, rf1 = P(57, .75);
+  if (t > rb0) hc = 3 - 2 * seg(t, rb0, rb1);
+  if (t > rf0) hc = 1 + 2 * lin(t, rf0, rf1);
+  q(v, "ph").style.left = (tx(0) - 12 + hc * TST) + "px"; q(v, "ph").style.opacity = t > T0 ? 1 : 0;
+  for (let i = 0; i < 6; i++) {
+    const k = i < 4 ? seg(t, T0 + i * DT, T0 + i * DT + .25) : 0;
+    ["me", "op"].forEach(r => { const e = q(v, r + i); e.style.opacity = .25 + .75 * k; e.style.color = k < .5 ? "transparent" : ""; });
+    q(v, "ax" + i).style.color = Math.round(hc) === i && t > T0 ? "var(--acc)" : "var(--gray)";
+  }
+  // 予想の説明（52〜54）
+  const g = t < L(55) ? seg(t, P(51, .5), P(51, .65)) : 0; q(v, "guessL").style.opacity = g;
+  [1, 2, 3].forEach(i => q(v, "op" + i).style.transform = t > P(51, .5) && t < P(51, .9) ? "scale(1.06)" : "");
+  q(v, "why").style.opacity = t < L(55) ? seg(t, L(53) + .1, L(53) + .5) : 0;
+  q(v, "why2").style.opacity = t < L(55) ? seg(t, L(54) + .1, L(54) + .5) : 0;
+  [1, 2, 3].forEach(i => { if (t > L(53) && t < L(55)) q(v, "op" + i).style.transform = `scale(${1 + .05 * Math.max(0, Math.sin((t - L(53)) * Math.PI * 1.2 - i * .6))})`; });
+  // 本物が届く（56）
+  const a = L(56) + .2, b = L(56) + .9;
+  dotAt(q(v, "pkt"), 1640, 300, tx(1) + TW / 2, 428, lin(t, a, b));
+  q(v, "pktL").style.opacity = t > a - .2 && t < L(57) ? 1 : 0;
+  const op1 = q(v, "op1");
+  if (t >= b) { op1.textContent = "A"; op1.className = "abs center cellx blue"; } else { op1.textContent = "↓?"; op1.className = "abs center cellx guess"; }
+  [2, 3].forEach(i => { const e = q(v, "op" + i); if (t >= b + .4) { e.textContent = "↓"; e.className = "abs center cellx"; } else { e.textContent = "↓?"; e.className = "abs center cellx guess"; } });
+  const m = q(v, "miss"); m.style.left = (tx(1) + TW - 40) + "px"; m.style.top = "340px"; m.style.opacity = t > b && t < rb1 ? 1 : 0;
+  // 戻って計算し直す（57）
+  const bk = q(v, "back"); const Lb = bk.getTotalLength(); bk.style.strokeDasharray = Lb; bk.style.strokeDashoffset = Lb * (1 - seg(t, rb0, rb1));
+  bk.style.opacity = t > rb0 ? 1 : 0;
+  q(v, "backL").style.opacity = seg(t, rb0 + .3, rb0 + .6);
+  [1, 2, 3].forEach((i, j) => { const e = q(v, "re" + i); const k = seg(t, rf0 + j * (rf1 - rf0) / 2 - .15, rf0 + j * (rf1 - rf0) / 2 + .1); e.style.opacity = k; e.style.transform = `scale(${.9 + .1 * k})`; });
+  q(v, "noDraw").style.opacity = seg(t, P(57, .6), P(57, .75));
+}, 3);
+
+// 58 ワープに見えるだけ（58〜61）
+function figure(left, crouch, label, color) {
+  return `<div class="abs" data-k="fig${crouch ? "A" : "B"}" style="left:${left}px;top:260px;width:260px;height:300px">
+    <div class="abs" style="left:85px;top:${crouch ? 120 : 20}px;width:90px;height:90px;border-radius:45px;background:var(--blue);${crouch ? "opacity:.45" : ""}"></div>
+    <div class="abs" style="left:70px;top:${crouch ? 200 : 100}px;width:120px;height:${crouch ? 100 : 200}px;border-radius:28px;background:var(--blue);${crouch ? "opacity:.45" : ""}"></div>
+    ${crouch ? "" : `<div class="abs" style="left:180px;top:140px;width:130px;height:36px;border-radius:18px;background:var(--blue)"></div>`}</div>
+    <div class="abs center" data-k="fl${crouch ? "A" : "B"}" style="left:${left - 20}px;top:590px;width:300px;font-size:40px;font-weight:700;color:${color}">${label}</div>`;
+}
+V(58, v => {
+  el(v, `<div class="abs" data-k="h" style="left:160px;top:140px;font-size:48px;font-weight:700">画面の相手</div>`);
+  elAll(v, figure(420, true, "予想：しゃがみ", "var(--gray)"));
+  el(v, `<div class="abs" data-k="ar" style="left:790px;top:330px;font-size:120px;font-weight:700;color:var(--acc)">→</div>`);
+  elAll(v, figure(1000, false, "本物：パンチ", "var(--blue)"));
+  el(v, `<div class="abs" data-k="warp" style="left:1380px;top:340px;font-size:54px;font-weight:700;line-height:1.4">少し<span style="color:var(--acc)">ワープ</span>した<br>ように見えるだけ</div>`);
+  el(v, big("「遅延ゼロのネットワークの錯覚」", "ill", 700, 62, "var(--acc)"));
+  el(v, noteAt("GGPO（ロールバック方式を広めた通信ライブラリ）の説明より", "n", 790));
+  el(v, `<div class="card center" data-k="sf" style="left:560px;top:860px;width:800px;height:100px;font-size:40px;border-color:var(--acc)">『ストリートファイター6』も採用（報道）</div>`);
+}, (v, t) => {
+  show(q(v, "h"), seg(t, L(58) + .1, L(58) + .4));
+  show(q(v, "figA"), seg(t, L(58) + .1, L(58) + .45)); show(q(v, "flA"), seg(t, L(58) + .2, L(58) + .5));
+  show(q(v, "ar"), seg(t, P(58, .3), P(58, .45)), 0); pop(q(v, "figB"), seg(t, P(58, .45), P(58, .55))); show(q(v, "flB"), seg(t, P(58, .5), P(58, .6)));
+  show(q(v, "warp"), seg(t, P(58, .65), P(58, .8)));
+  pop(q(v, "ill"), seg(t, L(59) + .1, L(59) + .5));
+  show(q(v, "n"), seg(t, P(59, .5), P(59, .65))); pop(q(v, "sf"), seg(t, L(60) + .1, L(60) + .45));
+}, 3);
+
+// 62 専用サーバー（128ティック）
+V(62, v => {
+  el(v, `<div class="card center" data-k="srv" style="left:620px;top:150px;width:680px;height:170px;font-size:48px;flex-direction:column;border-color:var(--blue);background:var(--blue-t)">専用サーバー<div class="note" style="font-size:32px">『VALORANT』はすべての試合をここで</div></div>`);
+  svg(v, 1920, 1080, Array.from({ length: 10 }, (_, i) => `<line data-k="l${i}" x1="${230 + i * 162}" y1="600" x2="${800 + i * 36}" y2="320" stroke="#9CA3AF" stroke-width="4"/>`).join(""));
+  for (let i = 0; i < 10; i++) {
+    el(v, `<div class="abs center" data-k="p${i}" style="left:${180 + i * 162}px;top:600px;width:100px;height:100px;border-radius:50px;background:#fff;border:4px solid var(--ink);font-size:34px;font-weight:700">${i + 1}</div>`);
+    elAll(v, `<div class="dot" data-k="u${i}"></div><div class="dot bl" data-k="d${i}"></div>`);
+  }
+  el(v, `<div class="abs" data-k="tick" style="left:180px;top:760px;font-size:56px;font-weight:700">1秒に<span style="color:var(--blue)" data-k="cnt">128</span>回、計算し直して10人へ（<span style="color:var(--blue)">128ティック</span>）</div>`);
+}, (v, t) => {
+  show(q(v, "srv"), seg(t, L(62) + .1, L(62) + .45));
+  for (let i = 0; i < 10; i++) {
+    show(q(v, "p" + i), seg(t, L(62) + .3 + i * .05, L(62) + .6 + i * .05));
+    q(v, "l" + i).style.opacity = seg(t, L(62) + .6, L(62) + .9);
+    const ph = t < L(62) + 1 ? -1 : ((t - L(62) - 1 + i * .11) % 1.1) / 1.1;
+    const x1 = 230 + i * 162, x2 = 800 + i * 36;
+    if (ph < 0) { q(v, "u" + i).style.opacity = q(v, "d" + i).style.opacity = 0; continue; }
+    dotAt(q(v, "u" + i), x1, 600, x2, 320, clamp(ph * 2), ph < .5); dotAt(q(v, "d" + i), x2, 320, x1, 600, clamp(ph * 2 - 1), ph >= .5);
+  }
+  show(q(v, "tick"), seg(t, L(63) + .1, L(63) + .5));
+  const c = Math.round(128 * lin(t, L(63) + .2, L(63) + 1.4)); q(v, "cnt").textContent = c;
+  const pulse = t > L(63) ? .5 + .5 * Math.sin(t * Math.PI * 4) : 0;
+  q(v, "srv").style.boxShadow = `0 0 0 ${pulse * 14}px rgba(47,111,176,.18)`;
+}, 4);
+
+// 64 なぜP2Pにしない？
+V(64, v => {
+  el(v, big("FPSが、P2Pを避ける理由", "h", 150, 64));
+  el(v, `<div class="card center" data-k="a" style="left:180px;top:300px;width:740px;height:260px;font-size:48px;flex-direction:column;gap:14px;line-height:1.35">人数が多いと<div style="color:var(--acc)">一番遅い人に<br>全員が引っ張られる</div></div>`);
+  el(v, `<div class="card center" data-k="b" style="left:1000px;top:300px;width:740px;height:260px;font-size:48px;flex-direction:column;gap:14px;line-height:1.35">改造した端末の<div style="color:var(--acc)">ズルを<br>防ぎにくい</div></div>`);
+  el(v, big("→ サーバーが端末を信用せず、正解を決める＝<span style='color:var(--blue)'>審判</span>", "c", 640, 58));
+}, (v, t) => {
+  show(q(v, "h"), seg(t, L(64) + .1, L(64) + .45));
+  pop(q(v, "a"), seg(t, L(65) + .1, L(65) + .45)); pop(q(v, "b"), seg(t, P(65, .55), P(65, .7)));
+  pop(q(v, "c"), seg(t, L(66) + .1, L(66) + .5));
+}, 4);
+
+// 67 クライアント側予測
+V(67, v => {
+  el(v, `<div class="card" data-k="pv" style="left:160px;top:200px;width:1600px;height:440px;border-color:var(--line)"></div>`);
+  el(v, `<div class="abs" data-k="pt" style="left:200px;top:230px;font-size:44px;font-weight:700">自分の画面</div>`);
+  el(v, `<div class="abs" data-k="track" style="left:260px;top:440px;width:1400px;border-top:5px dashed #E1E4E9"></div>`);
+  el(v, `<div class="abs" data-k="me" style="top:390px;width:100px;height:100px;border-radius:50px;background:var(--acc)"></div>`);
+  el(v, `<div class="abs" data-k="gh" style="top:390px;width:100px;height:100px;border-radius:50px;border:7px dashed var(--blue)"></div>`);
+  el(v, `<div class="abs" data-k="meL" style="top:320px;font-size:38px;font-weight:700;color:var(--acc);white-space:nowrap">手元で先に動かす</div>`);
+  el(v, `<div class="abs" data-k="ghL" style="top:510px;font-size:38px;font-weight:700;color:var(--blue);white-space:nowrap">サーバーの正解（遅れて届く）</div>`);
+  el(v, big("ずれていたら、正解の位置に直す", "fix", 700, 58, "var(--acc)"));
+  el(v, big("サーバーの返事を待つと、遅れる…", "wait", 700, 58));
+}, (v, t) => {
+  show(q(v, "pv"), seg(t, L(67) + .1, L(67) + .45)); show(q(v, "pt"), seg(t, L(67) + .1, L(67) + .45)); q(v, "track").style.opacity = seg(t, L(67) + .2, L(67) + .5);
+  const meX = 260 + 1150 * seg(t, L(68) + .3, E(68)), ghX = 260 + 1060 * seg(t, L(69) + .1, P(69, .55));
+  const fk = seg(t, P(69, .7), P(69, .85));
+  q(v, "me").style.left = lerp(meX, 1320, fk) + "px"; q(v, "me").style.opacity = seg(t, L(67) + .2, L(67) + .5);
+  q(v, "gh").style.left = ghX + "px"; q(v, "gh").style.opacity = seg(t, L(69) + .1, L(69) + .3);
+  q(v, "meL").style.left = (lerp(meX, 1320, fk) - 100) + "px"; q(v, "meL").style.opacity = t < P(69, .65) ? seg(t, L(68) + .3, L(68) + .6) : 0;
+  q(v, "ghL").style.left = (ghX - 160) + "px"; q(v, "ghL").style.opacity = seg(t, L(69) + .3, L(69) + .6);
+  q(v, "wait").style.opacity = t < L(68) ? seg(t, L(67) + .4, L(67) + .8) : 0;
+  pop(q(v, "fix"), seg(t, P(69, .7), P(69, .85)));
+}, 4);
+
+// 70 ラグ補償（70〜77）
+function lagPanel(id, left, title, sub) {
+  return `<div class="card" data-k="${id}" style="left:${left}px;top:180px;width:800px;height:480px;border-color:var(--line);overflow:hidden">
+    <div class="abs" style="left:30px;top:20px;font-size:40px;font-weight:700">${title}<span class="note" style="font-size:30px">（${sub}）</span></div>
+    <div class="abs" style="left:500px;top:110px;width:50px;height:320px;border-radius:10px;background:#4B5563"></div>
+    <div class="abs" style="left:40px;top:330px;width:80px;height:80px;border-radius:40px;background:var(--acc)"></div>
+    <div class="abs" data-k="${id}g" style="width:88px;height:88px;margin:-44px 0 0 -44px;border-radius:44px;border:6px dashed var(--blue)"></div>
+    <div class="abs" data-k="${id}e" style="width:88px;height:88px;margin:-44px 0 0 -44px;border-radius:44px;background:var(--blue)"></div>
+    <div class="abs xh" data-k="${id}x" style="width:130px;height:130px;margin:-65px 0 0 -65px"></div></div>`;
+}
+V(70, v => {
+  el(v, lagPanel("L", 120, "撃った人の画面", "少し前の世界"));
+  el(v, lagPanel("R", 1000, "サーバー", "今の世界"));
+  el(v, `<div class="dot" data-k="shot"></div>`);
+  el(v, `<div class="abs" data-k="bang" style="left:420px;top:240px;font-size:64px;font-weight:900;color:var(--acc)">バン！</div>`);
+  el(v, `<div class="abs" data-k="miss" style="left:1300px;top:600px;font-size:40px;font-weight:700;color:var(--gray)">今の位置だと外れ…</div>`);
+  el(v, `<div class="abs" data-k="rew" style="left:1090px;top:600px;font-size:40px;font-weight:700;color:var(--acc)">◀◀ 撃った瞬間まで時間を戻す</div>`);
+  el(v, `<div class="abs" data-k="hit" style="left:1180px;top:240px;font-size:64px;font-weight:900;color:var(--acc)">命中</div>`);
+  el(v, `<div class="abs" data-k="judge" style="left:120px;top:700px;font-size:44px;font-weight:700">撃った人が<span style="color:var(--acc)">見ていた位置</span>で、当たりを判定する</div>`);
+  el(v, `<div class="abs" data-k="hist" style="left:120px;top:700px;font-size:40px;font-weight:700">Valveのゲームエンジンは、<span style="color:var(--acc)">過去1秒分の位置</span>を記録している</div>`);
+  el(v, `<div class="abs" data-k="side" style="left:1585px;top:460px;font-size:34px;font-weight:700;color:var(--blue);line-height:1.35">本人は<br>壁の陰</div>`);
+  el(v, `<div class="abs" data-k="down" style="left:1600px;top:330px;font-size:40px;font-weight:900;color:var(--acc)">倒された！</div>`);
+  el(v, `<div class="abs" data-k="sideT" style="left:120px;top:700px;font-size:44px;font-weight:700">副作用：撃たれた側は、<span style="color:var(--acc)">壁に隠れたあとに倒される</span>ことがある</div>`);
+  el(v, `<div class="abs note" data-k="slow" style="left:120px;top:800px;font-size:28px">※ わかりやすいように、遅れと動きを大きく、ゆっくりにしています</div>`);
+}, (v, t) => {
+  show(q(v, "L"), seg(t, L(70) + .1, L(70) + .45)); show(q(v, "R"), seg(t, L(70) + .2, L(70) + .55)); show(q(v, "slow"), seg(t, L(70) + .4, L(70) + .8));
+  const M0 = L(70) + .4, M1 = Math.max(E(71), M0 + 3);
+  const ex = tt => 190 + 450 * seg(tt, M0, M1), EY = 220;
+  const FIRE = M0 + .75 * (M1 - M0), LAG = FIRE - (M0 + .4 * (M1 - M0)), ARR = Math.max(L(72) + .4, M1 + .2);
+  const tl = Math.min(t, FIRE) - LAG;
+  const pl = (k, x, y) => { q(v, k).style.left = x + "px"; q(v, k).style.top = y + "px"; };
+  pl("Le", ex(tl), EY); q(v, "Lg").style.opacity = 0;
+  pl("Lx", ex(FIRE - LAG), EY); q(v, "Lx").style.opacity = seg(t, FIRE - 1, FIRE - .6);
+  q(v, "bang").style.opacity = t > FIRE && t < FIRE + .8 ? 1 : 0;
+  dotAt(q(v, "shot"), 120 + ex(FIRE - LAG), 180 + EY, 1000 + 330, 180 + 380, lin(t, FIRE, ARR));
+  pl("Re", ex(t), EY);
+  const rk = seg(t, L(73) + .2, L(73) + 1.2);
+  pl("Rx", lerp(ex(ARR), ex(FIRE - LAG), rk), EY); q(v, "Rx").style.opacity = seg(t, ARR, ARR + .3);
+  pl("Rg", lerp(ex(ARR), ex(FIRE - LAG), rk), EY); q(v, "Rg").style.opacity = t > L(73) + .2 ? 1 : 0;
+  q(v, "miss").style.opacity = t > ARR && t < L(73) ? seg(t, P(72, .45), P(72, .6)) : 0;
+  q(v, "rew").style.opacity = t > L(73) && t < L(76) ? seg(t, L(73) + .1, L(73) + .4) : 0;
+  pop(q(v, "hit"), seg(t, L(73) + 1.3, L(73) + 1.6));
+  q(v, "judge").style.opacity = t > L(73) && t < L(75) ? seg(t, P(73, .5), P(73, .65)) : 0;
+  q(v, "hist").style.opacity = t < L(76) ? seg(t, L(75) + .2, L(75) + .6) : 0;
+  q(v, "side").style.opacity = seg(t, L(76) + .2, L(76) + .5);
+  q(v, "Re").style.boxShadow = `0 0 0 ${14 * seg(t, L(76) + .2, L(76) + .5)}px rgba(47,111,176,.3)`;
+  q(v, "sideT").style.opacity = seg(t, L(76) + .1, L(76) + .45);
+  pop(q(v, "down"), seg(t, P(76, .5), P(76, .6)));
+  q(v, "Re").style.opacity = t > P(76, .5) ? .45 : 1;
+}, 4);
+
+// 78 まとめ: 3つの技術を並べる
+const SUM = [
+  ["ロールバック", "格闘ゲーム", ["相手の入力を予想して<br>先に進める", "相手の本物の<br>入力が届く", "外れたフレームまで<br>戻って計算し直す"]],
+  ["クライアント側予測", "FPSの自分の動き", ["自分の動きを手元で<br>先に表示", "サーバーの<br>正解が届く", "食い違っていたら<br>正解の位置に直す"]],
+  ["ラグ補償", "FPSの当たり判定", ["撃った人は<br>少し前の世界で撃つ", "撃った知らせが<br>サーバーに届く", "撃った瞬間まで<br>戻して判定"]],
+];
+const SC = [520, 980, 1440];
+V(78, v => {
+  ["予想で先に進める", "正解が届く", "過去に戻って直す"].forEach((s, i) => el(v, `<div class="abs center" data-k="h${i}" style="left:${SC[i]}px;top:150px;width:400px;font-size:36px;font-weight:700;color:${i === 2 ? "var(--acc)" : "var(--gray)"}">${s}</div>`));
+  SUM.forEach(([n, sub, cells], r) => {
+    const y = 220 + r * 180;
+    el(v, `<div class="abs" data-k="r${r}" style="left:140px;top:${y + 24}px;width:370px;font-size:38px;font-weight:700;line-height:1.25">${n}<div class="note" style="font-size:30px">${sub}</div></div>`);
+    cells.forEach((c, i) => {
+      el(v, `<div class="card center" data-k="c${r}${i}" style="left:${SC[i]}px;top:${y}px;width:400px;height:150px;font-size:34px;line-height:1.4;${i === 2 ? "border-color:var(--acc);background:var(--acc-t)" : "border-color:var(--line)"}">${c}</div>`);
+      if (i < 2) el(v, `<div class="abs" data-k="a${r}${i}" style="left:${SC[i] + 408}px;top:${y + 40}px;font-size:52px;color:var(--gray);font-weight:700">→</div>`);
+    });
+  });
+  el(v, `<div class="abs center" data-k="sumL" style="left:140px;right:120px;top:780px;font-size:50px;font-weight:700">未来は予想で埋め、<span style="color:var(--acc)">正解が届いたら過去に戻って直す</span></div>`);
+}, (v, t) => {
+  [0, 1, 2].forEach(i => show(q(v, "h" + i), seg(t, L(78) + .1 + i * .1, L(78) + .45 + i * .1)));
+  const at = [L(78) + .3, P(78, .6), L(79) + .1];
+  SUM.forEach((_, r) => {
+    show(q(v, "r" + r), seg(t, at[r], at[r] + .35));
+    [0, 1, 2].forEach(i => { show(q(v, `c${r}${i}`), seg(t, at[r] + .15 + i * .2, at[r] + .5 + i * .2)); if (i < 2) q(v, `a${r}${i}`).style.opacity = seg(t, at[r] + .3 + i * .2, at[r] + .5 + i * .2); });
+  });
+  const k = seg(t, L(80) + .1, L(80) + .6);
+  SUM.forEach((_, r) => q(v, `c${r}2`).style.boxShadow = `0 0 0 ${k * 10}px var(--acc-t)`);
+  q(v, "h2").style.transform = `scale(${1 + .12 * Math.sin(Math.PI * k)})`;
+  pop(q(v, "sumL"), seg(t, L(80) + .6, L(80) + 1.0));
+});
+
+// 81 サーバーの中でも予想
+V(81, v => {
+  el(v, `<div class="card center" data-k="srv" style="left:160px;top:240px;width:520px;height:200px;font-size:48px;flex-direction:column;border-color:var(--blue);background:var(--blue-t)">FPSのサーバー<div class="note" style="font-size:30px">Riot Gamesの説明</div></div>`);
+  el(v, `<div class="abs" data-k="t" style="left:760px;top:230px;font-size:46px;font-weight:700;line-height:1.5">入力が遅れて届いたら、<br><span style="color:var(--acc)">直前の入力が続いている</span>と仮定して進める</div>`);
+  ["→", "→", "→?", "→?"].forEach((s, i) => el(v, `<div class="abs center cellx ${i > 1 ? "guess" : "acc"}" data-k="k${i}" style="left:${760 + i * 175}px;top:420px;width:${TW}px;height:96px">${s}</div>`));
+  el(v, big("＝ 格闘ゲームのロールバックと、同じ考え方", "eq", 620, 60, "var(--acc)"));
+}, (v, t) => {
+  show(q(v, "srv"), seg(t, L(81) + .1, L(81) + .45)); show(q(v, "t"), seg(t, L(81) + .3, L(81) + .7));
+  [0, 1, 2, 3].forEach(i => pop(q(v, "k" + i), seg(t, P(81, .5) + i * .25, P(81, .5) + i * .25 + .25)));
+  pop(q(v, "eq"), seg(t, L(82) + .1, L(82) + .5));
+});
+
+// 83 誰が予想して、誰が正解を決めるか
+V(83, v => {
+  el(v, big("違うのは、<span style='color:var(--acc)'>誰が予想して、誰が正解を決めるか</span>", "h", 220, 62));
+  el(v, `<div class="card center" data-k="a" style="left:240px;top:420px;width:640px;height:220px;font-size:44px;flex-direction:column;gap:10px;border-color:var(--acc)">P2P（格闘ゲーム）<div class="note" style="font-size:34px;color:var(--ink)">両方の端末が同じ計算で答え合わせ</div></div>`);
+  el(v, `<div class="card center" data-k="b" style="left:1040px;top:420px;width:640px;height:220px;font-size:44px;flex-direction:column;gap:10px;border-color:var(--blue)">サーバー方式（FPS）<div class="note" style="font-size:34px;color:var(--ink)">サーバーが正解を決める</div></div>`);
+}, (v, t) => {
+  pop(q(v, "h"), seg(t, L(83) + .1, L(83) + .45));
+  show(q(v, "a"), seg(t, P(83, .4), P(83, .55))); show(q(v, "b"), seg(t, P(83, .55), P(83, .7)));
+});
+
+// 84 しめ: つかみに戻る
+V(84, v => {
+  el(v, big("遠くの人と遊んでも、遅れを感じないのは", "q", 180, 56, "var(--gray)"));
+  el(v, big("遅れは、なくなっていない", "a", 330, 80));
+  el(v, big("<span style='color:var(--acc)'>予想と答え合わせ</span>で、見えなくしている", "b", 480, 80));
+  el(v, big("画面の向こうでは、いつも少し先の未来を描いている", "last", 640, 46, "var(--gray)"));
+  el(v, `<div class="abs center" data-k="cr" style="left:240px;right:240px;top:720px;font-size:30px;font-weight:700;color:var(--gray);line-height:1.6">BGM：「昼下がり気分」KK（OpenTracks）</div>`);
+}, (v, t) => {
+  show(q(v, "q"), seg(t, L(84) + .1, L(84) + .45));
+  pop(q(v, "a"), seg(t, L(85) + .1, L(85) + .5));
+  pop(q(v, "b"), seg(t, L(86) + .1, L(86) + .5));
+  show(q(v, "last"), seg(t, P(87, .3), P(87, .45)));
+  q(v, "q").style.opacity = Math.min(parseFloat(q(v, "q").style.opacity), 1 - .7 * seg(t, L(86), L(86) + .4));
+  q(v, "cr").style.opacity = seg(t, E(87), E(87) + .6);
+});
+
+// ---------- 初期化 ----------
+function init(data) {
+  D = data;
+  const root = document.getElementById("views");
+  VIEWS.sort((a, b) => a.from - b.from);
+  VIEWS.forEach((w, i) => { w.el = el(root, `<div class="view"></div>`); w.build(w.el); w.next = VIEWS[i + 1] ? VIEWS[i + 1].from : null; });
+  // .center（横並びのflex）の直下に<br>があると、行が横に並んでしまう。中身を1つのdivに包んで普通の改行にする
+  document.querySelectorAll("#views .center").forEach(e => {
+    if ([...e.childNodes].some(n => n.nodeName === "BR")) { const w = document.createElement("div"); while (e.firstChild) w.appendChild(e.firstChild); e.appendChild(w); }
+  });
+  return VIEWS.length;
+}
+
+// ---------- 2Dの場面を画面いっぱいに広げる ----------
+// 字幕を出さないので、ヘッダーの下〜画面の下端まで使える。場面ごとに「実際に見えている中身の範囲」を測り、
+// その範囲が FIT の枠に収まる最大の倍率で拡大して、枠の中央に置く（場面ごとに座標を手で直さなくて済む）
+const FIT = { x0: 72, x1: 1848, y0: 116, y1: 1036, max: 1.45 };
+function visibleOpacity(e, root) { let o = 1; for (let n = e; n && n !== root; n = n.parentNode) { if (n.nodeType !== 1) continue; const cs = getComputedStyle(n); if (cs.display === "none" || cs.visibility === "hidden") return 0; o *= +cs.opacity; } return o; }
+function visibleBox(v) {
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  const add = (r, m = 0) => { if (r.width < 1 && r.height < 1) return; b.x0 = Math.min(b.x0, r.left - m); b.y0 = Math.min(b.y0, r.top - m); b.x1 = Math.max(b.x1, r.right + m); b.y1 = Math.max(b.y1, r.bottom + m); };
+  // SVGの図形（線の太さは含まれないので少し余白を足す）
+  v.querySelectorAll("path,circle,ellipse,rect,line,polyline,polygon,text,image").forEach(e => { if (visibleOpacity(e, v) > .05) add(e.getBoundingClientRect(), 8); });
+  // HTMLの文字（要素の箱ではなく、文字そのものの範囲）
+  const w = document.createTreeWalker(v, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode());) { if (!n.textContent.trim() || n.parentNode.closest("svg")) continue; if (visibleOpacity(n.parentNode, v) <= .05) continue; const r = document.createRange(); r.selectNodeContents(n); [...r.getClientRects()].forEach(x => add(x)); }
+  // 枠線や背景のあるHTMLの箱（カードなど）
+  v.querySelectorAll("*").forEach(e => { if (e.closest("svg")) return; const cs = getComputedStyle(e); const deco = parseFloat(cs.borderTopWidth) > 0 || (cs.backgroundColor !== "rgba(0, 0, 0, 0)" && cs.backgroundColor !== "transparent") || cs.backgroundImage !== "none"; if (deco && visibleOpacity(e, v) > .05) add(e.getBoundingClientRect(), parseFloat(cs.boxShadow.match(/(\d+)px\s+[^,]*$/)?.[1] || 0)); });
+  return b;
+}
+function fitView(w) {
+  if (w.fit !== undefined) return;
+  w.fit = null;
+  if (w.el.querySelector(".panel3d")) return;          // 3Dはパネル自体が全面なので拡大しない
+  const v = w.el, s = w.from === 0 ? 0 : L(w.from), n = w.next === null ? E(D.E.length - 1) + 1.5 : L(w.next);
+  v.style.transform = ""; v.style.display = "block";
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (let k = 0; k <= 16; k++) { const t = lerp(s + .35, n - .05, k / 16); w.draw(v, t); const x = visibleBox(v); b.x0 = Math.min(b.x0, x.x0); b.y0 = Math.min(b.y0, x.y0); b.x1 = Math.max(b.x1, x.x1); b.y1 = Math.max(b.y1, x.y1); }
+  if (!isFinite(b.x0)) return;
+  const k = Math.min((FIT.x1 - FIT.x0) / (b.x1 - b.x0), (FIT.y1 - FIT.y0) / (b.y1 - b.y0), FIT.max);
+  const tx = (FIT.x0 + FIT.x1) / 2 - k * (b.x0 + b.x1) / 2, ty = (FIT.y0 + FIT.y1) / 2 - k * (b.y0 + b.y1) / 2;
+  w.fit = { k, tx, ty, box: b };
+  v.style.transformOrigin = "0 0"; v.style.transform = `translate(${tx}px, ${ty}px) scale(${k})`;
+}
+
+// 時刻 t に話している（または直前に話した）セリフの番号
+function lastLineBefore(t) { let idx = -1; D.L.forEach((s, i) => { if (s <= t + 1e-6) idx = i; }); return idx; }
+
+// ---------- 1コマ描く ----------
+function setT(t) {
+  let crumb = -1, dark = false;
+  for (const w of VIEWS) {
+    const s = w.from === 0 ? -1 : L(w.from), n = w.next === null ? Infinity : L(w.next);
+    const fadeIn = w.from === 0 ? seg(t, 0, .6) : seg(t, s - .05, s + .3);
+    const fadeOut = n === Infinity ? 0 : seg(t, n - .05, n + .3);   // 最後の画面は消さない（Infinity-Infinity=NaN になるのを避ける）
+    const op = fadeIn * (1 - fadeOut);
+    const on = op > 0.001;
+    if (on) fitView(w);
+    w.el.style.opacity = op; w.el.style.display = on ? "block" : "none";
+    if (on) w.draw(w.el, t);
+    if (t >= s && t < n) { crumb = w.crumb; dark = !!w.el.querySelector(".panel3d"); }
+  }
+  document.body.classList.toggle("dark", dark);
+  const cr = document.getElementById("crumb");
+  cr.style.opacity = crumb >= 0 ? 1 : 0;
+  [...cr.children].forEach((s, i) => s.classList.toggle("on", i === crumb));
+
+  // 字幕（#sub は display:none で出していない。出したくなったら CSS の display:none を外す）
+  const i = lastLineBefore(t), sub = document.getElementById("sub");
+  if (i < 0 || t > D.E[D.E.length - 1] + .6) { sub.style.opacity = 0; return; }
+  sub.style.opacity = 1;
+  const who = D.who[i], color = SPEAKER_COLOR[who] || "var(--gray)";
+  sub.querySelector(".name").textContent = D.names[who] || who;
+  sub.querySelector(".name").style.background = color;
+  sub.style.borderColor = color;
+  sub.querySelector(".text").textContent = D.texts[i];
+}
+</script>
+</body>
+</html>
