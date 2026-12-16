@@ -1,0 +1,13 @@
+<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><link rel="stylesheet" href="common.css"></head><body>
+<!-- B: 0と1の列（電球）。「名前を持たずに」「絶対ないだけ分かる」 -->
+<div class="abs" style="left:56px;top:34px"><span class="tag">システムデザイン</span></div>
+<div class="abs t stroke" style="left:50px;top:140px;font-size:96px">名前を持たずに</div>
+<div class="abs t stroke" style="left:50px;top:268px;font-size:112px"><span class="green">「絶対ない」</span>が</div>
+<div class="abs t stroke" style="left:50px;top:404px;font-size:112px">分かる</div>
+<div id="bits"></div>
+<div class="abs" style="left:60px;top:604px"><span class="tag navy">ブルームフィルタ</span></div>
+<script>
+const on=[0,1,0,1,1,0,1,0,1,1,0,1], box=document.getElementById('bits');
+on.forEach((b,i)=>{ const d=document.createElement('div'); d.className='bit'+(b?' on':''); d.textContent=b; const r=Math.floor(i/4), c=i%4; d.style.left=(880+c*86)+'px'; d.style.top=(150+r*112)+'px'; if(i===10){ d.style.borderColor='#2E9E5B'; d.style.boxShadow='0 0 0 10px #D8F0E2'; } box.appendChild(d); });
+</script>
+</body></html>

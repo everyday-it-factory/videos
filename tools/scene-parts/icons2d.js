@@ -7,6 +7,7 @@
 //     利用者の端末 = ノートPCとスマホ / ロードバランサー = 1本が2本に分かれる矢印 / キュー = 箱が並んだ受け皿
 //     外のサービス（カード会社など、自分たちの外にあるシステム） = 雲
 //     レートリミッター（数えて、超えた分を止める係） = 門（2本の柱・上の梁に回数のランプ・横に渡した縞の遮断棒）。動画016で追加
+//     ブルームフィルタ（「ない」を安く確かめる、0と1の列） = 台の上に小さなマスが横一列（0は灰色、1は青く点る）。上に3本の短い矢印。動画020で追加
 // - 色で役割（種類ごとに固定）、文字で名前。名札には役割と製品名の両方を書いてよい（例: 「キャッシュ」＋「Redis」）
 // 新しい種類が要るときは、ここと parts3d.js の両方に足してから使う
 (function () {
@@ -21,6 +22,7 @@
     queue:  { name: 'キュー', c: '#0E7C86', t: '#E1F3F4' },
     ext:    { name: '外のサービス', c: '#A0527A', t: '#F6E9F0' },
     limiter:{ name: 'レートリミッター', c: '#8B5E3C', t: '#F3EBE3' },
+    bloom:  { name: 'ブルームフィルタ', c: '#4B4FA8', t: '#ECEDF8' },
   };
   // アイコンの中身（64x64 の座標）
   const DRAW = {
@@ -52,6 +54,11 @@
       ${[16, 26, 36, 46].map((x, i) => `<circle cx="${x + 1}" cy="12.5" r="3" fill="${i < 3 ? '#FDE68A' : '#fff'}" stroke="${INK}" stroke-width="1.2"/>`).join('')}
       <rect x="18" y="33" width="28" height="8" fill="#fff" stroke="${INK}" stroke-width="2"/>
       ${[21, 30, 39].map(x => `<rect x="${x}" y="34" width="5" height="6" fill="${c}"/>`).join('')}`,
+    // マスの帯：台の上に小さなマスが6つ横一列。点いたマス（1）は青、消えたマス（0）は灰色。上から3本の短い矢印が刺さる
+    bloom: (c, t) => `<rect x="3" y="30" width="58" height="22" rx="4" fill="${t}" stroke="${INK}" stroke-width="2.5"/>
+      ${[0, 1, 2, 3, 4, 5].map(i => `<rect x="${7 + i * 8.6}" y="34" width="7" height="14" rx="1.5" fill="${[1, 3, 4].includes(i) ? '#2F6FB0' : '#E5E7EB'}" stroke="${INK}" stroke-width="1.4"/>`).join('')}
+      ${[19.6, 36.8, 45.4].map((x, i) => `<path d="M${32 + (i - 1) * 6} 8 L${x} 28" stroke="${c}" stroke-width="3" stroke-linecap="round"/><path d="M${x - 3.5} 24 L${x} 30 L${x + 3.5} 24" fill="none" stroke="${c}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>`).join('')}
+      <circle cx="32" cy="8" r="4.5" fill="${c}" stroke="${INK}" stroke-width="1.6"/>`,
   };
 
   // アイコンだけ（SVGの文字列）。size はピクセル
