@@ -1,0 +1,970 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<script type="importmap">{"imports":{
+  "three": "../../../node_modules/three/build/three.module.js",
+  "three/addons/": "../../../node_modules/three/examples/jsm/"}}</script>
+<script type="module" src="scene3d.js"></script>
+<!-- 2Dの構成図の部品（アイコン付きのカード）。3Dの部品 tools/scene-parts/parts3d.js と同じ「形の辞書」 -->
+<script src="../../../tools/scene-parts/icons2d.js"></script>
+<!--
+  動画の画面（雛形）。render.py が init(data) でデータを渡し、setT(秒) で1コマずつ描く。
+  画面の主役は映像。2人の会話は映像の説明に徹する。字幕は画面に出さない（audio/subtitles.srt をYouTubeの字幕として上げる）
+
+  - 画面（VIEWS）: 「何番目のセリフから表示するか(from)」と、組み立て(build)・描画(draw)の組。
+      V(from, build, draw, crumb) で足す。次の画面の from が来たら 0.35秒でクロスフェードして切り替わる。
+      時刻は L(i)=セリフiの開始, E(i)=終了, P(i,割合)=セリフiの途中 で書く。音声を作り直しても図が追従する。
+      セリフの番号は台本の「解:」「聞:」の行を上から 0, 1, 2… と数えたもの（audio/timeline.json の並び）
+  - 3Dの場面は scene3d.js。canvas をパネル（.panel3d）に入れて G3D.<場面>.draw(t, T3()) を呼ぶ
+  - 部品（サーバー・データベース・キャッシュ・端末など）は、形で種類が分かるように共通の部品を使う（docs/3d-scenes.md の「形の辞書」）
+      2D: PARTS2D.partCard('server', 'k', x, y, { name: 'アプリサーバー' })（tools/scene-parts/icons2d.js）
+      3D: part('server')（tools/scene-parts/parts3d.js）。ただの箱や文字だけのカードで部品を描かない
+  - 配置の決まり: 図は x120〜1800・y100〜860 に描けば、fitView() が場面ごとに画面いっぱい（FIT の枠）へ自動で拡大する。
+    3Dのパネルは画面全体（1920x1080）。3Dの上の文字は、上のヘッダーを避けて top:110px より下に置く
+  - 動きはすべて t（秒）から計算する（同じ t なら毎回同じ絵になる。1コマずつ撮影するため）
+
+  見ている人を離さないための決まり（書き出す前に python render.py check で確かめる）
+  - 画面を真っ白にしない: 画面は L(from) で切り替わるので、見出しか主役の部品を1つ、L(from)+0.1〜0.5秒で出す。
+      細かい部品はセリフの途中（P(i, 0.5) など）から足してよいが、「最初に出す物」を P(...) にしない。
+      悪い例: show(q(v,"title"), seg(t, P(5,.5), P(5,.6)))  → セリフ5の前半、画面が空っぽになる
+      よい例: show(q(v,"title"), seg(t, L(5)+.1, L(5)+.5)); show(q(v,"detail"), seg(t, P(5,.5), P(5,.6)))
+  - 止めたままにしない: 5〜8秒に1回は何かが変わるようにする。話している言葉に合わせて箱を光らせる（.hl）、
+      数字を数え上げる、矢印を伸ばす、など。長いセリフは台本の側で2つに分けて、その間に変化を入れてもよい
+  - 「今日の順番」（章の一覧）を長く出さない: 1画面・5秒前後まで。章の位置は右上の道しるべ（#crumb）が毎回示すので、
+      つかみのあとに全章を1つずつ出す必要はない
+  - 小さい文字を作らない: スマホで見られる。fitView() で拡大される前の大きさで、本文は36px以上、出典などの補足も26px以上
+-->
+<style>
+  :root { --ink:#1F2937; --gray:#6B7280; --line:#C9CED6; --acc:#E4572E; --acc-t:#FDECE7; --blue:#2F6FB0; --blue-t:#E8F0FA;
+          --green:#2E8B57; --green-t:#E6F4EC; --pur:#7B3FC4; --pur-t:#F1E8FB; --bg:#F7F8FA; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { width:1920px; height:1080px; overflow:hidden; background:var(--bg); font-family:"Noto Sans CJK JP","Noto Sans JP",sans-serif; color:var(--ink); }
+  .mono { font-family:"DejaVu Sans Mono","Noto Sans CJK JP",monospace; }
+  .view { position:absolute; inset:0; opacity:0; }
+  .abs { position:absolute; }
+  .center { display:flex; align-items:center; justify-content:center; text-align:center; }
+  .h1 { position:absolute; left:0; right:0; top:120px; text-align:center; font-size:58px; font-weight:700; }
+  .card { position:absolute; background:#fff; border:4px solid var(--ink); border-radius:24px; font-weight:700; }
+  .hl { border-color:var(--acc) !important; box-shadow:0 0 0 10px var(--acc-t); }
+  .note { font-size:28px; color:var(--gray); font-weight:700; }
+  .pill { display:inline-block; padding:4px 18px; border-radius:999px; font-size:24px; font-weight:700; color:#fff; }
+  /* 章タイトルと道しるべ（今どの章かを右上に出す。V の4つ目の引数 crumb で光らせる番号を指定） */
+  #chapter { position:absolute; left:56px; top:40px; font-size:30px; font-weight:700; color:var(--gray); letter-spacing:.04em; }
+  #crumb { position:absolute; right:48px; top:36px; display:flex; gap:10px; }
+  #crumb span { font-size:22px; font-weight:700; padding:6px 16px; border-radius:999px; background:#fff; border:2px solid var(--line); color:var(--gray); }
+  #crumb span.on { background:var(--acc); border-color:var(--acc); color:#fff; }
+  /* 字幕（画面には出さない。出したくなったら display:none を外す） */
+  #sub { display:none; position:absolute; left:240px; right:240px; bottom:44px; min-height:128px; background:#fff; border:3px solid var(--line);
+         border-radius:20px; padding:20px 34px 22px; font-size:38px; line-height:1.45; font-weight:700; }
+  #sub .name { position:absolute; top:-24px; left:26px; font-size:24px; color:#fff; padding:3px 18px; border-radius:999px; }
+  /* 3Dのパネル（画面全体。大きさは scene3d.js の W, H と同じ）。上のヘッダーは3Dの上に重なる */
+  /* 3Dは明るい背景（tools/scene-parts/parts3d.js の BG と同じ色）。2Dの図と同じく、文字は墨色 */
+  .panel3d { position:absolute; left:0; top:0; width:1920px; height:1080px; overflow:hidden; background:#EEF2F7; }
+  .panel3d.dark { background:#070d1c; }   /* 昔の暗い3D（001〜008）を作り直すときだけ使う */
+  body.dark #chapter { color:#9aa7bd; }
+  .panel3d canvas { display:block; }
+  .p3cap { position:absolute; font-weight:700; color:var(--ink); }
+  /* 3Dの部品に添える名札。transform で「点の真上」に置く。色の丸は部品の種類の色（PARTS2D.TYPE[種類].c） */
+  .p3tag { position:absolute; font-weight:700; font-size:32px; line-height:1.25; padding:6px 20px; border-radius:12px; background:#fff; color:var(--ink);
+           border:2px solid #CBD5E1; box-shadow:0 2px 8px rgba(15,23,42,.12); white-space:nowrap; text-align:center; transform:translate(-50%,calc(-100% - 10px)); }
+  .p3tag i { display:inline-block; width:18px; height:18px; border-radius:50%; margin-right:10px; vertical-align:1px; }
+  .p3tag small { display:block; font-size:26px; color:var(--gray); }
+  .p3tag.hl { border-color:var(--acc); box-shadow:0 0 0 8px var(--acc-t); }
+  /* 動画013で足した部品（011と同じ書き方）。015で紫（有名人の投稿）を足した */
+  .hlB { border-color:var(--blue) !important; box-shadow:0 0 0 10px var(--blue-t); }
+  .hlG { border-color:var(--green) !important; box-shadow:0 0 0 10px var(--green-t); }
+  .hlT { color:var(--acc) !important; }
+  .bad { border-color:var(--acc) !important; background:var(--acc-t) !important; }
+  .good { border-color:var(--green) !important; background:var(--green-t) !important; }
+  .pur { color:var(--pur); } .acc { color:var(--acc); } .blue { color:var(--blue); } .green { color:var(--green); } .gray { color:var(--gray); }
+  .tag { position:absolute; display:inline-block; padding:6px 22px; border-radius:999px; font-size:32px; font-weight:700; color:#fff; background:var(--ink); white-space:nowrap; }
+  .code { position:absolute; background:#1F2937; color:#F3F4F6; border-radius:18px; padding:22px 34px; font-family:"DejaVu Sans Mono","Noto Sans CJK JP",monospace; font-size:38px; font-weight:700; white-space:pre; line-height:1.5; }
+  .q { position:absolute; left:160px; right:160px; text-align:center; font-size:76px; font-weight:700; line-height:1.3; }
+  .strike { text-decoration:line-through; text-decoration-color:var(--acc); text-decoration-thickness:8px; color:var(--gray); }
+  .cell { border:3px solid var(--line); background:#fff; font-weight:700; display:flex; align-items:center; justify-content:center; text-align:center; padding:8px 14px; line-height:1.3; }
+  .row { position:absolute; display:flex; gap:0; }
+  .row .cell + .cell { border-left:none; }
+  .ktag { display:inline-block; padding:2px 14px; border-radius:10px; background:#FEF3C7; border:3px solid #D99A1E; color:#92400E; font-family:"DejaVu Sans Mono","Noto Sans CJK JP",monospace; font-size:28px; font-weight:700; white-space:nowrap; }
+  .pkt { position:absolute; display:flex; align-items:center; gap:10px; }
+  .pkt .ball { width:40px; height:40px; border-radius:50%; background:var(--blue); flex:none; }
+  .frame { position:absolute; border:5px dashed var(--green); border-radius:28px; }
+</style>
+</head>
+<body>
+<svg id="defs" width="0" height="0" style="position:absolute"><defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#6B7280"/></marker>
+  <marker id="ahA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#E4572E"/></marker>  <marker id="ahB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#2F6FB0"/></marker>
+  <marker id="ahG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#2E8B57"/></marker>
+  <marker id="ahP" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#7B3FC4"/></marker></defs></svg>
+<div id="views"></div>
+<div id="chapter">ユーザー名の確かめ（ブルームフィルタ）</div>
+<div id="crumb"><span>要件</span><span>構成図</span><span>詰まる①</span><span>手前で答える</span><span>詰まる②</span><span>古くなる・増える</span><span>使われ方</span><span>面接で答える</span></div>
+<div id="sub"><span class="name"></span><span class="text"></span></div>
+
+<script>
+const FPS = 30;
+let D = null;
+// 字幕の色（話者の記号ごと。voices.json の記号と合わせる）
+const SPEAKER_COLOR = { "解": "var(--blue)", "聞": "var(--acc)" };
+
+// ---------- 小道具 ----------
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ease = x => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const seg = (t, a, b) => ease((t - a) / (b - a));       // a秒〜b秒で 0→1 に変わる（なめらかに）
+const lerp = (a, b, k) => a + (b - a) * k;
+function rng(seed) { return () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; }; }
+const L = i => D.L[i], E = i => D.E[i], P = (i, f) => D.L[i] + (D.E[i] - D.L[i]) * f;
+// 出現: 不透明度と、下からふわっと / 拡大しながら
+function show(e, k, dy = 24) { e.style.opacity = k; e.style.transform = `translateY(${(1 - k) * dy}px)`; }
+function pop(e, k) { e.style.opacity = k; e.style.transform = `scale(${0.85 + 0.15 * k})`; }
+// 要素を作る
+function el(parent, html) { const w = document.createElement("div"); w.innerHTML = html.trim(); const e = w.firstChild; parent.appendChild(e); return e; }
+function svg(parent, w, h, inner) { return el(parent, `<svg class="abs" style="left:0;top:0" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${inner}</svg>`); }
+const q = (v, k) => v.querySelector(`[data-k="${k}"]`);
+const qa = (v, k) => [...v.querySelectorAll(`[data-k="${k}"]`)];
+// 矢印（先端の部品は <body> 直下の svg#defs に1つだけ置く。同じidが複数あると、非表示の画面の定義が使われて先端が消えるため）
+const arrowSvg = (d, key, acc = false, dash = false) =>
+  `<path data-k="${key}" d="${d}" stroke="${acc ? "var(--acc)" : "var(--gray)"}" stroke-width="6" fill="none" ${dash ? 'stroke-dasharray="14 10"' : ""} marker-end="url(#${acc ? "ahA" : "ah"})"/>`;
+
+// ---------- 画面の定義 ----------
+const VIEWS = [];
+function V(from, build, draw, crumb = -1) { VIEWS.push({ from, build, draw, crumb }); }
+
+// 3Dのパネル（canvas は scene3d.js が作ったものを入れる）
+function panel3d(v, key) { const p = el(v, `<div class="panel3d"></div>`); p.appendChild(G3D[key].canvas); v.p3 = { p, key }; return p; }
+function use3d(v) { const c = G3D[v.p3.key].canvas; if (c.parentNode !== v.p3.p) v.p3.p.insertBefore(c, v.p3.p.firstChild); }
+const T3 = () => ({ L, E, P });
+// 3Dの部品の名札（.p3tag）。種類の色の丸＋名前（＋小さな補足）
+const p3tag = (type, k, name, sub = "") => `<div class="p3tag" data-k="${k}"><i style="background:${PARTS2D.TYPE[type].c}"></i>${name}${sub ? `<small>${sub}</small>` : ""}</div>`;
+// 3Dの上に重ねるラベル。pos は toPanel() の結果（パネル内の座標）
+function tagAt(e, pos, dx = 0, dy = 0) { e.style.left = (pos.x + dx) + "px"; e.style.top = (pos.y + dy) + "px"; }
+
+// =====================================================================
+// 自動の出し入れ（動画011と同じ仕組み）
+//   部品に data-at="セリフ番号" を付けると、そのセリフの頭（+0.1秒）でふわっと出る
+//     "12"       … セリフ12の開始+0.1秒      "12@.5"  … セリフ12の半分の時点
+//     "12+0.8"   … セリフ12の開始+0.8秒      "12@.5+0.3" … 半分の時点+0.3秒
+//   data-out="15"   … セリフ15の頭で消える
+//   data-hl="12-14" … セリフ12〜14を話している間だけ光る（data-hc でクラスを変える: hl / hlB / hlG / bad / good / hlT）
+//   data-m="pop" / "fade" / "draw"（SVGの線を引く） … 出方。ふだんは下からふわっと
+// =====================================================================
+let CUR = -1;   // いま話している（または直前に話した）セリフの番号。setT で毎コマ計算する
+function at(s) {
+  const m = String(s).match(/^(\d+)(?:@([\d.]+))?(?:\+([\d.]+))?$/);
+  if (!m) throw new Error("data-at の書き方が違う: " + s);
+  const i = +m[1];
+  let x = m[2] !== undefined ? P(i, +m[2]) : L(i) + (m[3] !== undefined ? 0 : .1);
+  if (m[3] !== undefined) x += +m[3];
+  return x;
+}
+function inRange(spec) {
+  return String(spec).split(",").some(r => { const [a, b] = r.split("-").map(Number); return CUR >= a && CUR <= (isNaN(b) ? a : b); });
+}
+function auto(v, t) {
+  if (!v._auto) v._auto = [...v.querySelectorAll("[data-at],[data-hl],[data-out]")];
+  for (const e of v._auto) {
+    let k = 1;
+    if (e.dataset.at !== undefined) { const a = at(e.dataset.at); k = seg(t, a, a + .4); }
+    if (e.dataset.out !== undefined) { const o = /[@+]/.test(e.dataset.out) ? at(e.dataset.out) : L(+e.dataset.out); k *= 1 - seg(t, o - .05, o + .3); }
+    const m = e.dataset.m || (e.namespaceURI.includes("svg") ? "fade" : "show");
+    if (m === "pop") pop(e, k);
+    else if (m === "fade") e.style.opacity = k;
+    else if (m === "draw") { const n = e.getTotalLength(); e.style.strokeDasharray = n; e.style.strokeDashoffset = n * (1 - k); e.style.opacity = k > 0 ? 1 : 0; }
+    else show(e, k);
+    if (e.dataset.hl !== undefined) e.classList.toggle(e.dataset.hc || "hl", inRange(e.dataset.hl));
+  }
+}
+// 自動だけの画面（draw を書かなくてよい）。draw を渡すと auto のあとに呼ぶ
+function A(from, crumb, html, draw) {
+  V(from, v => { v.innerHTML = html; }, (v, t) => { auto(v, t); if (draw) draw(v, t); }, crumb);
+}
+
+// ---------- 部品（HTMLの文字列を返す） ----------
+// o: { at, out, hl, hc, m, k, cls, st(追加のstyle), fs(文字の大きさ), c(文字色), bc(枠の色), bg }
+function attrs(o) {
+  let s = "";
+  if (o.at !== undefined) s += ` data-at="${o.at}"`;
+  if (o.out !== undefined) s += ` data-out="${o.out}"`;
+  if (o.hl !== undefined) s += ` data-hl="${o.hl}"`;
+  if (o.hc) s += ` data-hc="${o.hc}"`;
+  if (o.m) s += ` data-m="${o.m}"`;
+  if (o.k) s += ` data-k="${o.k}"`;
+  return s;
+}
+// カード（枠つきの箱。中身は中央寄せ）
+function C(x, y, w, h, html, o = {}) {
+  return `<div class="card center ${o.cls || ""}"${attrs(o)} style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;font-size:${o.fs || 40}px;line-height:1.3;${o.bc ? `border-color:${o.bc};` : ""}${o.bg ? `background:${o.bg};` : ""}${o.c ? `color:${o.c};` : ""}${o.st || ""}"><div>${html}</div></div>`;
+}
+// 文字（枠なし）。al: center / left
+function T(x, y, w, html, o = {}) {
+  return `<div class="abs ${o.cls || ""}"${attrs(o)} style="left:${x}px;top:${y}px;width:${w}px;text-align:${o.al || "center"};font-size:${o.fs || 40}px;font-weight:700;line-height:1.35;${o.c ? `color:${o.c};` : ""}${o.st || ""}">${html}</div>`;
+}
+const H = (html, o = {}) => T(160, o.y || 110, 1600, html, { fs: 56, ...o });                 // 見出し
+const Qbig = (html, o = {}) => `<div class="q ${o.cls || ""}"${attrs(o)} style="top:${o.y || 330}px;${o.fs ? `font-size:${o.fs}px;` : ""}">${html}</div>`;   // 大きな問い
+const TAG = (x, y, html, o = {}) => `<div class="tag ${o.cls || ""}"${attrs(o)} style="left:${x}px;top:${y}px;${o.bg ? `background:${o.bg};` : ""}${o.fs ? `font-size:${o.fs}px;` : ""}${o.st || ""}">${html}</div>`;
+const CODE = (x, y, html, o = {}) => `<div class="code ${o.cls || ""}"${attrs(o)} style="left:${x}px;top:${y}px;${o.fs ? `font-size:${o.fs}px;` : ""}${o.st || ""}">${html}</div>`;
+const SV = inner => `<svg class="abs" style="left:0;top:0;overflow:visible" width="1920" height="1080" viewBox="0 0 1920 1080">${inner}</svg>`;
+const COL = { g: ["var(--gray)", "ah"], a: ["var(--acc)", "ahA"], b: ["var(--blue)", "ahB"], n: ["var(--green)", "ahG"], p: ["var(--pur)", "ahP"] };
+function AR(d, o = {}) {
+  const [c, mk] = COL[o.col || "g"];
+  return `<path${attrs(o)} d="${d}" stroke="${c}" stroke-width="${o.w || 6}" fill="none" ${o.dash ? 'stroke-dasharray="14 10"' : ""} ${o.noHead ? "" : `marker-end="url(#${mk})"`}/>`;
+}
+const XMARK = (x, y, o = {}) => `<div class="abs acc"${attrs(o)} style="left:${x}px;top:${y}px;font-size:${o.fs || 120}px;font-weight:700;line-height:1">×</div>`;
+const OMARK = (x, y, o = {}) => `<div class="abs green"${attrs(o)} style="left:${x}px;top:${y}px;font-size:${o.fs || 120}px;font-weight:700;line-height:1">○</div>`;
+// 部品のカード（形の辞書のアイコン付き。tools/scene-parts/icons2d.js）に、自動の出し入れを付ける
+function PC(type, x, y, opt = {}, o = {}) {
+  return PARTS2D.partCard(type, o.k || "", x, y, opt).replace('class="card part"', `class="card part ${o.cls || ""}"${attrs({ ...o, k: undefined })}`);
+}
+// 依頼の粒（青い丸）＋名札
+const PKT = (x, y, label = "", o = {}) => `<div class="pkt"${attrs(o)} style="left:${x}px;top:${y}px"><div class="ball" style="${o.ball || ""}"></div>${label}</div>`;
+// 表の1行（cells: [[中身, 幅, 追加のstyle], ...]）。h = 高さ
+function ROW(x, y, h, cells, o = {}) {
+  return `<div class="row ${o.cls || ""}"${attrs(o)} style="left:${x}px;top:${y}px">${cells.map(([html, w, st]) => `<div class="cell" style="width:${w}px;height:${h}px;font-size:${o.fs || 34}px;${st || ""}"><div>${html}</div></div>`).join("")}</div>`;
+}
+// 1つのセル（表を1マスずつ埋めるとき）
+const CELL = (x, y, w, h, html, o = {}) => `<div class="abs cell ${o.cls || ""}"${attrs(o)} style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;font-size:${o.fs || 32}px;${o.c ? `color:${o.c};` : ""}${o.bg ? `background:${o.bg};` : ""}${o.st || ""}"><div>${html}</div></div>`;
+const BADGE = (n, x, y, o = {}) => `<div class="abs center"${attrs(o)} style="left:${x - 30}px;top:${y - 30}px;width:60px;height:60px;border-radius:50%;background:${o.bg || "var(--acc)"};color:#fff;border:4px solid #fff;font-size:34px;font-weight:700;box-shadow:0 2px 8px rgba(0,0,0,.15)">${n}</div>`;
+
+// ===== 動画020の画面 =====
+// 時刻は最初、文字数から見積もった仮の audio/timeline.json で合わせた。align で本物に置き換えたら、静止画で見直す
+// 色の意味（動画の中で変えない）: 青 = ふつうに動く部品・データの粒・1のビット、灰色 = 0のビット・暇な部品、
+//   オレンジ = 詰まっている・まちがった答え・「たぶんある」、緑 = 直した部品・「絶対ない」の答え・選んだ案
+// 道しるべ（crumb）: 0 要件 / 1 構成図 / 2 詰まる① / 3 手前で答える / 4 詰まる② / 5 古くなる・増える / 6 使われ方 / 7 面接で答える
+
+// 構成図などを縮小して置く入れ物
+const SCALE = (h, s, dx, dy) => `<div class="abs" style="left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;transform:translate(${dx}px,${dy}px) scale(${s})">${h}</div>`;
+// 左寄せのカード
+const CL = (x, y, w, h, html, o = {}) => C(x, y, w, h, html, { ...o, st: "justify-content:flex-start;text-align:left;padding-left:34px;" + (o.st || "") });
+// 出典（小さく灰色）
+const SRC = (y, html, o = {}) => T(160, y, 1600, html, { fs: 28, c: "var(--gray)", ...o });
+function pulseOn(t, a, period) { if (t < a) return 0; const x = ((t - a) % period) / period; return x < .5 ? 1 - x * 2 : 0; }
+const lin = (t, a, b) => clamp((t - a) / (b - a));
+// SVGの線を、先から伸ばすように描く（k = 0〜1）
+function drawPath(e, k) { const n = e.getTotalLength ? e.getTotalLength() : 100; e.style.strokeDasharray = n; e.style.strokeDashoffset = n * (1 - k); e.style.opacity = k > 0 ? 1 : 0; }
+
+// ---------- 比較表（行 = 案、列 = 軸）。動画019と同じ ----------
+// cols: [[名前, 出す時刻, 光らせる範囲]]、rows: [[名前, 出す時刻, 光らせる範囲]]
+// cells[r][c] = [中身, 出す時刻, 勝ちになるセリフ（その時から緑）]
+function CMPT(x, y, cols, rows, cells, o = {}) {
+  const lw = o.lw || 250, cw = o.cw || 360, rh = o.rh || 130, hh = o.hh || 92;
+  let h = "";
+  cols.forEach(([name, a, hl], c) => { h += CELL(x + lw + c * cw, y, cw, hh, name, { at: a, fs: 32, bg: "#F3F4F6", hl, hc: "hl" }); });
+  rows.forEach(([name, a, hl], r) => {
+    h += CELL(x, y + hh + r * rh, lw, rh, name, { at: a, fs: 32, hl, hc: "hlG" });
+    cells[r].forEach((cv, c) => { if (!cv) return; const [html, ca, win] = cv; h += CELL(x + lw + c * cw, y + hh + r * rh, cw, rh, html, { at: ca, fs: 30, hl: win !== undefined ? `${win}-9999` : undefined, hc: "good" }); });
+  });
+  return h;
+}
+
+// ---------- 構成図（利用者 → APIサーバー →（ブルームフィルタ）→ データベース） ----------
+// o.at: まとめて出す時刻（dev / srv / db で部品ごとに変えられる）。o.filter: ブルームフィルタを出す時刻（なければ置かない）
+// o.slot: フィルタを置く「空き地」（？）を出す時刻。o.hlF / o.hcF: フィルタを光らせる範囲と色。o.hlDb / o.hcDb: データベース
+// o.dbSub: データベースの補足（「一意制約」など）。o.s, o.dx, o.dy: 縮小して置く
+function ARCH(o = {}) {
+  const a = k => o[k] ?? o.at;
+  let h = "";
+  h += PC("device", 120, 360, { name: "利用者", w: 280, h: 240 }, { at: a("dev") });
+  h += PC("server", 560, 360, { name: "APIサーバー", w: 300, h: 240 }, { at: a("srv"), hl: o.hlSrv, hc: o.hcSrv || "hl" });
+  h += PC("db", 1440, 360, { name: "データベース", sub: o.dbSub, w: 320, h: 240, fs: 34 }, { at: a("db"), hl: o.hlDb, hc: o.hcDb || "hl" });
+  h += SV(AR("M 410 480 L 550 480", { at: a("srv") }));
+  if (o.filter !== undefined) {
+    h += PC("bloom", 1000, 360, { name: "ブルームフィルタ", w: 300, h: 240, fs: 34 }, { at: o.filter, hl: o.hlF, hc: o.hcF || "hlG" });
+    h += SV(AR("M 870 480 L 990 480", { at: o.filter }) + AR("M 1310 480 L 1430 480", { at: o.filter }));
+  } else {
+    h += SV(AR("M 870 480 L 1430 480", { at: a("db") }));
+    if (o.slot !== undefined) h += `<div class="abs center"${attrs({ at: o.slot, k: "slot", m: "pop" })} style="left:1010px;top:380px;width:280px;height:200px;border:5px dashed var(--acc);border-radius:24px;background:#FFF7F4;font-size:110px;font-weight:700;color:var(--acc)">？</div>`;
+  }
+  return o.s ? SCALE(h, o.s, o.dx || 0, o.dy || 0) : h;
+}
+
+// ---------- 説明用の小さなブルームフィルタ（電球20個・ハッシュ3個） ----------
+// 例の数字は outline.md の「画面の約束」: sakura → 2・7・13、taro → 5・7・16、hana → 2・9・16（9が消えている）、kota → 5・13・16（偽陽性）
+const BX = 160, BP = 80, BY = 600, BH = 104;
+const bcx = i => BX + i * BP + BP / 2;
+const NAMES = { sakura: [2, 7, 13], taro: [5, 7, 16], hana: [2, 9, 16], kota: [5, 13, 16] };
+function STRIP() {
+  let h = "";
+  for (let i = 0; i < 20; i++)
+    h += `<div class="abs center" data-k="b${i}" style="left:${BX + i * BP + 4}px;top:${BY}px;width:${BP - 8}px;height:${BH}px;border:4px solid #9CA3AF;border-radius:12px;background:#E5E7EB;color:#9CA3AF;font-size:48px;font-weight:700">0</div>` +
+      `<div class="abs" data-k="n${i}" style="left:${BX + i * BP}px;top:${BY + BH + 8}px;width:${BP}px;text-align:center;font-size:28px;font-weight:700;color:var(--gray)">${i}</div>`;
+  return h;
+}
+// 電球を描く。a: 帯を出す時刻、lit(i): 0〜1（0.5を境に点く。途中は少し膨らむ）、hot(i): 枠の色のクラス（"hl" / "hlG" / ""）
+function setBits(v, t, a, lit, hot = () => "") {
+  const ap = seg(t, a, a + .5);
+  for (let i = 0; i < 20; i++) {
+    const e = q(v, "b" + i), k = clamp(lit(i)), on = k > .5, bump = 4 * k * (1 - k);
+    e.style.opacity = ap;
+    e.style.background = on ? "var(--blue)" : "#E5E7EB";
+    e.style.borderColor = on ? "#1E4F86" : "#9CA3AF";
+    e.style.color = on ? "#fff" : "#9CA3AF";
+    e.textContent = on ? "1" : "0";
+    e.style.transform = `translateY(${(1 - ap) * 20}px) scale(${1 + .3 * bump})`;
+    ["hl", "hlG"].forEach(c => e.classList.toggle(c, hot(i) === c));
+    q(v, "n" + i).style.opacity = ap;
+  }
+}
+// 名前のカード（等幅の文字）と、そこから電球へ伸びる3本の矢印
+const NAMEC = (x, y, name, o = {}) => C(x, y, 300, 100, `<span class="mono">${name}</span>`, { fs: 50, ...o });
+function RAYS(key, x0, y0, name, col = "b", dash = false) {
+  const [c, mk] = COL[col];
+  return SV(NAMES[name].map(i => `<path data-k="${key}" d="M ${x0} ${y0} L ${bcx(i)} ${BY - 14}" stroke="${c}" stroke-width="6" fill="none" ${dash ? 'stroke-dasharray="14 10"' : ""} marker-end="url(#${mk})" style="opacity:0"/>`).join(""));
+}
+// 矢印を出す（実線は伸ばす、破線はふわっと）
+function rays(v, key, t, a, dash = false, out = Infinity) {
+  qa(v, key).forEach((e, j) => { const k = seg(t, a + j * .12, a + .5 + j * .12) * (1 - seg(t, out, out + .3)); if (dash) e.style.opacity = k; else drawPath(e, k); });
+}
+const ON = (t, a) => lin(t, a, a + .5), OFF = (t, a) => 1 - lin(t, a, a + .5);
+
+// 時計（作り直しの印）
+const CLOCK = (s = 64, c = "var(--green)") => `<svg width="${s}" height="${s}" viewBox="0 0 64 64" style="display:inline-block;vertical-align:-14px"><circle cx="32" cy="32" r="27" fill="#fff" stroke="${c}" stroke-width="6"/><path d="M32 16 V32 L43 39" stroke="${c}" stroke-width="6" fill="none" stroke-linecap="round"/></svg>`;
+// 鍵（一意制約の印）
+const KEY = (s = 44, c = "#D99A1E") => `<svg width="${s}" height="${s}" viewBox="0 0 64 64" style="display:inline-block;vertical-align:-8px"><circle cx="20" cy="32" r="13" fill="none" stroke="${c}" stroke-width="7"/><path d="M33 32 H58 M50 32 V44 M42 32 V41" stroke="${c}" stroke-width="7" fill="none" stroke-linecap="round"/></svg>`;
+
+// ================= 0 つかみ =================
+// 抽象化した登録画面。名前の欄に「sakura」が1文字ずつ入り、打ち終わると赤い一文が出る。セリフ2で、まわりに名前のカードが積み重なる
+const PILE = (() => {
+  const r = rng(11), syl = ["sa", "ku", "ra", "ta", "ro", "ha", "na", "ko", "mi", "yu", "ki", "ka", "to", "ri", "no", "mo"];
+  const out = [];
+  for (let i = 0; i < 26; i++) {
+    const nm = syl[Math.floor(r() * 16)] + syl[Math.floor(r() * 16)] + (r() < .5 ? syl[Math.floor(r() * 16)] : "") + (r() < .4 ? "_" + Math.floor(r() * 99) : "");
+    const side = i % 2, x = side ? 1390 + r() * 330 : 70 + r() * 330, y = 150 + (i >> 1) * 58 + r() * 20;
+    out.push([nm, x, y, (r() - .5) * 14]);
+  }
+  return out;
+})();
+V(0, v => {
+  v.innerHTML =
+    `<div class="card" data-k="form" style="left:540px;top:150px;width:840px;height:580px"></div>` +
+    T(540, 190, 840, "アカウントを作る", { fs: 50, k: "f1" }) +
+    T(620, 300, 680, "ユーザー名", { fs: 36, al: "left", c: "var(--gray)", k: "f2" }) +
+    `<div class="abs mono" data-k="inp" style="left:620px;top:352px;width:680px;height:108px;border:4px solid var(--blue);border-radius:16px;background:#fff;font-size:56px;font-weight:700;padding:16px 28px;line-height:1.2"><span data-k="typed"></span><span data-k="caret" style="color:var(--blue)">|</span></div>` +
+    T(620, 486, 680, "このユーザー名はもう使われています", { fs: 38, al: "left", c: "var(--acc)", k: "err" }) +
+    `<div class="abs center" data-k="btn" style="left:620px;top:600px;width:680px;height:96px;border-radius:16px;background:#CBD5E1;color:#fff;font-size:40px;font-weight:700">登録する</div>` +
+    TAG(1420, 430, "打った瞬間に出る", { at: 1, bg: "var(--acc)", fs: 34 }) +
+    PILE.map(([nm, x, y, r], i) => `<div class="abs mono" data-k="pc" data-i="${i}" style="left:${x}px;top:${y}px;padding:6px 18px;background:#fff;border:3px solid var(--line);border-radius:10px;font-size:30px;font-weight:700;color:var(--gray);transform:rotate(${r}deg);opacity:0">${nm}</div>`).join("") +
+    Qbig("何億人分を、一瞬で調べている？", { at: "2@.55", y: 790, fs: 70 });
+}, (v, t) => {
+  auto(v, t);
+  ["form", "f1", "f2", "inp", "btn"].forEach((k, i) => show(q(v, k), seg(t, .05 * i, .5 + .05 * i)));
+  const n = Math.floor(lin(t, P(0, .3), P(0, .75)) * 6.99);
+  q(v, "typed").textContent = "sakura".slice(0, n);
+  q(v, "caret").style.opacity = Math.floor(t * 2.4) % 2 ? .1 : 1;
+  const te = P(0, .78);
+  show(q(v, "err"), seg(t, te, te + .3), 10);
+  q(v, "inp").style.borderColor = t > te ? "var(--acc)" : "var(--blue)";
+  // 名前のカードの山（セリフ2）。左右から少しずつ増える
+  qa(v, "pc").forEach((e, i) => { e.style.opacity = seg(t, L(2) + .1 + i * .06, L(2) + .5 + i * .06); });
+}, -1);
+
+A(3, -1,
+  T(160, 200, 1600, "全員の名前を、毎回は調べない", { at: 3, fs: 52 }) +
+  H("ブルームフィルタ", { at: "3@.6", y: 300, fs: 96, c: "var(--blue)" }) +
+  T(160, 470, 1600, "調べないのに、分かる？", { at: 4, out: 5, fs: 46, c: "var(--gray)" }) +
+  C(260, 460, 1400, 150, `<span class="green">「絶対にない」</span>だけは、確実に分かる`, { at: 5, fs: 54, bc: "var(--green)" }) +
+  SRC(640, "1970年、Burton H. Bloom の論文（半世紀以上前の工夫）", { at: "5@.6", fs: 32 }) +
+  ["要件", "単純な設計", "壊す", "直す"].map((s, i) => C(220 + i * 380, 760, 300, 110, s, { at: `6@${(.1 + i * .12).toFixed(2)}`, fs: 40 }) + (i < 3 ? T(520 + i * 380, 785, 80, "→", { at: `6@${(.16 + i * .12).toFixed(2)}`, fs: 50, c: "var(--gray)" }) : "")).join(""));
+
+// ================= 1 要件と見積もり =================
+A(7, 0,
+  H("つくるもの: ユーザー名が使えるかの確かめ", { at: 7 }) +
+  T(160, 220, 1600, "描く前に、何をどこまでできればいいかを決める", { at: 8, fs: 38, c: "var(--gray)" }) +
+  T(160, 320, 760, "機能", { at: 9, fs: 44, al: "left" }) +
+  CL(160, 400, 760, 120, "名前が使えるかを答える", { at: "9@.35", fs: 42, c: "var(--blue)" }) +
+  CL(160, 550, 760, 120, "名前を決めて登録する", { at: "9@.7", fs: 42 }) +
+  T(1000, 320, 760, "非機能要件（どう動けばいいか）", { at: 11, fs: 44, al: "left" }) +
+  CL(1000, 400, 760, 120, "打つたびに、すぐ返す", { at: 12, fs: 40 }) +
+  CL(1000, 550, 760, 120, "同じ名前を二重に登録させない", { at: "12@.35", fs: 38, hl: "13-14" }) +
+  CL(1000, 700, 760, 120, "利用者が増えても伸ばせる", { at: "12@.7", fs: 40 }) +
+  TAG(1560, 520, "最優先", { at: 14, bg: "var(--acc)", fs: 34 }) +
+  T(160, 760, 760, "同じ名前が2人いたら、<br>名前で人を探せなくなる", { at: "14@.4", fs: 38, c: "var(--acc)", al: "left" }));
+
+A(15, 0,
+  H("どれくらいの量？（見積もり）", { at: 15 }) +
+  TAG(160, 210, "仮定", { at: 16, bg: "var(--gray)", fs: 30 }) +
+  C(160, 270, 760, 160, `登録済み<div style="font-size:66px">10億人</div>`, { at: 16, fs: 36 }) +
+  C(1000, 270, 760, 160, `名前は平均<div style="font-size:66px">15バイト</div>`, { at: "16@.5", fs: 36 }) +
+  T(1000, 440, 760, "（英数字なら15文字）", { at: "16@.7", fs: 30, c: "var(--gray)" }) +
+  T(160, 520, 1600, "1日 1,000万人 × 1人10回（打ち直しも含む）", { at: 18, fs: 46, al: "left" }) +
+  T(160, 610, 1600, "＝ 1日1億回 → 1億 ÷ 86,400秒", { at: 19, fs: 46, al: "left" }) +
+  T(1000, 598, 760, `≒ 1秒に約 <span class="blue" style="font-size:70px">1,200件</span>`, { at: "19@.55", fs: 46, al: "right" }) +
+  T(160, 760, 400, "1人あたり", { at: 21, fs: 36, al: "left", c: "var(--gray)" }) +
+  [...Array(10)].map((_, i) => `<div class="abs center" data-at="21@${(.1 + i * .04).toFixed(2)}" data-m="pop" style="left:${400 + i * 80}px;top:740px;width:64px;height:64px;border-radius:50%;background:var(--blue);color:#fff;font-size:34px;font-weight:700">？</div>`).join("") +
+  T(400, 820, 820, "確かめ 10回", { at: "21@.3", fs: 34, c: "var(--blue)", al: "left" }) +
+  `<div class="abs center" data-at="21@.6" data-m="pop" style="left:1340px;top:740px;width:64px;height:64px;border-radius:12px;background:var(--green);color:#fff;font-size:34px;font-weight:700">＋</div>` +
+  T(1300, 820, 400, "登録 1回", { at: "21@.6", fs: 34, c: "var(--green)", al: "left" }));
+
+// ================= 2 全体の構成図 =================
+A(22, 1,
+  T(120, 150, 1200, "いちばん単純な構成", { at: 22, fs: 52, al: "left" }) +
+  ARCH({ dev: 22, srv: 23, db: "23@.35" }) +
+  T(560, 630, 300, "1台", { at: 23, fs: 34, c: "var(--gray)" }) +
+  T(1440, 630, 320, "1台", { at: "23@.35", fs: 34, c: "var(--gray)" }) +
+  T(160, 760, 1600, "この2つで、確かめと登録の両方をこなせる", { at: "23@.6", fs: 42, c: "var(--blue)" }));
+
+V(24, v => {
+  const rows = [["1", "sakura"], ["2", "taro"], ["3", "mika_07"], ["…", "…"], ["10億", "yuki"]];
+  v.innerHTML =
+    PC("db", 160, 150, { name: "データベース", w: 300, h: 230, fs: 34 }, { at: 24 }) +
+    T(500, 170, 1260, `<span class="mono">users</span> の表（1人1行）`, { at: 24, fs: 46, al: "left" }) +
+    ROW(500, 260, 80, [["id", 220, "background:#F3F4F6"], [`<span class="mono">username</span>`, 520, "background:#F3F4F6"]], { at: "24@.2", fs: 34, k: "hd" }) +
+    rows.map(([a, b], i) => ROW(500, 340 + i * 80, 80, [[a, 220], [`<span class="mono">${b}</span>`, 520]], { at: `24@${(.3 + i * .08).toFixed(2)}`, fs: 34 })).join("") +
+    `<div class="abs" data-at="26" data-k="col" style="left:716px;top:256px;width:528px;height:488px;border:6px solid #D99A1E;border-radius:10px"></div>` +
+    TAG(1290, 270, `${KEY(40, "#fff")} 一意制約`, { at: "26@.2", bg: "#D99A1E", fs: 38 }) +
+    T(1290, 350, 500, "この列の値は、<br>全部の行で1つずつ", { at: "26@.5", fs: 34, al: "left" }) +
+    C(1290, 480, 480, 130, `索引（B-tree）も<br>自動で作られる`, { at: 27, fs: 36, bc: "var(--blue)" }) +
+    T(1290, 620, 480, "PostgreSQL の場合", { at: "27@.3", fs: 28, c: "var(--gray)", al: "left" }) +
+    // 索引のたどり方（3段の木）
+    SV(`<g data-at="29">
+      <rect x="1440" y="700" width="150" height="56" rx="10" fill="#fff" stroke="#1F2937" stroke-width="4"/>
+      <rect x="1310" y="800" width="150" height="56" rx="10" fill="#fff" stroke="#1F2937" stroke-width="4"/>
+      <rect x="1570" y="800" width="150" height="56" rx="10" fill="#fff" stroke="#9CA3AF" stroke-width="4"/>
+      <path d="M 1490 756 L 1400 800 M 1540 756 L 1630 800" stroke="#9CA3AF" stroke-width="4"/></g>`) +
+    SV(`<path data-k="walk" d="M 1515 728 L 1385 828" stroke="var(--acc)" stroke-width="8" fill="none" marker-end="url(#ahA)" style="opacity:0"/>`) +
+    T(1310, 808, 150, "sakura", { at: "29@.3", fs: 30, cls: "mono", c: "var(--acc)" }) +
+    T(500, 760, 760, "10億行でも、全部を見ずに<br>1つの名前へたどり着く", { at: "29@.4", fs: 36, c: "var(--blue)", al: "left" }) +
+    SRC(900, "出典: PostgreSQL 18 公式ドキュメント「5.5. Constraints」", { at: "27@.5" });
+}, (v, t) => { auto(v, t); drawPath(q(v, "walk"), seg(t, P(29, .2), P(29, .45))); }, 1);
+
+A(30, 1,
+  T(120, 150, 1600, "確かめるのも、登録するのも、同じ道", { at: 30, fs: 50, al: "left" }) +
+  ARCH({ at: 30, dbSub: `${KEY(30)} 一意制約` }) +
+  BADGE("①", 470, 400, { at: 31, bg: "var(--blue)" }) +
+  SV(AR("M 410 430 Q 900 300 1430 430", { at: 31, col: "b", m: "draw" })) +
+  TAG(780, 270, "sakura はある？", { at: "31@.25", bg: "var(--blue)", fs: 34 }) +
+  SV(AR("M 1430 560 Q 900 700 410 560", { at: "31@.55", col: "b", m: "draw" })) +
+  TAG(860, 650, "ある", { at: "31@.65", bg: "var(--blue)", fs: 34 }) +
+  BADGE("②", 470, 760, { at: 32, bg: "var(--green)" }) +
+  CL(520, 720, 900, 100, `② 登録: 同じ名前がもうあれば`, { at: 32, fs: 36 }) +
+  XMARK(1450, 690, { at: "32@.45", m: "pop", fs: 110 }) +
+  T(1540, 730, 300, "失敗", { at: "32@.45", fs: 44, c: "var(--acc)", al: "left" }));
+
+V(33, v => {
+  v.innerHTML = ARCH({ at: 33, s: .62, dx: 330, dy: 40 }) +
+    `<div class="abs acc" data-k="qm" style="left:780px;top:150px;font-size:110px;font-weight:700">？</div>` +
+    `<div class="abs acc" data-k="qm" style="left:1300px;top:150px;font-size:110px;font-weight:700">？</div>` +
+    T(160, 150, 1600, "宣伝で、登録したい人が一気に来たら？", { at: 33, out: 34, fs: 44 }) +
+    C(160, 470, 480, 150, `確かめ 1秒に約1,200件<div style="font-size:48px;color:var(--acc)">→ 100倍</div>`, { at: 34, fs: 34 }) +
+    T(700, 490, 1060, "どこが最初に詰まる？", { at: "34@.2", fs: 76 }) +
+    T(700, 640, 1060, "少し止めて、考えてみてください", { at: "34@.6", fs: 38, c: "var(--gray)" }) +
+    TAG(560, 760, "聞き役の予想: APIサーバー？", { at: 35, bg: "var(--acc)", fs: 36 }) +
+    T(160, 860, 1600, "答えは、次の章で実際に流して見る", { at: 36, fs: 40, c: "var(--blue)" });
+}, (v, t) => { auto(v, t); qa(v, "qm").forEach((e, i) => { e.style.opacity = t < L(34) + .3 ? 0 : .3 + .7 * pulseOn(t, L(34) + .3 + i * .6, 1.6); }); }, 1);
+
+// ================= 3 壊してみる①: 確かめがデータベースに押し寄せる =================
+// 3D: APIサーバーは5台に増やせるが、データベースは1つのまま。列が伸び、登録の粒（緑）も待たされ、あふれる（scene3d.js の flood）
+V(37, v => {
+  const p = panel3d(v, "flood");
+  el(p, `<div class="p3cap" data-k="title" style="left:72px;top:112px;font-size:48px">確かめを100倍にして、流してみる</div>`);
+  el(p, p3tag("server", "tS", "APIサーバー")); el(p, p3tag("db", "tD", "データベース", "1つだけ"));
+  el(p, p3tag("device", "tU", "利用者"));
+  el(p, `<div class="p3tag hl" data-k="first" style="color:var(--acc)">先に詰まるのは、ここ</div>`);
+  el(p, `<div class="p3cap" data-k="why" style="left:72px;top:190px;font-size:36px;background:#fff;padding:14px 26px;border-radius:16px;border:3px solid var(--blue)">APIサーバーは名前の一覧を持たない<div style="font-size:32px;color:var(--blue)">→ 台数を足せば済む（1台 → 5台）</div></div>`);
+  el(p, `<div class="p3cap" data-k="calc" style="right:72px;top:190px;font-size:36px;text-align:right;background:#fff;padding:14px 26px;border-radius:16px;border:3px solid var(--acc)">確かめ 約1,200件/秒 × 100<div style="font-size:56px;color:var(--acc)">約12万件/秒</div><div data-k="cap" style="font-size:34px;margin-top:6px">仮に1台がさばけるのは 1万件/秒<div style="font-size:44px;color:var(--acc)">→ 12倍足りない</div></div></div>`);
+  el(p, `<div class="p3tag" data-k="green" style="color:var(--green);border-color:var(--green)">登録の粒（緑）も、同じ列で待つ</div>`);
+  el(p, `<div class="p3tag hl" data-k="over" style="color:var(--acc)">あふれる</div>`);
+  el(p, `<div class="p3cap" data-k="msg" style="left:0;right:0;bottom:60px;text-align:center;font-size:46px"><span style="background:#fff;padding:12px 30px;border-radius:16px;border:4px solid var(--acc)">名前を聞くだけの確かめが、大事な仕事を止めている</span></div>`);
+}, (v, t) => {
+  use3d(v);
+  const r = G3D.flood.draw(t, T3());
+  q(v, "title").style.opacity = seg(t, L(37), L(37) + .5);
+  tagAt(q(v, "tS"), r.srv); q(v, "tS").style.opacity = seg(t, L(37) + .2, L(37) + .6) * (1 - seg(t, L(40), L(40) + .3));
+  tagAt(q(v, "tD"), r.db); q(v, "tD").style.opacity = seg(t, L(37) + .3, L(37) + .7);
+  q(v, "tD").classList.toggle("hl", t > L(38) && t < L(40));
+  tagAt(q(v, "tU"), r.devs[0]); q(v, "tU").style.opacity = seg(t, L(37) + .4, L(37) + .8) * (1 - seg(t, L(40), L(40) + .3));
+  tagAt(q(v, "first"), r.db, 0, -80); q(v, "first").style.opacity = seg(t, L(38) + .2, L(38) + .6) * (1 - seg(t, L(39), L(39) + .3));
+  q(v, "why").style.opacity = seg(t, L(40) + .1, L(40) + .5) * (1 - seg(t, L(44), L(44) + .3));
+  q(v, "calc").style.opacity = seg(t, L(41) + .1, L(41) + .5) * (1 - seg(t, L(47), L(47) + .3));
+  q(v, "cap").style.opacity = seg(t, L(43) + .1, L(43) + .5);
+  tagAt(q(v, "green"), r.queue, 0, -40); q(v, "green").style.opacity = seg(t, L(45) + .2, L(45) + .6) * (1 - seg(t, L(47), L(47) + .3));
+  tagAt(q(v, "over"), r.floor, 0, 0); q(v, "over").style.opacity = seg(t, L(46) + .5, L(46) + 1) * (r.k > .8 ? 1 : 0);
+  q(v, "msg").style.opacity = seg(t, L(47) + .1, L(47) + .5);
+}, 2);
+
+// ================= 4 直す①: データベースの手前で答える =================
+const CARD_A = (x, y, o = {}) => C(x, y, 760, 300, `<div style="display:flex;align-items:center;gap:26px">${PARTS2D.icon("cache", 110)}<div style="text-align:left"><div style="font-size:46px">A: 名前を全部メモリに持つ</div><div style="font-size:32px;color:var(--gray)">Redis のセット</div></div></div>
+  <div style="margin-top:18px;display:flex;gap:10px;justify-content:center">${["sakura", "taro", "mika_07", "yuki", "…"].map(n => `<span class="mono" style="font-size:28px;padding:4px 14px;border:3px solid #D99A1E;border-radius:10px;background:#FDF3DC">${n}</span>`).join("")}</div>`, o);
+const CARD_B = (x, y, o = {}) => C(x, y, 760, 300, `<div style="display:flex;align-items:center;gap:26px">${PARTS2D.icon("bloom", 110)}<div style="text-align:left"><div style="font-size:46px">B: ブルームフィルタ</div><div style="font-size:32px;color:var(--gray)">名前は持たず、印だけ持つ</div></div></div>
+  <div style="margin-top:18px;display:flex;gap:6px;justify-content:center">${[0, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0].map(b => `<span style="width:40px;height:50px;border-radius:8px;border:3px solid ${b ? "#1E4F86" : "#9CA3AF"};background:${b ? "var(--blue)" : "#E5E7EB"};color:${b ? "#fff" : "#9CA3AF"};font-size:28px;display:inline-flex;align-items:center;justify-content:center">${b}</span>`).join("")}</div>`, o);
+
+A(48, 3,
+  T(160, 140, 1600, "どう直す？", { at: 48, fs: 52 }) +
+  ARCH({ at: 48, slot: 49, s: .62, dx: 330, dy: 30, hlDb: "48", hcDb: "bad" }) +
+  T(160, 520, 1600, "データベースの手前に、名前を答えられる場所を置く", { at: "49@.3", fs: 42, c: "var(--blue)" }) +
+  CARD_A(160, 620, { at: 50 }) +
+  T(160, 930, 760, "Redis の回で見た部品", { at: "50@.6", fs: 30, c: "var(--gray)" }) +
+  CARD_B(1000, 620, { at: 51 }));
+
+// 小さな例: 名前を入れる（セリフ52〜57）
+V(52, v => {
+  v.innerHTML =
+    H("「印だけ」とは？", { at: 52 }) +
+    STRIP() +
+    TAG(160, 520, "ビットの列（0 と 1 が並ぶだけ）", { at: "53@.1", bg: "var(--gray)", fs: 32 }) +
+    T(1000, 524, 760, "最初は全部0 ＝ 電球が全部消えている", { at: "53@.5", fs: 32, al: "right", c: "var(--gray)" }) +
+    SRC(800, "説明用の小さな例: 電球20個・ハッシュ3個（実際はもっと大きい）", { at: "53@.7" }) +
+    NAMEC(250, 230, "sakura", { at: 54, bc: "var(--blue)" }) + RAYS("rs", 400, 330, "sakura") +
+    TAG(590, 250, "ハッシュ1・2・3", { at: "54@.5", bg: "var(--blue)", fs: 32 }) +
+    T(160, 870, 1600, "同じ名前からは、必ず同じ番号が出る", { at: 56, fs: 40, c: "var(--blue)" }) +
+    NAMEC(1260, 230, "taro", { at: 57, bc: "var(--blue)" }) + RAYS("rt", 1410, 330, "taro") +
+    TAG(560, 400, "7番はもう点いている → そのまま", { at: "57@.65", bg: "var(--ink)", fs: 32 });
+}, (v, t) => {
+  auto(v, t);
+  rays(v, "rs", t, P(54, .5));
+  rays(v, "rt", t, P(57, .25));
+  const ts = P(54, .75), tt = P(57, .45);
+  setBits(v, t, L(53), i => Math.max(NAMES.sakura.includes(i) ? ON(t, ts) : 0, [5, 16].includes(i) ? ON(t, tt) : 0),
+    i => (i === 7 && t > P(57, .55) && t < L(57) + 99) ? "hl" : "");
+}, 3);
+
+// 小さな例: 確かめる（セリフ58〜64）
+V(58, v => {
+  v.innerHTML =
+    H("確かめるときは？", { at: 58 }) +
+    STRIP() +
+    T(160, 520, 1600, "入れた名前: sakura（2・7・13）、taro（5・7・16）", { at: 58, fs: 30, c: "var(--gray)", al: "left" }) +
+    NAMEC(250, 220, "hana", { at: 59, bc: "var(--green)" }) + RAYS("rh", 400, 320, "hana", "n", true) +
+    T(160, 860, 760, "9番が消えている", { at: "59@.8", fs: 36, c: "var(--green)" }) +
+    C(580, 210, 340, 120, "絶対ない", { at: 60, fs: 54, cls: "good", c: "var(--green)" }) +
+    T(160, 920, 760, "入れていたら、9番も必ず点いている", { at: "60@.5", fs: 30, c: "var(--gray)" }) +
+    NAMEC(1300, 220, "kota", { at: 61, bc: "var(--acc)" }) + RAYS("rk", 1450, 320, "kota", "a", true) +
+    C(1000, 360, 400, 110, "たぶんある", { at: 62, fs: 50, cls: "bad", c: "var(--acc)" }) +
+    T(1000, 860, 760, "でも kota は誰も登録していない", { at: "62@.6", fs: 34, c: "var(--acc)" }) +
+    [[5, "taro"], [13, "sakura"], [16, "taro"]].map(([i, n]) => T(bcx(i) - 70, BY + BH + 46, 140, n, { at: `63@${(.2 + (i % 3) * .1).toFixed(2)}`, fs: 26, cls: "mono", c: "var(--blue)" })).join("") +
+    TAG(1060, 920, "偽陽性: ないのに「ある」とまちがえる", { at: 64, bg: "var(--acc)", fs: 32 }) +
+    T(1000, 990, 760, "逆の「あるのにない」は起きない", { at: "64@.6", fs: 30, c: "var(--green)" });
+}, (v, t) => {
+  auto(v, t);
+  rays(v, "rh", t, P(59, .45), true, L(61));
+  rays(v, "rk", t, P(61, .35), true);
+  const lit = [2, 5, 7, 13, 16];
+  setBits(v, t, L(58) - .4, i => lit.includes(i) ? 1 : 0,
+    i => (i === 9 && t > P(59, .75) && t < L(61)) ? "hlG" : (NAMES.kota.includes(i) && t > P(61, .6)) ? "hl" : "");
+}, 3);
+
+A(65, 3,
+  H("答えは2種類", { at: 65 }) +
+  C(160, 240, 760, 300, `<div style="font-size:40px">1つでも消えている</div><div style="font-size:72px;margin:10px 0" class="green">絶対ない</div><div style="font-size:34px;color:var(--gray)">いつも正しい</div>`, { at: 65, bc: "var(--green)" }) +
+  C(1000, 240, 760, 300, `<div style="font-size:40px">全部点いている</div><div style="font-size:72px;margin:10px 0" class="acc">たぶんある</div><div style="font-size:34px;color:var(--gray)">ときどきまちがう</div>`, { at: "65@.3", bc: "var(--acc)" }) +
+  C(160, 640, 1600, 140, "まちがえる割合は、電球の数とハッシュの数で自分で決められる", { at: 66, fs: 42, bc: "var(--blue)" }) +
+  SRC(820, "出典: Redis 公式ドキュメント「Bloom filter」", { at: "66@.5" }));
+
+A(67, 3,
+  H("どれくらいの大きさにすればいい？", { at: 67 }) +
+  CODE(160, 220, "1件あたりのビット ＝ −ln(誤り率) ÷ (ln 2)²\nハッシュの数     ＝ −ln(誤り率) ÷ ln 2", { at: 67, fs: 40 }) +
+  ROW(160, 470, 90, [["誤り率", 560, "background:#F3F4F6"], ["ハッシュの数", 400, "background:#F3F4F6"], ["1件あたり", 560, "background:#F3F4F6"]], { at: "67@.3", fs: 34 }) +
+  ROW(160, 560, 110, [["1%（100回に1回）", 560], ["7個", 400], ["9.585ビット", 560]], { at: "67@.5", fs: 40, hl: "67", hc: "hlB" }) +
+  ROW(160, 670, 110, [["0.1%（1000回に1回）", 560], ["10個", 400], ["14.378ビット", 560]], { at: 68, fs: 40, hl: "68", hc: "hlB" }) +
+  T(160, 810, 1600, "厳しくするほど、大きくなる", { at: "68@.6", fs: 40, c: "var(--blue)" }) +
+  SRC(890, "出典: Redis 公式ドキュメント「Bloom filter」", { at: "67@.4" }));
+
+V(69, v => {
+  v.innerHTML =
+    H("10億人分だと、どれくらい？", { at: 69 }) +
+    CL(160, 200, 1600, 170, `<div><div style="font-size:34px;color:var(--gray)">B: ブルームフィルタ（誤り1%）</div><div style="font-size:42px">10億件 × 9.585ビット ≒ 96億ビット ≒ <span class="blue" style="font-size:60px">約1.2GB</span></div></div>`, { at: 70, fs: 40 }) +
+    CL(160, 400, 1600, 210, `<div><div style="font-size:34px;color:var(--gray)">A: Redis のセット</div><div style="font-size:38px">1件 ≒ 192ビット（24バイト）＋ 名前15バイト ≒ 39バイト</div><div data-k="a2" style="font-size:42px">10億件で <span class="acc" style="font-size:60px">約39GB</span></div></div>`, { at: 72, fs: 40 }) +
+    T(160, 650, 220, "A", { at: 74, fs: 40, al: "left" }) + T(160, 740, 220, "B", { at: 74, fs: 40, al: "left" }) +
+    `<div class="abs" data-k="barA" style="left:240px;top:650px;height:60px;width:0;background:var(--acc);border-radius:8px"></div>` +
+    `<div class="abs" data-k="barB" style="left:240px;top:740px;height:60px;width:0;background:var(--blue);border-radius:8px"></div>` +
+    T(160, 830, 1600, "30倍以上ちがう", { at: "74@.4", fs: 52, c: "var(--acc)" }) +
+    SRC(920, "出典: Redis 公式ドキュメント「Bloom filter」（セットの大きさ・ビット数の式）。10億件・15バイトは仮定", { at: "70@.5" });
+}, (v, t) => {
+  auto(v, t);
+  q(v, "a2").style.opacity = seg(t, L(73), L(73) + .4);
+  const k = seg(t, L(74), L(74) + 1.2);
+  q(v, "barA").style.width = (1480 * k) + "px"; q(v, "barB").style.width = (1480 * 1.2 / 39 * k) + "px";
+}, 3);
+
+// 比較表①: Redis のセット vs ブルームフィルタ（o.all を渡すと、それより前のセルをまとめて出す）
+function CMP1(o = {}) {
+  const f = x => o.all ?? x;
+  return CMPT(130, o.y ?? 160,
+    [["メモリ", f("76@.4"), "77"], ["答えの正しさ", f("76@.5"), "78-79"], ["作る・運用する手間", f("76@.6"), "84-85"]],
+    [["A: Redis の<br>セット", f(75)], ["B: ブルーム<br>フィルタ", f("75@.2"), o.winB]],
+    [[["△ 約39GB", f(77)], ["○ いつも正しい", f(78), f(78)], o.hand ? ["○ 入れて消すだけ", 84, 84] : null],
+     [["○ 約1.2GB", f("77@.3"), f(77)], ["△「ない」は正しい<br>「ある」は100回に1回まちがう", f("78@.3")], o.hand ? ["△ 件数と誤り率を先に決める<br>・名前を消せない", "84@.5"] : null]],
+    { lw: 300, cw: 500, rh: 150, hh: 100 });
+}
+A(75, 3,
+  CMP1() +
+  T(160, 590, 1600, "速さでは差がつかない（どちらもメモリで答える）", { at: 76, out: 77, fs: 38, c: "var(--gray)" }) +
+  T(160, 590, 1600, "1.2GB なら、ふつうのサーバー1台のメモリに収まる", { at: "77@.5", out: 78, fs: 38, c: "var(--blue)" }) +
+  C(160, 600, 1600, 140, "まちがえるのは「ある」のほうだけ → 「ある」のときだけデータベースに確かめる", { at: 79, fs: 38, cls: "good" }));
+
+V(80, v => {
+  v.innerHTML = ARCH({ at: 80, filter: 80, hlF: "80-82" }) +
+    TAG(160, 150, "2段構え", { at: 80, bg: "var(--green)", fs: 44 }) +
+    SV(AR("M 1060 360 Q 940 200 800 340", { at: "80@.25", col: "n", m: "draw" }) + AR("M 1310 470 L 1430 470", { at: "80@.55", col: "a", w: 9 })) +
+    TAG(780, 170, "絶対ない → その場で返す", { at: "80@.3", bg: "var(--green)", fs: 34 }) +
+    TAG(1250, 640, "たぶんある → データベースへ", { at: "80@.6", bg: "var(--acc)", fs: 34 }) +
+    T(160, 760, 1600, "「ある」なら、データベースに聞かずに断ってもいい？", { at: 81, fs: 40 }) +
+    C(160, 840, 1600, 130, "それも選べる。ただし、空いている名前を100回に1回「使われています」と断ってしまう", { at: 82, fs: 34 });
+}, (v, t) => auto(v, t), 3);
+
+A(83, 3,
+  CMP1({ all: 83, hand: true }) +
+  Qbig("あなたなら、どちらを選ぶ？", { at: 86, out: 88, y: 640, fs: 64 }) +
+  T(160, 760, 1600, "聞き役: 30倍のメモリの差は大きいので、B？", { at: 87, out: 88, fs: 38, c: "var(--gray)" }) +
+  T(160, 610, 1600, "要件次第", { at: 88, fs: 52 }) +
+  CL(160, 700, 780, 170, "メモリに余裕があり、<br>名前の出入りが多い → A", { at: "89@.2", fs: 36 }) +
+  CL(980, 700, 780, 170, "メモリを小さくして、<br>ほとんどを手前で返したい → B", { at: "89@.6", fs: 36, hl: "90-999", hc: "good" }) +
+  T(160, 900, 1600, "今回: 10億人分、確かめは登録の10倍 → <span class='green'>B</span>＋データベースとの2段構え", { at: 90, fs: 38 }));
+
+A(91, 3,
+  ARCH({ at: 91, filter: 91, hlF: "91-999", s: .8, dx: 200, dy: -150 }) +
+  CL(160, 560, 760, 170, "選んだ案: ブルームフィルタ（約1.2GB）<br>＋データベースとの2段構え", { at: 91, fs: 34, cls: "good" }) +
+  CL(1000, 560, 760, 170, "弱点: 100回に1回、使われていない名前でも<br>データベースに聞きにいく。名前も消せない", { at: 92, fs: 32, bc: "var(--acc)" }) +
+  CL(1000, 760, 760, 150, "A がいい場面: 名前の変更や退会が多い<br>（いつも正しく、消すのも簡単）", { at: 94, fs: 32 }));
+
+// ================= 5 壊してみる②: 電球が点きっぱなしになる =================
+A(95, 4,
+  ARCH({ at: 95, filter: 95, hlF: "95-999", hcF: "hl" }) +
+  T(160, 760, 1600, "2段構えにしたら、もう安心？", { at: 95, fs: 44 }) +
+  TAG(1500, 170, "3年後", { at: 96, bg: "var(--acc)", fs: 56 }) +
+  T(160, 840, 1600, "時間がたつと、別の壊れ方をする", { at: "96@.3", fs: 40, c: "var(--acc)" }));
+
+// 3D: マスの長い帯に名前が降り、点いたマスが増える。最後に hana の7本の光が全部点いたマスに当たる（scene3d.js の fill）
+V(97, v => {
+  const p = panel3d(v, "fill");
+  el(p, `<div class="p3cap" data-k="title" style="left:72px;top:112px;font-size:48px">3年後: 登録済みの名前が、想定の2倍（仮定）</div>`);
+  el(p, `<div class="p3cap" data-k="cnt" style="right:72px;top:200px;font-size:40px;text-align:right;background:#fff;padding:14px 26px;border-radius:16px;border:3px solid var(--line)">登録済みの名前<div style="font-size:60px"><span data-k="num">10</span>億件</div><div style="font-size:30px;color:var(--gray)">想定は10億件</div></div>`);
+  el(p, `<div class="p3cap" data-k="lit" style="left:72px;top:200px;font-size:38px;background:#fff;padding:14px 26px;border-radius:16px;border:3px solid var(--blue)">点いている電球<div style="font-size:56px;color:var(--blue)"><span data-k="ln">0</span> / 48</div></div>`);
+  el(p, `<div class="p3cap" data-k="q" style="left:72px;top:420px;font-size:36px;background:#fff;padding:12px 24px;border-radius:14px;border:3px solid var(--line)">入りきらずに、エラー？</div>`);
+  el(p, `<div class="p3cap" data-k="ans" style="left:0;right:0;bottom:70px;text-align:center;font-size:44px"><span style="background:#fff;padding:12px 30px;border-radius:16px;border:4px solid var(--blue)">エラーにはならない。点いている電球が増えていく</span></div>`);
+  el(p, `<div class="p3tag" data-k="hana" style="font-size:40px"><span class="mono">hana</span><small>誰も使っていない名前</small></div>`);
+  el(p, `<div class="p3cap" data-k="hot" style="left:0;right:0;bottom:70px;text-align:center;font-size:44px"><span style="background:#fff;padding:12px 30px;border-radius:16px;border:4px solid var(--acc);color:var(--acc)">7か所とも点いている → たぶんある（まちがい）</span></div>`);
+}, (v, t) => {
+  use3d(v);
+  const r = G3D.fill.draw(t, T3());
+  q(v, "title").style.opacity = seg(t, L(97), L(97) + .5);
+  q(v, "cnt").style.opacity = seg(t, L(97) + .3, L(97) + .7);
+  q(v, "num").textContent = String(Math.round(10 + 10 * lin(t, P(97, .3), L(100) - .4)));
+  q(v, "lit").style.opacity = seg(t, L(97) + .5, L(97) + .9);
+  q(v, "ln").textContent = String(r.lit);
+  q(v, "q").style.opacity = seg(t, L(98) + .1, L(98) + .5) * (1 - seg(t, L(99), L(99) + .3));
+  q(v, "ans").style.opacity = seg(t, L(99) + .1, L(99) + .5) * (1 - seg(t, L(100), L(100) + .3));
+  tagAt(q(v, "hana"), r.hana, 0, -10); q(v, "hana").style.opacity = seg(t, L(100) + .05, L(100) + .4);
+  q(v, "hot").style.opacity = seg(t, r.tHot, r.tHot + .4);
+}, 4);
+
+A(101, 4,
+  H("どれくらい上がる？", { at: 101 }) +
+  CODE(160, 220, "誤り率 ≒ (1 − e^(−kn/m))^k", { at: 101, fs: 48 }) +
+  T(1000, 230, 760, "k = ハッシュの数（7）<br>n = 入れた件数<br>m = ビットの数", { at: "101@.4", fs: 32, al: "left", c: "var(--gray)" }) +
+  ROW(160, 470, 90, [["入れた件数", 700, "background:#F3F4F6"], ["誤り率", 600, "background:#F3F4F6"]], { at: 102, fs: 34 }) +
+  ROW(160, 560, 100, [["想定どおり（10億件）", 700], ["約1%", 600]], { at: "102@.2", fs: 40 }) +
+  ROW(160, 660, 100, [["1.5倍", 700], ["約6%", 600]], { at: "102@.45", fs: 40 }) +
+  ROW(160, 760, 100, [["2倍（20億件）", 700], [`<span class="acc" style="font-size:54px">約16%</span>`, 600]], { at: "102@.7", fs: 40, hl: "102-999", hc: "bad" }) +
+  SRC(900, "式: Broder・Mitzenmacher「Network Applications of Bloom Filters: A Survey」。1件9.585ビット・ハッシュ7個を当てた計算", { at: "102@.3" }));
+
+V(103, v => {
+  let rays16 = "";
+  for (let j = 0; j < 16; j++) rays16 += `<path data-k="ray" d="M 1310 ${400 + j * 10} L 1430 ${400 + j * 10}" stroke="var(--acc)" stroke-width="5" fill="none" style="opacity:0"/>`;
+  v.innerHTML = ARCH({ at: 103, filter: 103, hlDb: "104-999", hcDb: "bad" }) + SV(rays16) +
+    TAG(1250, 640, "データベースへ", { at: 103, bg: "var(--acc)", fs: 32 }) +
+    T(1250, 700, 560, `<span data-k="mul">1</span>倍`, { at: 103, fs: 60, c: "var(--acc)" }) +
+    T(160, 780, 1600, "16倍も、データベースに聞きにいく", { at: "103@.6", fs: 44 }) +
+    C(160, 860, 1600, 120, "手前で返せる分が減って、第3章の詰まり方に戻っていく", { at: 104, fs: 40, cls: "bad" });
+}, (v, t) => {
+  auto(v, t);
+  const k = lin(t, P(103, .15), P(103, .7)), n = Math.max(1, Math.round(1 + 15 * k));
+  qa(v, "ray").forEach((e, j) => { e.style.opacity = j < n ? 1 : 0; });
+  q(v, "mul").textContent = String(n);
+}, 4);
+
+// 小さな例に戻る: taro を消すと、sakura まで「絶対ない」になる（セリフ105〜110）
+V(105, v => {
+  v.innerHTML =
+    H("退会した人の名前を、消せばいい？", { at: 105 }) +
+    STRIP() +
+    T(160, 520, 1600, "入れた名前: sakura（2・7・13）、taro（5・7・16）", { at: 105, fs: 30, c: "var(--gray)", al: "left" }) +
+    NAMEC(1260, 220, "taro", { at: 105, bc: "var(--gray)" }) + RAYS("rt", 1410, 320, "taro", "g", true) +
+    TAG(1600, 250, "退会", { at: "105@.4", bg: "var(--gray)", fs: 34 }) +
+    T(1000, 160, 760, "taro の電球を消してみる", { at: 106, out: 108, fs: 36, c: "var(--gray)", al: "right" }) +
+    T(bcx(7) - 160, BY + BH + 46, 320, "sakura も使っていた", { at: "107@.6", fs: 28, c: "var(--acc)" }) +
+    NAMEC(250, 220, "sakura", { at: 108, bc: "var(--blue)" }) + RAYS("rs", 400, 320, "sakura", "b", true) +
+    C(580, 210, 340, 120, "絶対ない", { at: "108@.45", fs: 54, cls: "bad", c: "var(--acc)" }) +
+    T(160, 860, 1600, "使われている名前を、「空いている」と言ってしまう", { at: "108@.7", fs: 38, c: "var(--acc)" }) +
+    C(160, 920, 1600, 110, "「絶対ない」はいつも正しい、という約束が崩れる → ふつうのブルームフィルタでは消せない", { at: 110, fs: 34, cls: "bad" });
+}, (v, t) => {
+  auto(v, t);
+  rays(v, "rt", t, P(107, .1), true, L(108));
+  rays(v, "rs", t, P(108, .2), true);
+  const td = P(107, .4);
+  setBits(v, t, L(105) - .4, i => NAMES.taro.includes(i) ? OFF(t, td) : NAMES.sakura.includes(i) ? 1 : 0,
+    i => (i === 7 && t > P(107, .55)) ? "hl" : "");
+}, 4);
+
+A(111, 4,
+  H("電球が点きっぱなしになる", { at: 111 }) +
+  C(160, 260, 760, 220, `<div style="font-size:44px">入れ続ける</div><div style="font-size:38px;color:var(--acc);margin-top:10px">→ 誤りが増える</div>`, { at: "111@.1", bc: "var(--acc)" }) +
+  C(1000, 260, 760, 220, `<div style="font-size:44px">消せない</div><div style="font-size:36px;color:var(--acc);margin-top:10px">→ 空いた名前の電球が点いたまま</div>`, { at: "111@.35", bc: "var(--acc)" }) +
+  C(160, 580, 1600, 150, "点きっぱなしの電球が増えて、2段構えの効き目が落ちていく", { at: "111@.65", fs: 44, cls: "bad" }));
+
+// ================= 6 直す②: 古くなったフィルタをどうするか =================
+A(112, 5,
+  T(160, 140, 1600, "どう直す？", { at: 112, fs: 52 }) +
+  ARCH({ at: 112, filter: 112, hlF: "112-999", hcF: "hl", s: .62, dx: 330, dy: 30 }) +
+  C(160, 560, 760, 220, `<div style="font-size:48px">A: 定期的に作り直す</div><div style="margin-top:10px">${CLOCK(70)}</div>`, { at: "113@.15" }) +
+  C(1000, 560, 760, 220, `<div style="font-size:44px">B: 消せる仲間の<br>フィルタに替える</div>`, { at: "113@.6" }));
+
+A(114, 5,
+  H("A: 作り直す", { at: 114 }) +
+  PC("db", 160, 300, { name: "データベース", w: 300, h: 240, fs: 34 }, { at: 114 }) +
+  PC("bloom", 820, 300, { name: "新しいフィルタ", w: 320, h: 240, fs: 34 }, { at: "115@.3", cls: "good" }) +
+  PC("bloom", 1460, 300, { name: "古いフィルタ", w: 300, h: 240, fs: 34 }, { at: 114, out: "115@.85" }) +
+  SV(AR("M 470 420 L 810 420", { at: "115@.1", col: "n", m: "draw" })) +
+  T(470, 340, 340, "今の名前だけ", { at: "115@.15", fs: 30, c: "var(--green)" }) +
+  T(160, 600, 700, "退会した名前は入らない", { at: "115@.5", fs: 36, c: "var(--green)" }) +
+  SV(AR("M 1150 420 L 1450 420", { at: "115@.75", col: "n", m: "draw" })) +
+  TAG(1180, 330, "入れ替え", { at: "115@.75", bg: "var(--green)", fs: 32 }) +
+  PC("bloom", 1460, 300, { name: "新しいフィルタ", w: 300, h: 240, fs: 34 }, { at: "115@.85", cls: "good" }));
+
+// カッコウフィルタ（指紋の表）と、カウンティング・ブルームフィルタ（数える箱）
+const FP = [["3f", "a1", "", "7c"], ["", "52", "e9", ""], ["b4", "", "", "0d"], ["6a", "c8", "", ""]];
+A(116, 5,
+  T(160, 130, 1600, "B: 消せるフィルタって？", { at: 116, fs: 50 }) +
+  T(160, 220, 760, "カッコウフィルタ", { at: 117, fs: 44, al: "left", c: "var(--blue)" }) +
+  FP.map((row, r) => row.map((fp, c) => `<div class="abs center mono" data-at="117@${(.15 + r * .05).toFixed(2)}" ${fp === "7c" ? 'data-k="del"' : ""} style="left:${160 + c * 130}px;top:${290 + r * 90}px;width:120px;height:80px;border:3px solid var(--line);border-radius:10px;background:${fp ? "var(--blue-t)" : "#fff"};font-size:34px;font-weight:700;color:var(--blue)">${fp}</div>`).join("")).join("") +
+  T(720, 300, 300, "指紋 ＝ 名前から作った短い値", { at: "117@.55", fs: 30, al: "left" }) +
+  T(720, 450, 300, "指紋を消せば、その名前だけが消える", { at: 118, fs: 30, al: "left", c: "var(--green)" }) +
+  T(1060, 220, 700, "カウンティング・ブルームフィルタ", { at: 119, fs: 40, al: "left", c: "var(--blue)" }) +
+  [1, 0, 2, 1, 0, 0, 3, 1, 0, 1].map((n, i) => `<div class="abs center" data-at="119@${(.2 + i * .03).toFixed(2)}" ${i === 6 ? 'data-k="cnt6"' : ""} style="left:${1060 + i * 70}px;top:300px;width:62px;height:90px;border:3px solid ${n ? "#1E4F86" : "#9CA3AF"};border-radius:10px;background:${n ? "var(--blue)" : "#E5E7EB"};color:${n ? "#fff" : "#9CA3AF"};font-size:40px;font-weight:700">${n}</div>`).join("") +
+  T(1060, 410, 700, "電球の代わりに、数える箱。消すときは1つ減らす", { at: "119@.6", fs: 30, al: "left" }) +
+  C(1060, 480, 700, 140, `箱1つに4ビットほど要る<div class="acc" style="font-size:46px">→ メモリは約4倍</div>`, { at: 120, fs: 34 }) +
+  SRC(700, "出典: Fan ほか「Cuckoo Filter」（CoNEXT 2014）、Broder・Mitzenmacher のサーベイ", { at: "117@.5" }));
+
+// 比較表②: 定期的に作り直す vs カッコウフィルタ
+function CMP2(o = {}) {
+  const f = x => o.all ?? x, g = (x, k) => (o.all !== undefined && o.upto >= k) ? o.all : x;
+  return CMPT(130, o.y ?? 160,
+    [["メモリ", f("122@.3"), "129-131"], ["古くならないか", f("122@.45"), "123-128"], ["手間と落とし穴", f("122@.6"), "132-137"]],
+    [["A: 定期的に<br>作り直す", f(121)], ["B: カッコウ<br>フィルタ", f("121@.2")]],
+    [[o.mem ? ["○ 大きめに作り直せる", g(131, 131), g(131, 131)] : null, ["△ 作り直すまで<br>古い電球が残る", f(124)], o.pit ? ["△ 作り直しの間の登録を<br>取りこぼすと危ない", g(133, 133)] : null],
+     [o.mem ? ["○ 誤り3%未満なら<br>ブルームより小さい", g(130, 130), g(131, 131)] : null, ["○ その場で消せる", f("124@.3"), f(125)], o.pit ? ["△ 95%近くで入らない・<br>入れていない名前を消すと危ない", g(136, 136)] : null]],
+    { lw: 300, cw: 500, rh: 150, hh: 100 });
+}
+A(121, 5,
+  CMP2() +
+  T(160, 590, 1600, "2つ目 ＝ 第5章の壊れ方（退会した名前の電球が、いつまで残るか）", { at: 123, out: 124, fs: 38 }) +
+  T(160, 590, 1600, "A は、次に作り直すまで電球が点いたまま", { at: "125@.4", fs: 38, c: "var(--acc)" }));
+
+A(126, 5,
+  T(160, 140, 1600, "点いたままだと、その名前は誰も使えない？", { at: 126, fs: 46 }) +
+  ARCH({ at: 126, filter: 126, s: .8, dx: 190, dy: 0 }) +
+  TAG(840, 560, "たぶんある", { at: 127, bg: "var(--acc)", fs: 34 }) +
+  TAG(1230, 560, "データベース: ない", { at: "127@.4", bg: "var(--blue)", fs: 34 }) +
+  C(1180, 650, 420, 110, "使えます", { at: "127@.7", fs: 50, cls: "good", c: "var(--green)" }) +
+  C(160, 820, 1600, 130, "古い電球が残っても、答えはまちがわない。増えるのは、無駄な確かめだけ", { at: 128, fs: 38, bc: "var(--green)" }));
+
+A(129, 5,
+  CMP2({ all: 129, mem: true, pit: true, upto: 0 }) +
+  T(160, 590, 1600, "A も、件数の見積もりを大きめに取り直せば、誤り率を1%に戻せる", { at: 131, out: 132, fs: 36, c: "var(--blue)" }) +
+  CL(160, 600, 1600, 110, "A: 入れ忘れると、使われている名前に「絶対ない」と答えてしまう", { at: 134, fs: 34, cls: "bad" }) +
+  CL(160, 730, 1600, 110, "B: 表が95%ほど埋まると、それ以上入らないことがある", { at: 136, fs: 34 }) +
+  CL(160, 860, 1600, 110, "B: 入れていない名前を消すと、指紋が同じ別の名前を消すことがある", { at: 137, fs: 34, cls: "bad" }) +
+  SRC(980, "出典: Fan ほか「Cuckoo Filter: Practically Better Than Bloom」（CoNEXT 2014）", { at: "130@.4" }));
+
+A(138, 5,
+  T(160, 140, 1600, "作り直さずに、大きくしていく方法は？", { at: 138, fs: 46 }) +
+  T(160, 230, 1600, "Redis のブルームフィルタ: 想定件数に達すると、新しいフィルタを自動で継ぎ足す", { at: 139, fs: 36 }) +
+  PC("bloom", 160, 330, { name: "1つ目", w: 300, h: 220 }, { at: "139@.3" }) +
+  PC("bloom", 520, 330, { name: "2つ目（2倍）", w: 420, h: 220 }, { at: "139@.6" }) +
+  PC("bloom", 1000, 330, { name: "3つ目（4倍）", w: 600, h: 220 }, { at: "139@.85" }) +
+  T(160, 600, 1600, "既定では、前の2倍の大きさで継ぎ足す", { at: "139@.9", fs: 32, c: "var(--gray)" }) +
+  CL(160, 680, 760, 120, "○ 誤り率は保てる", { at: 140, fs: 38, bc: "var(--green)" }) +
+  CL(1000, 680, 760, 120, "△ 確かめるときは全部を見る → 少しずつ遅くなる", { at: "140@.4", fs: 32, bc: "var(--acc)" }) +
+  SRC(860, "出典: Redis 公式ドキュメント「Bloom filter」", { at: "139@.5" }));
+
+A(141, 5,
+  CMP2({ all: 141, mem: true, pit: true, upto: 999 }) +
+  Qbig("あなたなら、どちらを選ぶ？", { at: 141, out: 143, y: 640, fs: 64 }) +
+  T(160, 760, 1600, "聞き役: すぐ消せる B のほうが、気持ちいい？", { at: 142, out: 143, fs: 38, c: "var(--gray)" }) +
+  T(160, 610, 1600, "要件次第", { at: 143, fs: 52 }) +
+  CL(160, 700, 780, 170, "名前が空くことが少なく、<br>少し古くてもいい → A", { at: "144@.2", fs: 36, hl: "145-999", hc: "good" }) +
+  CL(980, 700, 780, 170, "出入りが多く、<br>すぐ反映したい → B", { at: "144@.6", fs: 36 }) +
+  T(160, 900, 1600, "ユーザー名: 変える人・退会する人が少ない＋2段構えで答えもまちがわない → <span class='green'>A</span>", { at: 145, fs: 34 }));
+
+A(146, 5,
+  ARCH({ at: 146, filter: 146, hlF: "146-999", s: .8, dx: 190, dy: -170 }) +
+  SV(`<path data-at="146@.3" data-m="draw" d="M 1450 440 Q 1270 560 1100 440" stroke="var(--green)" stroke-width="7" fill="none" stroke-dasharray="14 10" marker-end="url(#ahG)"/>`) +
+  `<div class="abs" data-at="146@.3" data-m="pop" style="left:1235px;top:500px">${CLOCK(76)}</div>` +
+  TAG(1150, 590, "定期的に作り直す", { at: "146@.4", bg: "var(--green)", fs: 32 }) +
+  T(160, 640, 760, "諦めたもの", { at: 147, fs: 40, al: "left" }) +
+  CL(160, 700, 760, 110, "作り直すまで、空いた名前の分の無駄な確かめ", { at: "147@.2", fs: 30 }) +
+  CL(160, 830, 760, 110, "作り直すたびに、全部の名前を読む負荷", { at: 148, fs: 30 }) +
+  CL(1000, 700, 760, 240, "B がいい場面:<br>中身が頻繁に入れ替わる集合<br>（作り直していたら追いつかない）", { at: 150, fs: 34 }));
+
+// ================= 7 深掘り: ほかでは何に使われている？ =================
+A(151, 6,
+  H("名前の確かめ以外では？", { at: 151 }) +
+  C(160, 250, 500, 260, `<div style="font-size:56px">1970年</div><div style="font-size:34px;color:var(--gray)">英単語の区切り方</div>`, { at: "151@.2" }) +
+  C(710, 250, 500, 260, `<div style="font-size:56px">Bigtable</div><div style="font-size:34px;color:var(--gray)">Google のデータの置き場</div>`, { at: "151@.4" }) +
+  C(1260, 250, 500, 260, `<div style="font-size:56px">Akamai</div><div style="font-size:34px;color:var(--gray)">配信網</div>`, { at: "151@.6" }) +
+  C(160, 610, 1600, 150, "共通点: 遅い場所を見に行く前に、「ない」を安く確かめる", { at: 152, fs: 46, bc: "var(--blue)" }));
+
+V(153, v => {
+  v.innerHTML =
+    H("1970年: 英単語の区切り方（約50万語）", { at: 153 }) +
+    `<div class="abs" data-at="154" style="left:160px;top:240px;width:1600px;height:120px;border:4px solid var(--ink);border-radius:14px;overflow:hidden;background:#fff"><div data-k="ok" style="position:absolute;left:0;top:0;bottom:0;width:0;background:var(--green)"></div><div data-k="ng" style="position:absolute;right:0;top:0;bottom:0;width:0;background:var(--acc)"></div></div>` +
+    T(160, 380, 1300, "9割（45万語）は、簡単な規則で区切れる", { at: "154@.4", fs: 36, al: "left", c: "var(--green)" }) +
+    T(1240, 380, 520, "1割（5万語）は辞書が要る", { at: "154@.7", fs: 32, al: "right", c: "var(--acc)" }) +
+    PC("db", 1460, 470, { name: "ディスクの辞書", w: 300, h: 230, fs: 32 }, { at: 155 }) +
+    PC("bloom", 860, 470, { name: "メモリの印", w: 300, h: 230 }, { at: "155@.4", cls: "good" }) +
+    SV(AR("M 1170 585 L 1450 585", { at: "155@.5", col: "a" })) +
+    T(160, 520, 660, "辞書にない単語を、<br>メモリで先に見分ける", { at: "155@.5", fs: 38, al: "left" }) +
+    C(160, 760, 1600, 140, `誤り16回に1回 → ディスクを読む回数 50万回 → 約7.8万回（<span class="green">約84%減</span>）`, { at: 157, fs: 40 }) +
+    SRC(930, "出典: Burton H. Bloom「Space/Time Trade-offs in Hash Coding with Allowable Errors」（1970年）", { at: "154@.3" });
+}, (v, t) => {
+  auto(v, t);
+  q(v, "ok").style.width = (seg(t, P(154, .2), P(154, .6)) * 1440) + "px";
+  q(v, "ng").style.width = (seg(t, P(154, .55), P(154, .8)) * 152) + "px";
+}, 6);
+
+A(158, 6,
+  H("Bigtable: ファイルごとのブルームフィルタ", { at: 158 }) +
+  T(160, 220, 1600, "読むときは、全部のファイルを見る必要がある", { at: 159, fs: 38, c: "var(--gray)" }) +
+  [0, 1, 2, 3].map(i => PC("bloom", 560 + i * 300, 320, { name: "印", w: 260, h: 170, icon: 80 }, { at: `160@${(.1 + i * .08).toFixed(2)}` }) +
+    PC("db", 560 + i * 300, 560, { name: `ファイル${i + 1}`, w: 260, h: 200, icon: 90, fs: 32 }, { at: `159@${(.3 + i * .08).toFixed(2)}`, hl: i === 2 ? "160-999" : undefined, hc: "hlB" }) +
+    T(560 + i * 300, 500, 260, i === 2 ? "たぶんある" : "ない", { at: `160@${(.45 + i * .06).toFixed(2)}`, fs: 32, c: i === 2 ? "var(--acc)" : "var(--green)" })).join("") +
+  C(160, 380, 340, 140, `<span class="mono">この行は？</span>`, { at: 159, fs: 38, bc: "var(--blue)" }) +
+  SV(AR("M 1520 490 L 1520 550", { at: "160@.6", col: "a" })) +
+  C(160, 820, 1600, 130, "ない行を探す読み込みは、ほとんどディスクに触れずに済む", { at: "160@.7", fs: 40, cls: "good" }) +
+  SRC(970, "出典: Chang ほか「Bigtable: A Distributed Storage System for Structured Data」（OSDI '06）", { at: "159@.5" }));
+
+V(161, v => {
+  v.innerHTML =
+    H("Akamai: 2回目に来たファイルだけ保存する", { at: 161 }) +
+    PC("bloom", 680, 250, { name: "前に要求された？", w: 360, h: 240, fs: 32 }, { at: "163@.1" }) +
+    PC("db", 1400, 250, { name: "ディスク", w: 300, h: 240 }, { at: 161 }) +
+    PC("server", 160, 250, { name: "配信サーバー", w: 300, h: 240 }, { at: 161 }) +
+    SV(AR("M 470 370 L 670 370", { at: "163@.1" }) + AR("M 1050 330 L 1390 330", { at: "163@.4", col: "b" }) + AR("M 860 500 L 860 600", { at: "163@.4", dash: true })) +
+    TAG(1080, 250, "2回目 → 保存", { at: "163@.45", bg: "var(--blue)", fs: 30 }) +
+    T(680, 610, 360, "1回目 → 保存しない", { at: "163@.5", fs: 30, c: "var(--gray)" }) +
+    C(160, 700, 760, 180, `ファイルのほぼ<div style="font-size:60px" class="acc">4分の3</div>は1回しか要求されない（2日分の記録）`, { at: 162, fs: 30 }) +
+    C(1000, 700, 760, 180, `ディスクへの書き込み<div style="font-size:64px" class="green">約半分</div>`, { at: 165, fs: 36, cls: "good" }) +
+    SRC(910, "出典: Maggs・Sitaraman「Algorithmic Nuggets in Content Delivery」（ACM SIGCOMM CCR, 2015）", { at: "162@.4" });
+}, (v, t) => auto(v, t), 6);
+
+// ================= 8 面接で答える =================
+const POINTS = [["仮に10億人・確かめ1秒約1,200件。APIサーバーとデータベース、名前に一意制約", 167], ["確かめが増えると詰まる → メモリが30分の1のブルームフィルタ", 168], ["「ない」はその場で、「たぶんある」はデータベースで答える", 169], ["消せないので、定期的に作り直す", "169@.6"]];
+A(166, 7,
+  C(160, 150, 1600, 150, "質問: ユーザー名がもう使われているかを確かめる仕組みを設計してください", { at: 166, fs: 40, bc: "var(--ink)" }) +
+  POINTS.map(([s, a], i) => CL(160 + (i % 2) * 820, 370 + Math.floor(i / 2) * 230, 780, 190, `<span class="blue" style="margin-right:14px">${i + 1}</span>${s}`, { at: a, fs: 32 })).join(""));
+
+A(170, 7,
+  C(160, 150, 1600, 140, "次の質問: 2人が同時に、同じ名前で登録しようとしたら？", { at: 170, fs: 44, bc: "var(--ink)" }) +
+  C(160, 340, 1600, 140, `データベースの${KEY(44)}一意制約で止める`, { at: 171, fs: 48, cls: "good" }) +
+  T(160, 500, 1600, "フィルタは確かめを速くするだけ。最後に決めるのはデータベース", { at: "171@.6", fs: 36, c: "var(--gray)" }) +
+  PC("device", 160, 590, { name: "先の人", w: 260, h: 200 }, { at: 172 }) +
+  CL(460, 630, 500, 120, "書き込める", { at: "172@.2", fs: 40, bc: "var(--green)" }) +
+  PC("device", 1000, 590, { name: "後の人", w: 260, h: 200 }, { at: "172@.4" }) +
+  CL(1300, 610, 460, 160, "一意制約で失敗<br>→ 別の名前を選んでもらう", { at: "172@.55", fs: 32, bc: "var(--acc)" }) +
+  SRC(850, "出典: PostgreSQL 18 公式ドキュメント「5.5. Constraints」", { at: "171@.4" }));
+
+A(173, 7,
+  C(160, 150, 1600, 140, "もう1つ: ハッシュを7個も計算するのは、重くない？", { at: 173, fs: 44, bc: "var(--ink)" }) +
+  C(160, 350, 1600, 140, "2つで足りる", { at: 174, fs: 60, cls: "good" }) +
+  CODE(360, 540, "g_i(x) ＝ h1(x) ＋ i × h2(x)   （i ＝ 0〜6）", { at: "174@.3", fs: 42 }) +
+  T(160, 720, 1600, "2つのハッシュから7個分を作っても、誤りの確率はほとんど悪くならない", { at: "174@.6", fs: 36 }) +
+  SRC(820, "出典: Kirsch・Mitzenmacher「Less Hashing, Same Performance: Building a Better Bloom Filter」（2008年）", { at: "174@.5" }));
+
+// ================= 9 まとめ =================
+V(175, v => {
+  v.innerHTML = H("何億人分の名前を、一瞬で調べている？", { at: 175, fs: 52 }) +
+    ARCH({ at: 175, filter: 175, hlF: "175-999", dbSub: `${KEY(30)} 一意制約`, s: .8, dx: 190, dy: -80 }) +
+    SV(`<path data-at="175@.3" data-m="draw" d="M 1450 520 Q 1270 640 1100 520" stroke="var(--green)" stroke-width="7" fill="none" stroke-dasharray="14 10" marker-end="url(#ahG)"/>`) +
+    TAG(1150, 640, "作り直し", { at: "175@.3", bg: "var(--green)", fs: 30 }) +
+    CL(160, 720, 1600, 110, `調べていない。約1.2GBの0と1の列を<span class="blue">7か所だけ</span>見て、「絶対ない」ならその場で返す`, { at: 176, fs: 34 }) +
+    CL(160, 845, 1600, 100, "「たぶんある」だけデータベースへ。最後は一意制約が決める", { at: 177, fs: 34 }) +
+    C(160, 720, 1600, 230, `何を正確に言えればいいかを決めると、<div style="font-size:64px">メモリは<span class="green">30分の1</span></div>`, { at: 179, fs: 44, bc: "var(--green)", st: "z-index:2" });
+}, (v, t) => auto(v, t), -1);
+// ---------- 初期化 ----------
+function init(data) {
+  D = data;
+  const root = document.getElementById("views");
+  VIEWS.sort((a, b) => a.from - b.from);
+  VIEWS.forEach((w, i) => { w.el = el(root, `<div class="view"></div>`); w.build(w.el); w.next = VIEWS[i + 1] ? VIEWS[i + 1].from : null; });
+  // .center（横並びのflex）の直下に<br>があると、行が横に並んでしまう。中身を1つのdivに包んで普通の改行にする
+  document.querySelectorAll("#views .center").forEach(e => {
+    if ([...e.childNodes].some(n => n.nodeName === "BR")) { const w = document.createElement("div"); while (e.firstChild) w.appendChild(e.firstChild); e.appendChild(w); }
+  });
+  return VIEWS.length;
+}
+
+// ---------- 2Dの場面を画面いっぱいに広げる ----------
+// 字幕を出さないので、ヘッダーの下〜画面の下端まで使える。場面ごとに「実際に見えている中身の範囲」を測り、
+// その範囲が FIT の枠に収まる最大の倍率で拡大して、枠の中央に置く（場面ごとに座標を手で直さなくて済む）
+const FIT = { x0: 72, x1: 1848, y0: 116, y1: 1036, max: 1.45 };
+function visibleOpacity(e, root) { let o = 1; for (let n = e; n && n !== root; n = n.parentNode) { if (n.nodeType !== 1) continue; const cs = getComputedStyle(n); if (cs.display === "none" || cs.visibility === "hidden") return 0; o *= +cs.opacity; } return o; }
+function visibleBox(v) {
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  const add = (r, m = 0) => { if (r.width < 1 && r.height < 1) return; b.x0 = Math.min(b.x0, r.left - m); b.y0 = Math.min(b.y0, r.top - m); b.x1 = Math.max(b.x1, r.right + m); b.y1 = Math.max(b.y1, r.bottom + m); };
+  // SVGの図形（線の太さは含まれないので少し余白を足す）
+  v.querySelectorAll("path,circle,ellipse,rect,line,polyline,polygon,text,image").forEach(e => { if (visibleOpacity(e, v) > .05) add(e.getBoundingClientRect(), 8); });
+  // HTMLの文字（要素の箱ではなく、文字そのものの範囲）
+  const w = document.createTreeWalker(v, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode());) { if (!n.textContent.trim() || n.parentNode.closest("svg")) continue; if (visibleOpacity(n.parentNode, v) <= .05) continue; const r = document.createRange(); r.selectNodeContents(n); [...r.getClientRects()].forEach(x => add(x)); }
+  // 枠線や背景のあるHTMLの箱（カードなど）
+  v.querySelectorAll("*").forEach(e => { if (e.closest("svg")) return; const cs = getComputedStyle(e); const deco = parseFloat(cs.borderTopWidth) > 0 || (cs.backgroundColor !== "rgba(0, 0, 0, 0)" && cs.backgroundColor !== "transparent") || cs.backgroundImage !== "none"; if (deco && visibleOpacity(e, v) > .05) add(e.getBoundingClientRect(), parseFloat(cs.boxShadow.match(/(\d+)px\s+[^,]*$/)?.[1] || 0)); });
+  return b;
+}
+function fitView(w) {
+  if (w.fit !== undefined) return;
+  w.fit = null;
+  if (w.el.querySelector(".panel3d")) return;          // 3Dはパネル自体が全面なので拡大しない
+  const v = w.el, s = w.from === 0 ? 0 : L(w.from), n = w.next === null ? E(D.E.length - 1) + 1.5 : L(w.next);
+  v.style.transform = ""; v.style.display = "block";
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  const keep = CUR;
+  for (let k = 0; k <= 16; k++) { const t = lerp(s + .35, n - .05, k / 16); CUR = lastLineBefore(t); w.draw(v, t); const x = visibleBox(v); b.x0 = Math.min(b.x0, x.x0); b.y0 = Math.min(b.y0, x.y0); b.x1 = Math.max(b.x1, x.x1); b.y1 = Math.max(b.y1, x.y1); }
+  CUR = keep;
+  if (!isFinite(b.x0)) return;
+  const k = Math.min((FIT.x1 - FIT.x0) / (b.x1 - b.x0), (FIT.y1 - FIT.y0) / (b.y1 - b.y0), FIT.max);
+  const tx = (FIT.x0 + FIT.x1) / 2 - k * (b.x0 + b.x1) / 2, ty = (FIT.y0 + FIT.y1) / 2 - k * (b.y0 + b.y1) / 2;
+  w.fit = { k, tx, ty, box: b };
+  v.style.transformOrigin = "0 0"; v.style.transform = `translate(${tx}px, ${ty}px) scale(${k})`;
+}
+
+// 時刻 t に話している（または直前に話した）セリフの番号
+function lastLineBefore(t) { let idx = -1; D.L.forEach((s, i) => { if (s <= t + 1e-6) idx = i; }); return idx; }
+
+// ---------- 1コマ描く ----------
+function setT(t) {
+  CUR = lastLineBefore(t);
+  let crumb = -1, dark = false;
+  for (const w of VIEWS) {
+    const s = w.from === 0 ? -1 : L(w.from), n = w.next === null ? Infinity : L(w.next);
+    const fadeIn = w.from === 0 ? seg(t, 0, .6) : seg(t, s - .05, s + .3);
+    const fadeOut = n === Infinity ? 0 : seg(t, n - .05, n + .3);   // 最後の画面は消さない（Infinity-Infinity=NaN になるのを避ける）
+    const op = fadeIn * (1 - fadeOut);
+    const on = op > 0.001;
+    if (on) fitView(w);
+    w.el.style.opacity = op; w.el.style.display = on ? "block" : "none";
+    if (on) w.draw(w.el, t);
+    if (t >= s && t < n) { crumb = w.crumb; dark = !!w.el.querySelector(".panel3d.dark"); }
+  }
+  document.body.classList.toggle("dark", dark);
+  const cr = document.getElementById("crumb");
+  cr.style.opacity = crumb >= 0 ? 1 : 0;
+  // crumb 99 は「全部の章を点灯」（面接の練習は、全章の答えをまとめて使うため）
+  [...cr.children].forEach((s, i) => s.classList.toggle("on", crumb === 99 || i === crumb));
+
+  // 字幕（#sub は display:none で出していない。出したくなったら CSS の display:none を外す）
+  const i = lastLineBefore(t), sub = document.getElementById("sub");
+  if (i < 0 || t > D.E[D.E.length - 1] + .6) { sub.style.opacity = 0; return; }
+  sub.style.opacity = 1;
+  const who = D.who[i], color = SPEAKER_COLOR[who] || "var(--gray)";
+  sub.querySelector(".name").textContent = D.names[who] || who;
+  sub.querySelector(".name").style.background = color;
+  sub.style.borderColor = color;
+  sub.querySelector(".text").textContent = D.texts[i];
+}
+</script>
+</body>
+</html>

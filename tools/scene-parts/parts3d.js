@@ -10,6 +10,7 @@
 //   利用者の端末 = ノートPCとスマホ / ロードバランサー = 1本が2本に分かれる矢印 / キュー = 箱が並んだ受け皿
 //   外のサービス（カード会社など、自分たちの外にあるシステム） = 雲
 //   レートリミッター（数えて、超えた分を止める係） = 門（2本の柱・上の梁に回数のランプ・柱の間の縞の遮断棒）。動画016で追加
+//   ブルームフィルタ（「ない」を安く確かめる、0と1の列） = 低い台の上に小さなマスが横一列（0は灰色、1は青く点る）。動画020で追加
 // 新しい種類が要るときは、ここと icons2d.js の両方に足してから使う（同じ物を回ごとに違う形で描かない）
 //
 // 使い方（各回の scene3d.js から）:
@@ -36,6 +37,7 @@ export const TYPE = {
   queue:  { name: 'キュー', c: '#0E7C86' },
   ext:    { name: '外のサービス', c: '#A0527A' },
   limiter:{ name: 'レートリミッター', c: '#8B5E3C' },
+  bloom:  { name: 'ブルームフィルタ', c: '#4B4FA8' },
 };
 
 // ---------- 小道具 ----------
@@ -181,6 +183,25 @@ export function part(type, opts = {}) {
     for (let i = 0; i < 4; i++) g.add(box(.26, .2, .04, i < 3 ? acc() : mat('#ffffff'), -.6 + i * .4, 2.4, .42));
     if (opts.bar !== false) for (let i = 0; i < 5; i++) add(box(.31, .16, .16, i % 2 ? mat('#ffffff') : acc(), -.62 + i * .31, 1.25, 0));
     top = 2.9;
+  } else if (type === 'bloom') {
+    // マスの帯：低い台の上に、小さなマス（ビット）が横一列。opts.n でマスの数（既定8）、opts.cell でマスの幅（既定.42）
+    //   返り値の bits(on) で点け消しする。on(i) が 0〜1 を返す（1 = 点いている = 青、0 = 消えている = 灰色）
+    //   opts.lit で最初から点いているマスの番号の配列（既定 [1, 3, 4, 6]）
+    const n = opts.n ?? 8, cw = opts.cell ?? .42, gap = .08, len = n * cw + (n - 1) * gap;
+    add(box(len + .5, .3, cw + .6, mat(bodyC), 0, .15, 0));
+    add(box(len + .5, .08, .12, acc(), 0, .34, (cw + .6) / 2 - .06), false);   // 手前の縁に種類の色の帯（目印）
+    const off = new THREE.Color('#E5E7EB'), on = new THREE.Color(BLUE);
+    const cells = [];
+    for (let i = 0; i < n; i++) {
+      const m = mat(off.clone());
+      const cell = add(box(cw, .18, cw, m, -len / 2 + cw / 2 + i * (cw + gap), .39, 0));
+      cells.push({ m, mesh: cell, x: cell.position.x });
+    }
+    const lit0 = opts.lit ?? [1, 3, 4, 6];
+    var bits = fn => cells.forEach((c, i) => { const k = clamp(fn(i)); c.m.color.copy(off).lerp(on, k); c.mesh.scale.y = 1 + 1.2 * k; c.mesh.position.y = .39 + .09 * 1.2 * k; });
+    bits(i => lit0.includes(i) ? 1 : 0);
+    var cellX = i => cells[i].x, cellTop = .55;
+    top = .9;
   }
 
   g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
@@ -189,7 +210,9 @@ export function part(type, opts = {}) {
     accents.forEach((m, i) => m.color.copy(base[i]).lerp(hot, clamp(k) * .85));
     g.scale.setScalar(1 + .06 * clamp(k));
   }
-  return { g, top, flash };
+  const r = { g, top, flash };
+  if (type === 'bloom') Object.assign(r, { bits, cellX, cellTop });
+  return r;
 }
 
 // =====================================================================
