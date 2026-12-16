@@ -3,7 +3,7 @@
 noteのシリーズ「IT身近な疑問」の記事・図と、2つの解説動画シリーズ（「IT身近な疑問」「システムデザイン」）を管理するリポジトリ。
 
 - note: https://note.com/baby_engineering
-- 姉妹リポジトリ: `interview-kit-factory`（システムデザイン面接シリーズ）
+- 関連: noteの「面接キット」シリーズ（システムデザイン面接）
 
 ## 構成
 
