@@ -122,7 +122,7 @@ Gemini は章の会話をまとめて読むので、受け答えの間や温度�
 2. 手元で取り込んで切り分ける
    ```bash
    git pull
-   pip install pykakasi soundfile numpy
+   pip install pykakasi soundfile numpy scipy sherpa-onnx
    python tools/gemini_tts/gemini_dialogue_audio.py align videos/<シリーズ>/NNN-<スラッグ>
    ```
    `audio/dialogue.wav`（つないだ音声）、`audio/lines/`（セリフごと）、`audio/timeline.json`（各セリフの開始・終了秒）、`audio/subtitles.srt`（YouTube用字幕）ができる
