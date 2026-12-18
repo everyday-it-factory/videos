@@ -267,7 +267,7 @@ function CMPT(x, y, cols, rows, cells, o = {}) {
 }
 // すでに出来上がった比較表を、まとめて1つの時刻で出す（隅に小さく残すとき）
 function CMPT_ALL(at, x, y, cols, rows, cells, o = {}) {
-  return CMPT(x, y, cols.map(c => [c[0], at]), rows.map(r => [r[0], at, r[2]]), cells.map(r => r.map(c => c && [c[0], at, c[1] !== undefined ? 0 : undefined])), o);
+  return CMPT(x, y, cols.map(c => [typeof c === "string" ? c : c[0], at]), rows.map(r => [r[0], at, r[2]]), cells.map(r => r.map(c => c && [c[0], at, c[1] !== undefined ? 0 : undefined])), o);
 }
 
 // ---------- いちばん単純な構成（スマホ → 送金サーバー → データベース） ----------
@@ -380,11 +380,11 @@ V(35, v => {
   const paid = t > r.tArrive + .1;
   q(v, "b1v").textContent = paid ? "0円" : "10,000円"; q(v, "b1v").style.color = paid ? "var(--acc)" : "";
   q(v, "b1").style.borderColor = paid && t < L(39) ? "var(--acc)" : "var(--line)";
-  tagAt(q(v, "s1"), r.mid, 0, -40); q(v, "s1").style.opacity = seg(t, L(36) + .3, L(36) + .6) * (1 - seg(t, L(37), L(37) + .3));
-  tagAt(q(v, "s3"), r.mid, 0, -40); q(v, "s3").style.opacity = seg(t, L(37) + .2, L(37) + .5) * (1 - seg(t, L(38) + .8, L(38) + 1.1));
+  tagAt(q(v, "s1"), r.mid, -60, 200); q(v, "s1").style.opacity = seg(t, L(36) + .3, L(36) + .6) * (1 - seg(t, L(37), L(37) + .3));
+  tagAt(q(v, "s3"), r.mid, -60, 200); q(v, "s3").style.opacity = seg(t, L(37) + .2, L(37) + .5) * (1 - seg(t, L(38) + .8, L(38) + 1.1));
   tagAt(q(v, "down"), r.srv); q(v, "down").style.opacity = seg(t, L(38) + .4, L(38) + .8);
   q(v, "t1").style.opacity *= 1 - seg(t, L(38) + .3, L(38) + .5);
-  tagAt(q(v, "s4"), r.mid, 0, -40); q(v, "s4").style.opacity = seg(t, L(38) + 1.1, L(38) + 1.5);
+  tagAt(q(v, "s4"), r.mid, -60, 200); q(v, "s4").style.opacity = seg(t, L(38) + 1.1, L(38) + 1.5);
   q(v, "sum").style.opacity = seg(t, L(40) + .1, L(40) + .6);
   q(v, "b2").classList.toggle("hl", t > L(39) && t < L(41));
 }, 2);
@@ -510,7 +510,7 @@ A(105, 4,
 
 V(108, v => {
   const p = panel3d(v, "race");
-  el(p, `<div class="p3cap" data-k="title" style="left:72px;top:112px;font-size:46px">2つの送金を、時間の順に並べる（どちらも BEGIN 済み）</div>`);
+  el(p, `<div class="p3cap" data-k="title" style="left:72px;top:112px;font-size:46px">2つの送金を、時間の順に並べる</div>`);
   el(p, `<div class="p3tag" data-k="l0" style="color:var(--blue)">送金1（スマホ）</div>`);
   el(p, `<div class="p3tag" data-k="l1" style="color:var(--pur)">送金2（タブレット）</div>`);
   el(p, `<div class="p3tag" data-k="db">口座<small data-k="dbv">残高 10,000円</small></div>`);
@@ -577,7 +577,7 @@ A(126, 5,
   H("設定を変えれば、防げる？", { at: 126, out: 127 }) +
   H("分離レベル: 独立性の強さを選ぶ設定", { at: 127 }) +
   LEVELS.map((n, i) => C(160 + i * 400, 740 - i * 140, 380, 120, n, { at: `128@${(.2 + i * .15).toFixed(2)}`, fs: 34, c: i === 3 ? "var(--green)" : "" })).join("") +
-  SV(AR("M 260 930 L 1660 330", { at: "128@.8", col: "g", dash: true })) +
+  SV(AR("M 200 990 L 1760 480", { at: "128@.8", col: "g", dash: true })) +
   TAG(1280, 860, "SQLの標準で4段", { at: "128@.3", bg: "var(--gray)", fs: 30 }) +
   CL(160, 230, 820, 150, `強いほど、待ち・やり直しが増えやすい${SM("正しさと速さの取引")}`, { at: 130, fs: 36, bc: "var(--acc)" }));
 
@@ -803,14 +803,14 @@ A(235, 8,
   TAG(280, 820, "準備OK", { at: "236@.7", bg: "var(--blue)", fs: 30 }) + TAG(1380, 820, "準備OK", { at: "236@.75", bg: "var(--blue)", fs: 30 }) +
   TAG(400, 410, "2回目: 確定して", { at: 237, out: 238, bg: "var(--green)", fs: 30 }) +
   TAG(440, 500, "COMMIT", { at: "237@.4", out: 238, bg: "var(--green)", fs: 30 }) + TAG(1290, 500, "COMMIT", { at: "237@.4", out: 238, bg: "var(--green)", fs: 30 }) +
-  T(700, 470, 520, "1台でもだめなら、全部 ROLLBACK", { at: "237@.6", out: 238, fs: 30, c: "var(--acc)" }) +
-  T(640, 460, 640, `準備OK ＝ 変更を記録して、${LOCK(36)} 鍵を持ったまま待つ`, { at: 239, out: 242, fs: 32 }) +
-  CODE(640, 560, "PREPARE TRANSACTION", { at: 240, out: 242, fs: 34 }) +
-  T(640, 680, 640, "準備した状態は、落ちても残る", { at: 241, out: 242, fs: 32, c: "var(--gray)" }) +
+  T(640, 620, 640, "1台でもだめなら、全部 ROLLBACK", { at: "237@.6", out: 238, fs: 30, c: "var(--acc)" }) +
+  T(640, 600, 640, `準備OK ＝ 変更を記録して、${LOCK(36)} 鍵を持ったまま待つ`, { at: 239, out: 242, fs: 32 }) +
+  CODE(640, 720, "PREPARE TRANSACTION", { at: 240, out: 242, fs: 34 }) +
+  T(640, 840, 640, "準備した状態は、落ちても残る", { at: 241, out: 242, fs: 32, c: "var(--gray)" }) +
   XMARK(1110, 140, { at: 243, m: "pop", fs: 130 }) +
-  T(640, 470, 640, "調整役が落ちると、確定も取り消しもできず待ち続ける", { at: "243@.4", fs: 32, c: "var(--acc)" }) +
-  `<div class="abs" data-at="244" style="left:620px;top:620px;width:680px;height:90px">${[...Array(12)].map((_, i) => `<div style="position:absolute;left:${i * 56}px;top:22px;width:44px;height:44px;border-radius:50%;background:var(--blue);opacity:.8"></div>`).join("")}</div>` +
-  T(640, 720, 640, "後ろに送金の列がたまる", { at: "244@.3", fs: 30, c: "var(--gray)" }) +
+  T(640, 600, 640, "調整役が落ちると、確定も取り消しもできず待ち続ける", { at: "243@.4", fs: 32, c: "var(--acc)" }) +
+  `<div class="abs" data-at="244" style="left:620px;top:700px;width:680px;height:90px">${[...Array(12)].map((_, i) => `<div style="position:absolute;left:${i * 56}px;top:22px;width:44px;height:44px;border-radius:50%;background:var(--blue);opacity:.8"></div>`).join("")}</div>` +
+  T(640, 800, 640, "後ろに送金の列がたまる", { at: "244@.3", fs: 30, c: "var(--gray)" }) +
   SRC(940, "出典: Gray と Lamport の論文（2004年）。調整役が落ちると止まる、と指摘", { at: 243 }));
 
 A(245, 8,
