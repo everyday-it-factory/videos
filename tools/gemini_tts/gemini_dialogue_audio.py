@@ -675,11 +675,11 @@ def edit_lines(base, diff, c, x, speakers, api_key, whisper_holder, readings, bu
             try:
                 patch = wav_bytes_to_array(gemini_tts_single(new_lines, speakers[new_lines[0]["who"]], api_key))
             except GeminiError as e:
+                # 回数制限などで受け取れないときは、チャンクごと作り直しても同じように失敗するか、大きな1回を使ってしまう。
+                # ここで止めて、次の実行（毎日の定期実行）で続きの行から作る（作れた行は、このチャンクの名前ではまだ保存しない）
                 print(f"  {idxs}行目を作れませんでした: {e}", flush=True)
-                if e.daily:
-                    budget["edit"] = budget["patch"] = budget["retry"] = 0
-                    raise
-                return None
+                budget["edit"] = budget["patch"] = budget["retry"] = 0
+                raise
             x2, rec2 = splice(rec, x, group, patch, transcribe(patch, whisper_holder), readings)
             rec2["lines"] = [dict(c["lines"][p]) if p in group else ln for p, ln in enumerate(rec2["lines"])]
             check2 = voice_check(rec2, x2, speakers, readings)
