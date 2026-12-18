@@ -51,6 +51,16 @@
      そのかわり、作り直した行は掛け合いの流れを聞かずに読むので、前後とのつながり（間や温度感）が
      少し変わることがある。気になる行は聴いて確かめる
 
+台本の数行だけを直したとき（しくみ4。2026-12-18、018 の「前の回」を言い直したときに足した）:
+  チャンクの名前は台本の内容から決まるので、1行でも直すと、そのチャンク（約6分）が丸ごと作り直しになる。
+  そこで、名前のないチャンクを作る前に、保存済みのチャンクの中から「行の数・話し手・並びが同じで、
+  数行（EDIT_MAX_LINES まで）だけセリフが違うもの」を探す。見つかれば、違う行だけを単一話者モードで作り、
+  しくみ3と同じ差し込み（splice）で入れ替えて、新しい名前で保存する（元のチャンクのファイルは消さない）。
+  差し込んだ行は、一致度（読み飛ばし）・声紋（取り違え）・話す速さを確かめ、だめなら2回まで作り直す。
+  それでもだめな行が残れば、そのチャンクはいつもどおり丸ごと作る。どの行を差し替えたかは json の edits に残る。
+  そのかわり、差し替えた行は前後の掛け合いを聞かずに読むので、つながり（間や温度感）が少し変わることがある。
+  差し替えた行は、聴いて確かめる
+
 かたまり（チャンク）の大きさ:
   voices.json に chunk_chars がない動画は、章ごと・700字ごと（今までどおり）。チャンクの名前も変わらないので作り直されない。
   chunk_chars を書いた動画（_template/ は 2000）は、章をまたいで 2000字（約6分）まで詰めて1回で頼む。
@@ -99,6 +109,9 @@ MIN_VOICED = 6             # 声の高さを測れた区間（60ミリ秒ごと�
 MAX_RETRY = int(os.environ.get("GEMINI_MAX_RETRY", "2"))   # 1回の実行で、取り違えの疑いで作り直す回数の上限
 # 声の取り違えの疑いがある行だけを作り直して差し込む（しくみ3）。1回の実行でこの回数まで（無料枠を1回ずつ使う）
 MAX_PATCH = int(os.environ.get("GEMINI_MAX_PATCH", "4"))
+# 台本の数行だけを直したとき、その行だけを作り直して、前に作った音声に差し込む（しくみ4）。1回の実行でこの回数まで
+MAX_EDIT = int(os.environ.get("GEMINI_MAX_EDIT", "10"))
+EDIT_MAX_LINES = 8         # 1つのチャンクで、この行数より多く変わっていたら差し込みにせず、チャンクごと作り直す
 PATCH_MATCH = 0.75         # 作り直した行の一致度（台本と聞き取り）がこれ未満なら、読み間違い・読み飛ばしとみなして使わない
 REQUEST_FORMAT = "merge-same-speaker"   # Gemini への送り方。音声の json に記録する（あとで、どちらの方式で作ったか分かるように）
 # 声の名前 → 声の高さの目安（Hz）。チャンクの中にその人の行が少なく、チャンクの中だけでは目安を出せないときに使う。
@@ -388,7 +401,8 @@ def transcribe(x, whisper_holder):
 
 
 def generate(folder: Path, api_key, whisper_holder, budget):
-    """budget = {"retry": 残りのチャンク丸ごとの作り直し回数, "patch": 残りの行の作り直し回数}。複数の動画で共有する"""
+    """budget = {"retry": 残りのチャンク丸ごとの作り直し回数, "patch": 残りの行の作り直し回数,
+    "edit": 残りの台本を直した行の作り直し回数}。複数の動画で共有する"""
     import soundfile as sf
     speakers, items, readings, chunks = chunks_of(folder)
     store = folder / "audio" / "gemini"
@@ -399,16 +413,33 @@ def generate(folder: Path, api_key, whisper_holder, budget):
         if flac.exists() and meta.exists():
             continue
         label = f"[{folder.name}] {n + 1}/{len(chunks)} {c['scene']}（{len(c['lines'])}行）"
+        edited, base = None, None
+        if not flac.exists() and budget["edit"] > 0:
+            base = find_edit_base(store, c, speakers)
+        if base:
+            # しくみ4: 台本を数行だけ直したチャンク → 直した行だけ作って、前の音声に差し込む
+            rec0, diff = base
+            print(f"{label}: 前の音声（{rec0['key']}）から {len(diff)}行だけ台本が変わったので、その行だけ作り直します", flush=True)
+            x0, _ = sf.read(store / f"{rec0['key']}.flac", dtype="float32")
+            edited = edit_lines(rec0, diff, c, x0, speakers, api_key, whisper_holder, readings, budget)
+            if edited is None:
+                print(f"{label}: 差し替えがうまくいかなかったので、チャンクごと作ります", flush=True)
         if flac.exists():  # 前回、音声は作れたが文字起こしで止まった → 音声は作り直さない（無料枠の節約）
             x, _ = sf.read(flac, dtype="float32")
+        elif edited:
+            x = edited[0]
+            sf.write(flac, x, RATE, format="FLAC", subtype="PCM_16")
         else:
             print(f"{label}を生成", flush=True)
             x = wav_bytes_to_array(gemini_tts(c, speakers, api_key))
             sf.write(flac, x, RATE, format="FLAC", subtype="PCM_16")
-        words = transcribe(x, whisper_holder)
-        rec = {"key": c["key"], "model": MODEL, "whisper": WHISPER_MODEL, "request": REQUEST_FORMAT,
-               "lines": c["lines"], "words": words}
-        check = voice_check(rec, x, speakers, readings)
+        if edited:
+            x, rec, check = edited
+        else:
+            words = transcribe(x, whisper_holder)
+            rec = {"key": c["key"], "model": MODEL, "whisper": WHISPER_MODEL, "request": REQUEST_FORMAT,
+                   "lines": c["lines"], "words": words}
+            check = voice_check(rec, x, speakers, readings)
         tries = [check]
         # しくみ3: 疑いのある行だけを1人の声で作り直して差し込む（チャンク丸ごとより、無料枠も時間も小さく済む）
         if check["suspects"] and budget["patch"] > 0:
@@ -494,9 +525,15 @@ def splice(rec, x, group, patch, patch_words, readings):
     ia, ib = int(a * RATE), int(b * RATE)
     new_x = np.concatenate([x[:ia], piece, x[ib:]])
     a_sec, delta = ia / RATE, (len(piece) - (ib - ia)) / RATE
+    # 入れ替える行の言葉として聞き取られた単語は、時刻が区間から少しはみ出していても捨てる
+    # （Whisper の時刻は、行の終わりの言葉を後ろの無音まで伸ばすことがある。残すと次の行の聞き取りに混ざる）
+    old = {i for p in group for i in spans[p].get("words", [])
+           if rec["words"][i]["e"] > a - 0.5 and rec["words"][i]["s"] < b + 0.5}
     words = []
-    for w in rec["words"]:
+    for i, w in enumerate(rec["words"]):
         mid = (w["s"] + w["e"]) / 2
+        if i in old:
+            continue
         if mid < a_sec:
             words.append(w)
         elif mid >= ib / RATE:
@@ -567,6 +604,98 @@ def patch_lines(rec, x, check, speakers, api_key, whisper_holder, readings, budg
                 x, rec, check = x2, dict(rec2, patches=patches), check2
                 break
     return x, rec, check
+
+
+def chunk_key_of(lines, speakers):
+    """make_chunks と同じ決め方で、行の並びからチャンクの名前を出す"""
+    used = sorted({ln["who"] for ln in lines})
+    sig = {"model": MODEL, "speakers": {t: speakers[t] for t in used},
+           "lines": [[ln["who"], ln["spoken"], ln["face"]] for ln in lines]}
+    return hashlib.sha1(json.dumps(sig, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
+
+
+def find_edit_base(store: Path, c, speakers):
+    """しくみ4: 台本を数行だけ直したチャンク c の、元になる保存済みのチャンクを探す。(元の json, 違う行の位置) か None。
+    行の数・行番号・話し手が同じで、声の設定も同じ（元の行の並びから出した名前が、保存されている名前と一致する）ものだけ"""
+    best = None
+    for meta_path in sorted(store.glob("*.json")):
+        try:
+            rec = json.loads(meta_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        old = rec.get("lines", [])
+        if (rec.get("key") == c["key"] or len(old) != len(c["lines"])
+                or not (store / f"{rec.get('key')}.flac").exists()
+                or any(o["idx"] != n["idx"] or o["who"] != n["who"] for o, n in zip(old, c["lines"]))
+                or chunk_key_of(old, speakers) != rec.get("key")):
+            continue
+        diff = [p for p, (o, n) in enumerate(zip(old, c["lines"]))
+                if (o["spoken"], o["face"]) != (n["spoken"], n["face"])]
+        if 0 < len(diff) <= EDIT_MAX_LINES and (best is None or len(diff) < len(best[1])):
+            best = (rec, diff)
+    return best
+
+
+def edit_ok(old, new, idxs):
+    """しくみ4で差し替えた結果を使ってよいか。(よい?, 理由)。patch_ok と同じ考え方だが、
+    差し替えた行は台本の文が変わっているので、一致度は前との比較でなく PATCH_MATCH で見る"""
+    import numpy as np
+    sus_old = {r["idx"] for r in old["suspects"]}
+    sus_new = {r["idx"] for r in new["suspects"]}
+    if sus_new & set(idxs):
+        return False, "差し替えた行に、声の取り違えの疑いがある"
+    if sus_new - sus_old - set(idxs):
+        return False, "ほかの行に新しい疑いが出た: " + "、".join(f"{i}行目" for i in sorted(sus_new - sus_old))
+    after = {r["idx"]: r for r in new["lines"]}
+    rates = [r["chars"] / r["sec"] for r in new["lines"] if r["idx"] not in idxs and r["chars"] >= 10 and r["sec"] > 0]
+    usual = float(np.median(rates)) if rates else 0.0
+    for i in idxs:
+        if after[i]["score"] < PATCH_MATCH - 0.05:
+            return False, f"{i}行目の一致度が {after[i]['score']:.2f}（読み飛ばしか読み間違いの疑い）"
+        if usual and after[i]["chars"] >= 10 and after[i]["sec"] > 0:
+            rate = after[i]["chars"] / after[i]["sec"]
+            if not 0.5 * usual <= rate <= 2.0 * usual:
+                return False, f"{i}行目の速さが {rate:.1f}字/秒（ほかの行は {usual:.1f}字/秒）"
+    return True, ""
+
+
+def edit_lines(base, diff, c, x, speakers, api_key, whisper_holder, readings, budget):
+    """しくみ4: 元のチャンク base（音声 x）の、diff の位置の行だけを、台本の新しい文で作り直して差し込む。
+    うまくいけば (音声, 新しい json) 、だめなら None（呼び出し側がチャンクごと作る）"""
+    rec = dict(base, lines=[dict(ln) for ln in base["lines"]], patches=[], edits=[], edited_from=base["key"])
+    check = voice_check(rec, x, speakers, readings)
+    for group in patch_groups(rec["lines"], [{"idx": rec["lines"][p]["idx"]} for p in diff]):
+        new_lines = [c["lines"][p] for p in group]
+        idxs = [ln["idx"] for ln in new_lines]
+        done = False
+        for attempt in range(2):   # 1つのまとまりにつき2回まで
+            if budget["edit"] <= 0:
+                print("  差し替えの回数の上限に達しました", flush=True)
+                return None
+            budget["edit"] -= 1
+            try:
+                patch = wav_bytes_to_array(gemini_tts_single(new_lines, speakers[new_lines[0]["who"]], api_key))
+            except GeminiError as e:
+                # 回数制限などで受け取れないときは、チャンクごと作り直しても同じように失敗するか、大きな1回を使ってしまう。
+                # ここで止めて、次の実行（毎日の定期実行）で続きの行から作る（作れた行は、このチャンクの名前ではまだ保存しない）
+                print(f"  {idxs}行目を作れませんでした: {e}", flush=True)
+                budget["edit"] = budget["patch"] = budget["retry"] = 0
+                raise
+            x2, rec2 = splice(rec, x, group, patch, transcribe(patch, whisper_holder), readings)
+            rec2["lines"] = [dict(c["lines"][p]) if p in group else ln for p, ln in enumerate(rec2["lines"])]
+            check2 = voice_check(rec2, x2, speakers, readings)
+            ok, why = edit_ok(check, check2, idxs)
+            rec["edits"].append({"lines": idxs, "attempt": attempt + 1, "used": ok, "why": why})
+            print(f"  {'・'.join(map(str, idxs))}行目を台本どおりに作り直した → "
+                  f"{'差し込みました' if ok else '使いません（' + why + '）'}", flush=True)
+            if ok:
+                edits = rec["edits"]
+                x, rec, check = x2, dict(rec2, edits=edits), check2
+                done = True
+                break
+        if not done:
+            return None
+    return x, dict(rec, key=c["key"], lines=c["lines"]), check
 
 
 def fmt_suspects(check):
@@ -836,7 +965,7 @@ def split_chunk(meta, x, readings):
         # 台本側は readings.tsv で読み替えた文（例: AI→エーアイ）なので、聞き取った文にも同じ読み替えを当てる
         score = (SequenceMatcher(None, reads[k], reading(spoken_text(heard, readings)), autojunk=False).ratio()
                  if reads[k] else 1.0)
-        spans.append({"start": a, "end": b, "score": score, "heard": heard, "note": notes.get(k, "")})
+        spans.append({"start": a, "end": b, "score": score, "heard": heard, "note": notes.get(k, ""), "words": used})
     return spans
 
 
@@ -1082,7 +1211,7 @@ def main():
                           if not p.parent.name.startswith("_") and not p.parent.parent.name.startswith("_"))
                    if args.all else args.folders)
         key = os.environ.get("GEMINI_API_KEY") or sys.exit("GEMINI_API_KEY がありません")
-        holder, budget, warned = {}, {"retry": MAX_RETRY, "patch": MAX_PATCH}, []
+        holder, budget, warned = {}, {"retry": MAX_RETRY, "patch": MAX_PATCH, "edit": MAX_EDIT}, []
         try:
             for f in folders:
                 warned += generate(f, key, holder, budget)
