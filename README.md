@@ -131,7 +131,7 @@ Gemini は章の会話をまとめて読むので、受け答えの間や温度�
 - push のときに作るのは、その push で台本・読み・声の設定が変わった動画だけ（ほかの動画の作りかけが無料枠を先に使わないように）。ツールだけを変えた push では何も作らない
 - 作りかけの動画を続きから作るとき（1日の無料枠を使い切って止まったあとなど）は、手動で動かす: `gh workflow run gemini-tts.yml -f videos=003-phone-listening-ads`（動画の名前だけでよく、シリーズはActionsが探す。`everyday-it/003-phone-listening-ads` とシリーズ付きでも可。空白区切りで複数可。空なら全部）。フォルダを動かしただけの push では作り直さない。1日の無料枠は日本時間17時（太平洋時間0時）に戻る
 - 続きは手で動かさなくても、`gemini-tts-daily.yml` が毎日 日本時間17:17（UTC 8:17）に自動で作る。対象は「開いている PR のブランチ（古い PR から順）と main」にある、`voices.json` が置いてあってチャンクが足りない動画。足りない動画がなければ Gemini に問い合わせずに終わる。1日の上限で止まったら、その日はそこまで（実行は緑のまま）。GitHub が混んでいると数分〜数十分遅れることがある
-- 対象になるのは `videos/<シリーズ>/<動画>/` のうち `voices.json` がある動画フォルダ（名前が `_` で始まる雛形は除く）。声はシリーズの `_template/voices.json` で決める（今はどちらのシリーズも 解説 = Sadaltager、聞き手 = Laomedeia）
+- 対象になるのは `videos/<シリーズ>/<動画>/` のうち `voices.json` がある動画フォルダ（名前が `_` で始まる雛形は除く）。声はシリーズの `_template/voices.json` で決める（「IT身近な疑問」は 解説 = Sadaltager、聞き手 = Laomedeia。「システムデザイン」は 解説 = ja-jp-podcaster-8、聞き手 = ja-jp-training-6）
 - 前提: リポジトリの Secrets に `GEMINI_API_KEY`。無料枠で動く（無料枠では送った台本が Google の製品改善に使われる。公開する台本なので問題ない前提）
 - 作業環境（Claude）からは Gemini の API に直接つながらないため、生成だけ Actions で行う
 
