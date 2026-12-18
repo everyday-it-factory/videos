@@ -5,7 +5,7 @@ from playwright.sync_api import sync_playwright
 
 HERE = Path(__file__).resolve().parent
 import sys
-names = sys.argv[1:] or ["a", "b", "c"]
+names = sys.argv[1:] or sorted(f.stem for f in HERE.glob("*.html"))
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path="/usr/bin/google-chrome")
     page = b.new_page(viewport={"width": 1280, "height": 720})
