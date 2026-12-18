@@ -686,7 +686,7 @@ V(96, v => {
   cv.textContent = t < r.tIn ? "（空）" : "3,000円"; cv.style.color = t < r.tIn ? "var(--gray)" : "var(--acc)"; cv.classList.toggle("hl", t >= r.tIn);
   tagIn("ball", r.ball, r.tRead, r.tIn - .2);
   tagIn("miss", r.cache, r.tMiss, r.tRead + .4, 170, 40);
-  tagIn("late", r.A, r.tGot, r.tPut, 240, 25);
+  tagIn("late", r.A, r.tGot, r.tPut, -240, 25);
   q(v, "msg").style.opacity = seg(t, P(101, .6), P(101, .6) + .4);
   q(v, "ss").style.opacity = seg(t, L(103), L(103) + .4); q(v, "ss").style.display = t < L(103) ? "none" : "";
   const on = [r.tMiss, r.tW, r.tPut];
