@@ -1,0 +1,51 @@
+# 試し: 男女の声の聞き比べ用の見本を作る（mainにはマージしない。試しが終わったらこのファイルと experiments/voice-compare/ を消す）
+#
+# - きっかけは、このブランチで experiments/voice-compare/ かこのファイルを push したときだけ
+#   videos/ の動画は触らないので、gemini-tts.yml も毎日の定期実行も動かない。今の回（022など）の設定も変えない
+# - キーは GEMINI_API_KEY（キー1）。combos.json の組み合わせ1つにつき、Gemini への依頼は1回
+# - 結果はコミットせず、下書きリリース「test-voice-compare」に添付する
+name: voice-compare
+
+on:
+  push:
+    branches: [claude/project-thread-6hluwn]
+    paths:
+      - "experiments/voice-compare/**"
+      - ".github/workflows/voice-compare.yml"
+
+permissions:
+  contents: write   # 下書きリリースに結果を添付するため
+
+concurrency:
+  group: voice-compare
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install soundfile numpy
+
+      - name: 声の一覧を取り、見本を作る（キー1）
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          mkdir -p out
+          python experiments/voice-compare/compare.py out 2>&1 | tee out/compare.log
+
+      - name: 結果を下書きリリースに添付する
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=test-voice-compare
+          gh release view "$tag" >/dev/null 2>&1 || gh release create "$tag" --draft --target "$GITHUB_SHA" --title "試し: 声の聞き比べ" --notes "男女の声の聞き比べ（マージしない）"
+          files=$(ls out/* 2>/dev/null || true)
+          [ -n "$files" ] && gh release upload "$tag" $files --clobber || echo "添付するものがありません"
