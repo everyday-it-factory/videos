@@ -103,7 +103,8 @@ PATCH_MATCH = 0.75         # 作り直した行の一致度（台本と聞き取
 REQUEST_FORMAT = "merge-same-speaker"   # Gemini への送り方。音声の json に記録する（あとで、どちらの方式で作ったか分かるように）
 # 声の名前 → 声の高さの目安（Hz）。チャンクの中にその人の行が少なく、チャンクの中だけでは目安を出せないときに使う。
 # 値は、これまでに作った動画のセリフの声の高さの中央値（tts_check.txt）から
-VOICE_F0 = {"Sadaltager": 112, "Laomedeia": 206}
+# ja-jp-podcaster-8・ja-jp-training-6 は、声の聞き比べの見本（021のつかみ6行、各3行）の中央値。この声で1本作ったら作り直すとよい
+VOICE_F0 = {"Sadaltager": 112, "Laomedeia": 206, "ja-jp-podcaster-8": 136, "ja-jp-training-6": 242}
 
 # 声紋（話者埋め込み）の検査。モデルは WeSpeaker の ResNet34（VoxCeleb で学習。ライセンスは CC BY 4.0）を、
 # sherpa-onnx（音声モデルを動かす部品）が ONNX 形式に変換して GitHub で配っているものを使う。
@@ -994,6 +995,19 @@ def voicecheck(folder: Path):
         print(f"声紋のモデルを使えなかったので声の高さで判定: 取り違えの疑い {found}行（線引き: 寄り {SWAP_AT} 以上）")
 
 
+def voiceprints_text(out):
+    """voiceprints.json の中身。声ごとに2行（出どころの行と、256個の数字の行）にまとめ、差分を読みやすくする"""
+    head = {k: v for k, v in out.items() if k != "voices"}
+    lines = ["{"] + [f" {json.dumps(k, ensure_ascii=False)}: {json.dumps(v, ensure_ascii=False)}," for k, v in head.items()]
+    lines.append(' "voices": {')
+    items = sorted(out["voices"].items())
+    for i, (name, v) in enumerate(items):
+        lines.append(f'  {json.dumps(name)}: {{"from": {json.dumps(v["from"], ensure_ascii=False)}, "lines": {v["lines"]},')
+        lines.append(f'   "vector": {json.dumps(v["vector"])}}}' + ("," if i < len(items) - 1 else ""))
+    lines += [" }", "}"]
+    return "\n".join(lines) + "\n"
+
+
 def build_voiceprints(folders):
     """保存済みの音声から、声ごとの声紋の手本を作って voiceprints.json に書く。
     2秒以上の行の声紋を声ごとに平均する。取り違えが混じっていない（聴いて確かめた）動画を渡すこと"""
@@ -1022,12 +1036,17 @@ def build_voiceprints(folders):
     out = {"_説明": "声ごとの声紋の手本。gemini_dialogue_audio.py の voice_check が、セリフの声がどちらの話し手に近いかを比べるのに使う。"
                     "作り方: python tools/gemini_tts/gemini_dialogue_audio.py voiceprint <動画フォルダ>",
            "model": SPK_MODEL_NAME, "voices": {}}
+    # 今回の動画に出てこない声の手本は残す（声を変えたあとも、前の声で作った動画を作り直すときに使うため）
+    if VOICEPRINTS.exists():
+        old = json.loads(VOICEPRINTS.read_text(encoding="utf-8"))
+        if old.get("model") == SPK_MODEL_NAME:
+            out["voices"].update({k: v for k, v in old.get("voices", {}).items() if k not in vecs})
     for voice, vs in sorted(vecs.items()):
         m = np.mean(np.array(vs), axis=0)
         m = m / np.linalg.norm(m)
         out["voices"][voice] = {"from": sorted(src[voice]), "lines": len(vs), "vector": [round(float(v), 5) for v in m]}
         print(f"{voice}: {len(vs)}行から作りました")
-    VOICEPRINTS.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    VOICEPRINTS.write_text(voiceprints_text(out), encoding="utf-8")
     print(f"→ {VOICEPRINTS}")
 
 

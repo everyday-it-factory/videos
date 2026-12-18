@@ -92,7 +92,11 @@ Redis、MapReduce、非同期処理のように、設計のお題ではなく部
 ## このシリーズの設定
 
 - **BGM**: 【未定】ユーザーが曲を選ぶ。決まったら曲を `assets/bgm/` に置き、出典を `assets/bgm/README.md` に書き、`series.json` の `bgm.file` と `bgm.credit` を書き換える。未定のまま `tools/prepare_bgm.py` を動かすと止まって知らせる
-- **声**: 今は「IT身近な疑問」と同じ（解説 = Sadaltager、聞き手 = Laomedeia）。変えるときは `_template/voices.json` を直す（作りかけの動画は、その動画の `voices.json` も）
+- **声**: 解説 = `ja-jp-podcaster-8`（30代の先輩エンジニアのイメージ）、聞き手 = `ja-jp-training-6`（20代のかわいらしい後輩エンジニアのイメージ）。2026-12-18、ユーザーが同じセリフの聞き比べで決めた。Gemini の日本語の声（年齢・話し方つきで115種）から選んでいる。変えるときは `_template/voices.json` を直す（作りかけの動画は、その動画の `voices.json` も）
+  - 021（キャッシュ）・022（トランザクション）まで、作り済みの回は前の声（Sadaltager・Laomedeia）のまま。作り直すときも、その動画の `voices.json` のまま（声をそろえるため）
+  - 年齢・性別は話し方の指示（style）に書かず、声の選び方で出す。style は「頼れる先輩エンジニア」程度に短くする（長い指示は声の揺れの原因になると公式ドキュメントにある）
+  - 先輩・後輩は声の雰囲気の指示だけ。台本では2人に名前やキャラクター付けをしない決まりはそのまま
+  - 声の取り違えの検査の手本（`tools/gemini_tts/voiceprints.json`）は、今は聞き比べの見本（各3行）から作ったもの。この声で1本作り終えたら、`python tools/gemini_tts/gemini_dialogue_audio.py voiceprint videos/system-design/<その動画>` で作り直す（ほかの声の手本は残る）
 - **見た目**: 今は「IT身近な疑問」と同じ色・フォント・部品の形。色やフォントを変えるときは `_template/scene.html` を直す。部品の形は両シリーズで共通（`tools/scene-parts/`）
 - 007（キリ番カウンター）と010（APIって何）は、このシリーズを分ける前に「昼下がり気分」で書き出し済み。このシリーズの曲が決まるまで、作り直すときは `python tools/prepare_bgm.py videos/system-design/007-kiriban-counter --song assets/bgm/hirusagari_kibun.mp3` のように曲を指定する
 - 新しい動画は `videos/system-design/_template/` をコピーして `videos/system-design/NNN-slug/` に作る
