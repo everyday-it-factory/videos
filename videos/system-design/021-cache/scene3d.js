@@ -142,7 +142,7 @@ const flood = (() => {
 //   値段の文字は scene.html の側で、返す位置（ball・cacheVal・dbVal）に重ねる
 // =====================================================================
 const stale = (() => {
-  const S = isoStage({ center: [-.6, 1.6, .2], halfWidth: 10.4 });
+  const S = isoStage({ center: [0, 4.0, .5], halfWidth: 13.6 });   // 頭上の値札が上の見出しに重ならないよう、少し引いて下げる
   S.scene.add(new THREE.AmbientLight('#ffffff', 1.5));
   const PA = V3(-6.6, 0, -2.6), PB = V3(-6.6, 0, 2.8), PC = V3(0, 0, -2.6), PD = V3(6.0, 0, .2);
   const sA = part('server'); sA.g.position.copy(PA); S.scene.add(sA.g);

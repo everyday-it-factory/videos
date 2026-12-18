@@ -102,7 +102,7 @@
   <marker id="ahP" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
   <path d="M0,0 L10,5 L0,10 z" fill="#7B3FC4"/></marker></defs></svg>
 <div id="views"></div>
-<div id="chapter">商品ページのキャッシュ（置き方・消し方・殺到）</div>
+<div id="chapter">商品ページのキャッシュ</div>
 <div id="crumb"><span>要件</span><span>構成図</span><span>詰まる①</span><span>置き方</span><span>詰まる②</span><span>古さを防ぐ</span><span>詰まる③</span><span>殺到を防ぐ</span><span>面接で答える</span></div>
 <div id="sub"><span class="name"></span><span class="text"></span></div>
 
@@ -461,8 +461,8 @@ V(33, v => {
 const CARD3 = (y, items, at, o = {}) => items.map(([t1, t2], i) => C(160 + i * 545, y, 510, o.h || 210, `<div style="font-size:44px">${t1}</div><div style="font-size:32px;color:var(--gray);margin-top:8px">${t2}</div>`, { at: Array.isArray(at) ? at[i] : at, ...o })).join("");
 A(40, 3,
   T(160, 110, 1600, "キャッシュを置く。置き方は？", { at: 40, fs: 50 }) +
-  ARCH({ at: 40, slot: "40@.4", s: .62, dx: 330, dy: 70 }) +
-  CARD3(560, [["A: キャッシュアサイド", "読むときに入れる"], ["B: ライトスルー", "書くときに入れる"], ["C: ライトビハインド", "書き込みもキャッシュで受ける"]], ["41@.15", "41@.45", "41@.7"]));
+  ARCH({ at: 40, slot: "40@.4", s: .62, dx: 330, dy: 180 }) +
+  CARD3(620, [["A: キャッシュアサイド", "読むときに入れる"], ["B: ライトスルー", "書くときに入れる"], ["C: ライトビハインド", "書き込みもキャッシュで受ける"]], ["41@.15", "41@.45", "41@.7"]));
 
 // 置き方の図の共通の配置: 左にAPIサーバー（と管理者）、右上にキャッシュ、右下にデータベース
 const SRV_L = (at, name = "APIサーバー", o = {}) => PC("server", 520, 380, { name, w: 320, h: 250 }, { at, ...o });
@@ -541,13 +541,13 @@ V(51, v => {
     [["3,000円 → 2,500円", .1], ["2,500円 → 2,200円", .25], ["2,200円 → 2,000円", .4]].map(([s, f], i) =>
       `<div class="abs card center" data-k="ch" style="left:860px;top:${520 + i * 76}px;width:330px;height:66px;font-size:28px;border-width:3px;border-radius:12px" data-at="53@${f}">${s}</div>`).join("") +
     PRICE(1590, 760, "2,000円 だけ書く", { at: "53@.7", cls: "good", w: 300, h: 90, fs: 34 }) +
-    T(860, 760, 330, "3回の変更", { at: "53@.15", fs: 30, c: "var(--gray)" }) +
+    T(860, 760, 330, "3回の変更", { at: "53@.15", out: "53@.6", fs: 30, c: "var(--gray)" }) +
     SRC(1000, "出典: Oracle Coherence「Caching Data Sources」（Write-Behind）", { at: "53@.5" });
 }, (v, t) => {
   auto(v, t);
   // セリフ53の後半: 3回の変更が右へ寄って1つにまとまる
   const k = seg(t, P(53, .55), P(53, .8));
-  qa(v, "ch").forEach((e, i) => { if (k > 0) { e.style.transform = `translate(${k * 730}px, ${k * (760 - 520 - i * 76)}px)`; e.style.opacity = 1 - k * .9; } });
+  qa(v, "ch").forEach((e, i) => { if (k > 0) { e.style.transform = `translate(${k * 730}px, ${k * (760 - 520 - i * 76)}px)`; e.style.opacity = 1 - k; } });
 }, 3);
 
 // 比較表①: 置き方（4つの軸）
@@ -623,9 +623,10 @@ A(86, 3,
   T(60, 120, 860, "B・C のほうがいい場面", { at: 86, fs: 44, al: "left" }) +
   CL(60, 220, 860, 150, "B: 書いた人が、すぐ読み直す画面", { at: "87@.1", fs: 36 }) +
   CL(60, 400, 860, 150, "C: 書き込みが多く、データベースへの<br>書き込みを減らしたい", { at: "87@.55", fs: 34 }) +
-  C(500, 620, 520, 200, `<div style="font-size:44px">A: キャッシュアサイド</div>`, { at: 88, bc: "var(--blue)" }) +
-  C(900, 700, 520, 200, `<div style="font-size:44px">B: ライトスルー</div>`, { at: "88@.15", bc: "var(--blue)", st: "z-index:1" }) +
-  TAG(1450, 770, "組み合わせられる", { at: "88@.35", bg: "var(--green)", fs: 40 }) +
+  C(60, 620, 480, 160, `<div style="font-size:40px">A: キャッシュアサイド</div>`, { at: 88, bc: "var(--blue)" }) +
+  T(540, 650, 80, "＋", { at: "88@.15", fs: 60 }) +
+  C(620, 620, 420, 160, `<div style="font-size:40px">B: ライトスルー</div>`, { at: "88@.15", bc: "var(--blue)" }) +
+  TAG(1080, 670, "組み合わせられる", { at: "88@.35", bg: "var(--green)", fs: 40 }) +
   SRC(960, "出典: AWS「Caching strategies for Memcached」（お互いの弱点を補える）", { at: "88@.4" }));
 
 
@@ -636,20 +637,20 @@ A(89, 4,
   C(160, 720, 1600, 130, "残ることがある。消す順番と、タイミングしだい", { at: 90, fs: 44, bc: "var(--acc)" }));
 
 // 段の上の出来事（番号つきの箱）
-const EV = (n, cx, ly, html, o = {}) => C(cx - 125, ly + 15, 250, 80, `<span style="color:${o.nc || "var(--blue)"}">${n}</span> ${html}`, { fs: 28, ...o });
+const EV = (n, cx, ly, html, o = {}) => C(cx - 135, ly + 15, 270, 80, `<span style="color:${o.nc || "var(--blue)"}">${n}</span> ${html}`, { fs: 28, ...o });
 A(91, 4,
   H("消す順番を逆にすると", { at: 91, fs: 50, y: 70 }) +
   LANE(190, "管理者", { at: 91 }) + LANE(320, "別の人", { at: 91 }) + LANE(450, "キャッシュ", { at: 91, bg: "#FFFBEB" }) + LANE(580, "データベース", { at: 91 }) +
-  SV(AR("M 560 300 L 560 462", { at: "92@.1", col: "p", dash: true }) +
-     AR("M 820 430 L 820 462", { at: "92@.6", col: "b" }) +
+  SV(AR("M 540 300 L 540 462", { at: "92@.1", col: "p", dash: true }) +
+     AR("M 810 430 L 810 462", { at: "92@.6", col: "b" }) +
      AR("M 1080 430 L 1080 592", { at: "93@.05", col: "b" }) +
-     AR("M 1600 430 L 1600 462", { at: "93@.35", col: "a" }) +
-     AR("M 1340 300 L 1340 592", { at: "93@.6", col: "p" })) +
-  EV("①", 560, 450, "写しを消す", { at: "92@.1", nc: "var(--pur)", bg: "#F3F4F6" }) +
-  EV("②", 820, 450, "読む → 外れ", { at: "92@.6" }) +
+     AR("M 1350 430 L 1350 462", { at: "93@.35", col: "a" }) +
+     AR("M 1620 300 L 1620 592", { at: "93@.6", col: "p" })) +
+  EV("①", 540, 450, "写しを消す", { at: "92@.1", nc: "var(--pur)", bg: "#F3F4F6" }) +
+  EV("②", 810, 450, "読む → 外れ", { at: "92@.6" }) +
   EV("③", 1080, 580, "3,000円を読む", { at: "93@.05" }) +
-  EV("④", 1600, 450, "3,000円を入れる", { at: "93@.35", cls: "bad", nc: "var(--acc)" }) +
-  EV("⑤", 1340, 580, "2,000円に変える", { at: "93@.6", nc: "var(--pur)", cls: "good" }) +
+  EV("④", 1350, 450, "3,000円を入れる", { at: "93@.35", cls: "bad", nc: "var(--acc)" }) +
+  EV("⑤", 1620, 580, "2,000円に変える", { at: "93@.6", nc: "var(--pur)", cls: "good" }) +
   T(160, 720, 1600, "写しに古い3,000円が戻る", { at: "93@.8", out: 94, fs: 44, c: "var(--acc)" }) +
   C(160, 720, 1600, 150, `正しい順番: <span class="pur">① データベースを書き換える</span> → <span class="gray">② 写しを消す</span>`, { at: 94, fs: 44, cls: "good" }) +
   SRC(890, "出典: Microsoft Azure Architecture Center「Cache-Aside pattern」", { at: 95 }));
@@ -667,16 +668,16 @@ V(96, v => {
   el(p, `<div class="p3tag" data-k="ball" style="font-size:34px;border-color:var(--acc);color:var(--acc)">3,000円</div>`);
   el(p, `<div class="p3tag hl" data-k="miss" style="color:var(--acc)">外れ</div>`);
   el(p, `<div class="p3tag" data-k="late">少し遅れている…</div>`);
-  el(p, `<div class="p3cap" data-k="msg" style="right:72px;top:190px;font-size:38px;text-align:right;background:#fff;padding:16px 28px;border-radius:16px;border:4px solid var(--acc)">データベースは <span class="green">2,000円</span><br>写しは <span class="acc">3,000円</span><div data-k="ss" style="font-size:34px;margin-top:10px;color:var(--ink)">ステイルセット（最新でない値を入れる）<div style="font-size:26px;color:var(--gray)">Nishtala et al., NSDI 2013</div></div></div>`);
-  const steps = [["①", "Aが外れて、3,000円を読む"], ["②", "管理者が2,000円に変え、写しを消す"], ["③", "遅れたAが、3,000円を入れる"]];
+  el(p, `<div class="p3cap" data-k="msg" style="right:72px;top:150px;font-size:38px;text-align:right;background:#fff;padding:16px 28px;border-radius:16px;border:4px solid var(--acc)">データベースは <span class="green">2,000円</span><br>写しは <span class="acc">3,000円</span><div data-k="ss" style="font-size:30px;margin-top:10px;color:var(--ink)">ステイルセット（最新でない値を入れる）<div style="font-size:26px;color:var(--gray)">Nishtala et al., NSDI 2013</div></div></div>`);
+  const steps = [["①", "Aが外れて、3,000円を読む"], ["②", "管理者が2,000円にし、写しを消す"], ["③", "遅れたAが、3,000円を入れる"]];
   el(p, `<div class="abs" style="left:72px;right:72px;bottom:48px;display:flex;gap:20px">${steps.map(([n, s], i) =>
-    `<div class="card center" data-k="st${i}" style="position:relative;flex:1;height:110px;font-size:32px"><div><b class="blue">${n}</b> ${s}</div></div>`).join("")}</div>`);
+    `<div class="card center" data-k="st${i}" style="position:relative;flex:1;height:110px;font-size:30px"><div><b class="blue">${n}</b> ${s}</div></div>`).join("")}</div>`);
 }, (v, t) => {
   use3d(v);
   const r = G3D.stale.draw(t, T3());
   q(v, "title").style.opacity = seg(t, L(96), L(96) + .5);
   const tagIn = (k, pos, a, b = Infinity, dx = 0, dy = 0) => { tagAt(q(v, k), pos, dx, dy); q(v, k).style.opacity = seg(t, a, a + .4) * (1 - seg(t, b, b + .3)); };
-  tagIn("tA", r.A, L(96) + .2); tagIn("tB", r.B, L(96) + .3); tagIn("tC", r.cache, L(96) + .4); tagIn("tD", r.db, L(96) + .5);
+  tagIn("tA", r.A, L(96) + .2, Infinity, 240, 120); tagIn("tB", r.B, L(96) + .3); tagIn("tC", r.cache, L(96) + .4); tagIn("tD", r.db, L(96) + .5);
   // 値の札は部品名の上に重ならないよう、部品の上の点（cacheVal / dbVal）に置く
   tagIn("dbVal", r.dbVal, L(97)); tagIn("cVal", r.cacheVal, L(97));
   ["tC", "tD"].forEach(k => { q(v, k).style.opacity *= 1 - seg(t, L(97), L(97) + .3); });
@@ -685,9 +686,9 @@ V(96, v => {
   cv.textContent = t < r.tIn ? "（空）" : "3,000円"; cv.style.color = t < r.tIn ? "var(--gray)" : "var(--acc)"; cv.classList.toggle("hl", t >= r.tIn);
   tagIn("ball", r.ball, r.tRead, r.tIn - .2);
   tagIn("miss", r.cache, r.tMiss, r.tRead + .4, 170, 40);
-  tagIn("late", r.A, r.tGot, r.tPut, 0, -130);
+  tagIn("late", r.A, r.tGot, r.tPut, 240, 25);
   q(v, "msg").style.opacity = seg(t, P(101, .6), P(101, .6) + .4);
-  q(v, "ss").style.opacity = seg(t, L(103), L(103) + .4);
+  q(v, "ss").style.opacity = seg(t, L(103), L(103) + .4); q(v, "ss").style.display = t < L(103) ? "none" : "";
   const on = [r.tMiss, r.tW, r.tPut];
   on.forEach((a, i) => { const e = q(v, "st" + i); e.style.opacity = seg(t, a - .2, a + .2); e.classList.toggle("hl", t >= a && (i === 2 || t < on[i + 1])); });
 }, 4);
@@ -777,7 +778,7 @@ V(119, v => {
     row(320, "上書き", "② 2,000円に", "① 2,500円に", { k: "cu" }) +
     row(560, "削除", "② 消す", "① 消す", { k: "cd" }) +
     T(1540, 335, 260, "古いほうが残る", { at: "123@.55", fs: 32, al: "left", c: "var(--acc)" }) +
-    T(1540, 575, 260, "「ない」になるだけ", { at: "123@.6", fs: 32, al: "left", c: "var(--green)" }) +
+    T(1540, 575, 340, "「ない」になるだけ", { at: "123@.6", fs: 32, al: "left", c: "var(--green)" }) +
     C(480, 780, 1040, 110, "次に読んだ人が、データベースの2,000円を入れる", { at: "123@.75", fs: 36, bc: "var(--green)" }) +
     SRC(910, "出典: Nishtala et al.「Scaling Memcache at Facebook」NSDI 2013", { at: "120@.3" });
 }, (v, t) => {
@@ -825,7 +826,7 @@ const T2 = {
   cells: [
     [["○ 期限の長さまで（5秒など）", "132@.6"], ["× 外れが増える", 135], ["◎ 期限の設定だけ", 137, 137]],
     [["× 逆の順なら次の変更まで", 133], ["○ 外れは増えない", "135@.6", 135], ["○ 書き換えるだけ", "137@.3"]],
-    [["◎ 遅れた入れ直しを断る", 132, 132], ["○ 外れは増えない", "135@.6", 135], ["△ 札を配る・確かめる・無効にする", "137@.5"]],
+    [["◎ 遅れた入れ直しを断る", 132, 132], ["○ 外れは増えない", "135@.6", 135], ["△ 札の発行と確認が要る", "137@.5"]],
   ],
 };
 A(129, 5,
@@ -856,7 +857,7 @@ A(150, 5,
   SV(AR("M 680 430 L 820 430", { at: "151@.3" })) +
   C(840, 330, 500, 200, `注文のときの<br>最後の金額`, { at: "151@.3", fs: 44, bc: "var(--green)" }) +
   SV(AR("M 1350 430 L 1440 430", { at: "151@.5", col: "n" })) +
-  PC("db", 1450, 310, { name: "データベースで確かめる", w: 330, h: 240, fs: 30 }, { at: "151@.5", hl: "151", hc: "hlG" }));
+  PC("db", 1450, 310, { name: "データベースで確かめる", w: 400, h: 240, fs: 30 }, { at: "151@.5", hl: "151", hc: "hlG" }));
 
 
 // ================= 7 壊してみる③: 期限が切れた瞬間の殺到 =================
@@ -869,7 +870,7 @@ A(152, 6,
 V(154, v => {
   const p = panel3d(v, "stampede");
   el(p, `<div class="p3cap" data-k="title" style="left:72px;top:112px;font-size:46px">人気商品1つに、1秒に2,000件（仮に）</div>`);
-  el(p, `<div class="p3cap" data-k="slow" style="left:72px;top:180px;font-size:30px;color:var(--gray)">スロー再生</div>`);
+  el(p, `<div class="p3cap" data-k="slow" style="left:930px;top:126px;font-size:30px;color:var(--gray)">スロー再生</div>`);
   el(p, p3tag("server", "tS", "APIサーバー"));
   el(p, p3tag("cache", "tC", "キャッシュ", "人気商品の写し"));
   el(p, p3tag("db", "tD", "データベース"));
@@ -953,8 +954,8 @@ V(173, v => {
     SV(AR("M 1090 455 L 1410 455", { at: "174@.5", col: "n", m: "draw" })) +
     T(1100, 390, 300, "1人だけ作り直す", { at: "174@.5", fs: 32, c: "var(--green)" }) +
     C(760, 640, 1000, 130, "同じキーの札は、10秒に1回しか渡さない（Facebook）", { at: "174@.3", fs: 36, bc: "var(--green)" }) +
-    T(300, 170, 420, "少し待って", { at: 175, fs: 32, al: "left", c: "var(--gray)" }) +
-    T(300, 700, 440, "読み直すと、写しが入っている", { at: "175@.55", fs: 32, al: "left", c: "var(--green)" }) +
+    T(300, 450, 420, "少し待って", { at: 175, fs: 32, al: "left", c: "var(--gray)" }) +
+    T(300, 700, 440, "読み直すと、写しが入っている", { at: "175@.55", fs: 28, al: "left", c: "var(--green)" }) +
     SRC(830, "出典: Nishtala et al.「Scaling Memcache at Facebook」NSDI 2013", { at: "174@.4" });
 }, (v, t) => {
   auto(v, t);
@@ -1037,7 +1038,7 @@ V(190, v => {
   }
   v.innerHTML =
     H("C: 期限にゆらぎを足す", { at: 190, fs: 48 }) +
-    T(160, 200, 760, "期限を全部60分", { at: 191, fs: 36 }) +
+    T(160, 190, 760, "期限を全部60分", { at: 191, fs: 36 }) +
     T(1000, 200, 760, "55〜65分でばらばら", { at: "191@.4", fs: 36, c: "var(--green)" }) +
     L1 + R1 +
     `<div class="abs" data-at="191" style="left:180px;top:600px;width:700px;height:4px;background:var(--ink)"></div>` +
@@ -1050,7 +1051,7 @@ V(190, v => {
 }, (v, t) => {
   auto(v, t);
   const k1 = seg(t, L(191) + .2, P(191, .35)), k2 = seg(t, P(191, .45), P(191, .8));
-  qa(v, "hl").forEach((e, i) => { e.style.height = (i === 5 ? 360 : 0) * k1 + "px"; });
+  qa(v, "hl").forEach((e, i) => { e.style.height = (i === 5 ? 320 : 0) * k1 + "px"; });
   qa(v, "hr").forEach((e, i) => { e.style.height = (i === 0 || i === 10 ? 0 : 40) * k2 + "px"; });
 }, 7);
 
@@ -1096,7 +1097,7 @@ A(221, 8,
   CL(160, 690, 1600, 150, "③ 殺到: リースで作り直しを1人に、期限にゆらぎ。代わりに数秒の古さは受け入れる", { at: 224, fs: 34 }));
 
 A(225, 8,
-  T(160, 110, 1600, "キャッシュのサーバーが丸ごと止まったら？", { at: 225, fs: 46 }) +
+  T(60, 140, 700, "キャッシュのサーバーが<br>丸ごと止まったら？", { at: 225, fs: 46, al: "left" }) +
   ARCH({ at: 225, cache: 225, kC: "cc", hlDb: "226-227", hcDb: "bad", s: .7, dx: 280, dy: 90 }) +
   PC("cache", 1215, 160, { name: "予備（約1%）", w: 220, h: 170, icon: 64, fs: 26, border: "var(--green)" }, { at: 229, m: "pop" }) +
   CL(160, 560, 1600, 130, "データベースだけで山を受けられないと、一緒に倒れる（AWS）", { at: 226, out: 228, fs: 36, bc: "var(--acc)" }) +
