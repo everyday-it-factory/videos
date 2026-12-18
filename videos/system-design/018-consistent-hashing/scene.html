@@ -406,7 +406,7 @@ V(2, v => {
   for (let i = 0; i < 11; i++) h += MC(130 + i * 150, 500, i < 10 ? `${i}番` : "10番", { at: i < 10 ? 2 : "2@.4", m: "pop", bc: i < 10 ? "var(--line)" : "var(--acc)" });
   for (let i = 0; i < 30; i++) { const b = Math.floor(i / 3), j = i % 3; h += `<div class="abs" data-k="dt" data-i="${i}" style="left:${150 + b * 150 + j * 32}px;top:450px;width:26px;height:26px;border-radius:50%;background:var(--blue)"></div>`; }
   v.innerHTML = h + T(130, 170, 1640, "キャッシュ10台 → 11台", { at: 2, fs: 52 }) +
-    T(130, 700, 1640, "前の回（017）: 分けて置く台を 10台 → 11台 にすると", { at: 3, fs: 40 }) +
+    T(130, 700, 1640, "シャーディングの回でも出た話: 割り算の余りで分けて 10台 → 11台 にすると", { at: 3, fs: 40 }) +
     T(130, 780, 1640, "約<span class='acc' style='font-size:84px'>9割</span>が引っ越し", { at: "3@.4", fs: 48 });
 }, (v, t) => {
   auto(v, t);
@@ -424,7 +424,7 @@ V(4, v => {
   let h = "";
   for (let i = 0; i < 6; i++) h += `<div class="abs" data-k="db" data-i="${i}" style="left:${470 + i * 170}px;top:230px">${ICON("db", 120)}</div>`;
   v.innerHTML = h + Qbig("台数が、しょっちゅう変わるなら？", { at: 4, y: 470, fs: 68 }) +
-    T(160, 410, 1600, "前の回に残った問い", { at: 4, fs: 34, c: "var(--gray)" }) +
+    T(160, 410, 1600, "今日の問い", { at: 4, fs: 34, c: "var(--gray)" }) +
     TAG(640, 660, "今日の答え: 一貫性ハッシュ", { at: "5@.2", bg: "var(--green)", fs: 46 }) +
     T(160, 790, 1600, "順番に、壊しながら直していく", { at: "5@.6", fs: 40, c: "var(--gray)" });
 }, (v, t) => {
@@ -456,7 +456,7 @@ A(8, 0,
   T(160, 520, 760, "機能は、この2つだけ", { at: "9@.8", fs: 34, c: "var(--gray)", al: "left" }) +
   T(1000, 140, 800, "気にすること", { at: 10, fs: 50, al: "left" }) +
   CL(1000, 230, 800, 140, "① 各APIサーバーが自分で計算して、行き先を決める", { at: 11, fs: 36, hl: "11-12", hc: "hlB" }) +
-  T(1000, 385, 800, "案内係を置くと遅くなり、止まると全部止まる（011 Redisの回と同じ）", { at: 12, fs: 28, c: "var(--gray)", al: "left" }) +
+  T(1000, 385, 800, "案内係を置くと遅くなり、止まると全部止まる（Redisの回と同じ考え方）", { at: 12, fs: 28, c: "var(--gray)", al: "left" }) +
   CL(1000, 480, 800, 140, "② 台を足しても止まっても、引っ越しが少ない", { at: 13, fs: 36, hl: "13-13", hc: "hlB" }) +
   CL(1000, 640, 800, 140, "③ どの台も、だいたい同じ量", { at: "13@.55", fs: 36 }));
 
@@ -599,13 +599,13 @@ V(53, v => {
   let fr = "";
   grp.forEach(([a, b], g) => { fr += `<rect x="${sx(a) - 8}" y="292" width="${sx(b) - sx(a) + 60}" height="76" rx="12" fill="none" stroke="var(--ink)" stroke-width="4"/>`; });
   const SX = [260, 760, 1240];
-  v.innerHTML = H("A: 区画を決めておく（017の論理シャード）", { at: 53, fs: 52 }) + h +
+  v.innerHTML = H("A: 区画を決めておく（論理シャード）", { at: 53, fs: 52 }) + h +
     `<div class="abs" data-k="mv" style="left:${sx(28) - 8}px;top:292px;width:216px;height:76px;border:4px solid var(--ink);border-radius:12px">${mv}</div>` +
     T(160, 230, 1600, "キー → ハッシュ → 決まった数の区画のどれか", { at: 53, fs: 34, c: "var(--gray)", al: "left" }) +
     SV(`<g data-at="53+0.6">${fr}</g>` + grp.map(([a, b], g) => AR(`M ${(sx(a) + sx(b) + 44) / 2} 372 L ${SX[g] + 140} 516`, { at: "53+0.8" })).join("") + AR(`M ${sx(30)} 470 L ${sx(30)} 516`, { at: "54@.6", col: "n" })) +
     SX.map((x, g) => PC("server", x, 520, { name: `${g + 1}台目`, w: 280, h: 200 }, { at: "53+0.8" })).join("") +
     PC("server", 1600, 520, { name: "4台目", w: 260, h: 200 }, { at: "54@.55", hl: "54-54", hc: "hlG", cls: "good" }) +
-    T(160, 780, 1600, "Redis の 16384スロット も同じ（011の回）", { at: 54, fs: 36, c: "var(--gray)", al: "left" }) +
+    T(160, 780, 1600, "Redis の 16384スロット も同じ考え方", { at: 54, fs: 36, c: "var(--gray)", al: "left" }) +
     T(160, 860, 1600, "割る数は区画の数で固定 → 台が増えても<span class='green'> 区画ごと動かすだけ</span>", { at: "54@.4", fs: 42, al: "left" });
 }, (v, t) => {
   auto(v, t);
@@ -694,7 +694,7 @@ A(87, 3,
   T(60, 130, 1000, "輪を選んだ構成", { at: 87, fs: 50, al: "left" }) +
   ARCH({ at: 87, box: "ring", hot: "good", newC: "87-89", s: .56, dx: 30, dy: 130 }) +
   TAG(60, 680, "区画か輪か → 輪", { at: "87@.5", bg: "var(--green)", fs: 32 }) +
-  C(1120, 200, 680, 230, `前の回（017）<div style="font-size:32px">10億人分の 消えたら困るデータ<br>止まったら複製が代わる</div><div>→ A 区画</div>`, { at: 88, fs: 38 }) +
+  C(1120, 200, 680, 230, `シャーディングの回<div style="font-size:32px">10億人分の 消えたら困るデータ<br>止まったら複製が代わる</div><div>→ A 区画</div>`, { at: 88, fs: 38 }) +
   C(1120, 470, 680, 230, `今回<div style="font-size:32px">消えてもよいデータ<br>台がいつ増減するか分からない</div><div class="green">→ B 輪</div>`, { at: 89, fs: 38, cls: "good" }) +
   C(60, 800, 1740, 120, "要件が違えば、選ぶ案も変わる", { at: "89@.7", out: 90, fs: 46, bc: "var(--blue)" }) +
   CL(60, 790, 1740, 140, "Aがいい場面: どこに何があるかを、人がはっきり決めたいとき（偏った区画だけ移せる）", { at: 91, fs: 36 }));
