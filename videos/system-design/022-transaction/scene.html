@@ -1,0 +1,976 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<script type="importmap">{"imports":{
+  "three": "../../../node_modules/three/build/three.module.js",
+  "three/addons/": "../../../node_modules/three/examples/jsm/"}}</script>
+<script type="module" src="scene3d.js"></script>
+<!-- 2Dの構成図の部品（アイコン付きのカード）。3Dの部品 tools/scene-parts/parts3d.js と同じ「形の辞書」 -->
+<script src="../../../tools/scene-parts/icons2d.js"></script>
+<!--
+  動画の画面（雛形）。render.py が init(data) でデータを渡し、setT(秒) で1コマずつ描く。
+  画面の主役は映像。2人の会話は映像の説明に徹する。字幕は画面に出さない（audio/subtitles.srt をYouTubeの字幕として上げる）
+
+  - 画面（VIEWS）: 「何番目のセリフから表示するか(from)」と、組み立て(build)・描画(draw)の組。
+      V(from, build, draw, crumb) で足す。次の画面の from が来たら 0.35秒でクロスフェードして切り替わる。
+      時刻は L(i)=セリフiの開始, E(i)=終了, P(i,割合)=セリフiの途中 で書く。音声を作り直しても図が追従する。
+      セリフの番号は台本の「解:」「聞:」の行を上から 0, 1, 2… と数えたもの（audio/timeline.json の並び）
+  - 3Dの場面は scene3d.js。canvas をパネル（.panel3d）に入れて G3D.<場面>.draw(t, T3()) を呼ぶ
+  - 部品（サーバー・データベース・キャッシュ・端末など）は、形で種類が分かるように共通の部品を使う（docs/3d-scenes.md の「形の辞書」）
+      2D: PARTS2D.partCard('server', 'k', x, y, { name: 'アプリサーバー' })（tools/scene-parts/icons2d.js）
+      3D: part('server')（tools/scene-parts/parts3d.js）。ただの箱や文字だけのカードで部品を描かない
+  - 配置の決まり: 図は x120〜1800・y100〜860 に描けば、fitView() が場面ごとに画面いっぱい（FIT の枠）へ自動で拡大する。
+    3Dのパネルは画面全体（1920x1080）。3Dの上の文字は、上のヘッダーを避けて top:110px より下に置く
+  - 動きはすべて t（秒）から計算する（同じ t なら毎回同じ絵になる。1コマずつ撮影するため）
+
+  見ている人を離さないための決まり（書き出す前に python render.py check で確かめる）
+  - 画面を真っ白にしない: 画面は L(from) で切り替わるので、見出しか主役の部品を1つ、L(from)+0.1〜0.5秒で出す。
+      細かい部品はセリフの途中（P(i, 0.5) など）から足してよいが、「最初に出す物」を P(...) にしない。
+      悪い例: show(q(v,"title"), seg(t, P(5,.5), P(5,.6)))  → セリフ5の前半、画面が空っぽになる
+      よい例: show(q(v,"title"), seg(t, L(5)+.1, L(5)+.5)); show(q(v,"detail"), seg(t, P(5,.5), P(5,.6)))
+  - 止めたままにしない: 5〜8秒に1回は何かが変わるようにする。話している言葉に合わせて箱を光らせる（.hl）、
+      数字を数え上げる、矢印を伸ばす、など。長いセリフは台本の側で2つに分けて、その間に変化を入れてもよい
+  - 「今日の順番」（章の一覧）を長く出さない: 1画面・5秒前後まで。章の位置は右上の道しるべ（#crumb）が毎回示すので、
+      つかみのあとに全章を1つずつ出す必要はない
+  - 小さい文字を作らない: スマホで見られる。fitView() で拡大される前の大きさで、本文は36px以上、出典などの補足も26px以上
+-->
+<style>
+  :root { --ink:#1F2937; --gray:#6B7280; --line:#C9CED6; --acc:#E4572E; --acc-t:#FDECE7; --blue:#2F6FB0; --blue-t:#E8F0FA;
+          --green:#2E8B57; --green-t:#E6F4EC; --pur:#7B3FC4; --pur-t:#F1E8FB; --bg:#F7F8FA; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { width:1920px; height:1080px; overflow:hidden; background:var(--bg); font-family:"Noto Sans CJK JP","Noto Sans JP",sans-serif; color:var(--ink); }
+  .mono { font-family:"DejaVu Sans Mono","Noto Sans CJK JP",monospace; }
+  .view { position:absolute; inset:0; opacity:0; }
+  .abs { position:absolute; }
+  .center { display:flex; align-items:center; justify-content:center; text-align:center; }
+  .h1 { position:absolute; left:0; right:0; top:120px; text-align:center; font-size:58px; font-weight:700; }
+  .card { position:absolute; background:#fff; border:4px solid var(--ink); border-radius:24px; font-weight:700; }
+  .hl { border-color:var(--acc) !important; box-shadow:0 0 0 10px var(--acc-t); }
+  .note { font-size:28px; color:var(--gray); font-weight:700; }
+  .pill { display:inline-block; padding:4px 18px; border-radius:999px; font-size:24px; font-weight:700; color:#fff; }
+  /* 章タイトルと道しるべ（今どの章かを右上に出す。V の4つ目の引数 crumb で光らせる番号を指定） */
+  #chapter { position:absolute; left:56px; top:40px; font-size:30px; font-weight:700; color:var(--gray); letter-spacing:.04em; }
+  #crumb { position:absolute; right:48px; top:36px; display:flex; gap:10px; }
+  #crumb span { font-size:22px; font-weight:700; padding:6px 16px; border-radius:999px; background:#fff; border:2px solid var(--line); color:var(--gray); }
+  #crumb span.on { background:var(--acc); border-color:var(--acc); color:#fff; }
+  /* 字幕（画面には出さない。出したくなったら display:none を外す） */
+  #sub { display:none; position:absolute; left:240px; right:240px; bottom:44px; min-height:128px; background:#fff; border:3px solid var(--line);
+         border-radius:20px; padding:20px 34px 22px; font-size:38px; line-height:1.45; font-weight:700; }
+  #sub .name { position:absolute; top:-24px; left:26px; font-size:24px; color:#fff; padding:3px 18px; border-radius:999px; }
+  /* 3Dのパネル（画面全体。大きさは scene3d.js の W, H と同じ）。上のヘッダーは3Dの上に重なる */
+  /* 3Dは明るい背景（tools/scene-parts/parts3d.js の BG と同じ色）。2Dの図と同じく、文字は墨色 */
+  .panel3d { position:absolute; left:0; top:0; width:1920px; height:1080px; overflow:hidden; background:#EEF2F7; }
+  .panel3d.dark { background:#070d1c; }   /* 昔の暗い3D（001〜008）を作り直すときだけ使う */
+  body.dark #chapter { color:#9aa7bd; }
+  .panel3d canvas { display:block; }
+  .p3cap { position:absolute; font-weight:700; color:var(--ink); }
+  /* 3Dの部品に添える名札。transform で「点の真上」に置く。色の丸は部品の種類の色（PARTS2D.TYPE[種類].c） */
+  .p3tag { position:absolute; font-weight:700; font-size:32px; line-height:1.25; padding:6px 20px; border-radius:12px; background:#fff; color:var(--ink);
+           border:2px solid #CBD5E1; box-shadow:0 2px 8px rgba(15,23,42,.12); white-space:nowrap; text-align:center; transform:translate(-50%,calc(-100% - 10px)); }
+  .p3tag i { display:inline-block; width:18px; height:18px; border-radius:50%; margin-right:10px; vertical-align:1px; }
+  .p3tag small { display:block; font-size:26px; color:var(--gray); }
+  .p3tag.hl { border-color:var(--acc); box-shadow:0 0 0 8px var(--acc-t); }
+  /* 動画013で足した部品（011と同じ書き方）。015で紫（有名人の投稿）を足した */
+  .hlB { border-color:var(--blue) !important; box-shadow:0 0 0 10px var(--blue-t); }
+  .hlG { border-color:var(--green) !important; box-shadow:0 0 0 10px var(--green-t); }
+  .hlT { color:var(--acc) !important; }
+  .bad { border-color:var(--acc) !important; background:var(--acc-t) !important; }
+  .good { border-color:var(--green) !important; background:var(--green-t) !important; }
+  .pur { color:var(--pur); } .acc { color:var(--acc); } .blue { color:var(--blue); } .green { color:var(--green); } .gray { color:var(--gray); }
+  .tag { position:absolute; display:inline-block; padding:6px 22px; border-radius:999px; font-size:32px; font-weight:700; color:#fff; background:var(--ink); white-space:nowrap; }
+  .code { position:absolute; background:#1F2937; color:#F3F4F6; border-radius:18px; padding:22px 34px; font-family:"DejaVu Sans Mono","Noto Sans CJK JP",monospace; font-size:38px; font-weight:700; white-space:pre; line-height:1.5; }
+  .q { position:absolute; left:160px; right:160px; text-align:center; font-size:76px; font-weight:700; line-height:1.3; }
+  .strike { text-decoration:line-through; text-decoration-color:var(--acc); text-decoration-thickness:8px; color:var(--gray); }
+  .cell { border:3px solid var(--line); background:#fff; font-weight:700; display:flex; align-items:center; justify-content:center; text-align:center; padding:8px 14px; line-height:1.3; }
+  .row { position:absolute; display:flex; gap:0; }
+  .row .cell + .cell { border-left:none; }
+  .ktag { display:inline-block; padding:2px 14px; border-radius:10px; background:#FEF3C7; border:3px solid #D99A1E; color:#92400E; font-family:"DejaVu Sans Mono","Noto Sans CJK JP",monospace; font-size:28px; font-weight:700; white-space:nowrap; }
+  .pkt { position:absolute; display:flex; align-items:center; gap:10px; }
+  .pkt .ball { width:40px; height:40px; border-radius:50%; background:var(--blue); flex:none; }
+  .frame { position:absolute; border:5px dashed var(--green); border-radius:28px; }
+  /* 動画022で足した部品: 止まった部品（灰色）、カードの中の取り消し線 */
+  .dead { filter:grayscale(1); opacity:.55; }
+  .card.strike, .cell.strike { color:var(--gray); }
+</style>
+</head>
+<body>
+<svg id="defs" width="0" height="0" style="position:absolute"><defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#6B7280"/></marker>
+  <marker id="ahA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#E4572E"/></marker>  <marker id="ahB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#2F6FB0"/></marker>
+  <marker id="ahG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#2E8B57"/></marker>
+  <marker id="ahP" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#7B3FC4"/></marker></defs></svg>
+<div id="views"></div>
+<div id="chapter">残高1万円で2万円送れる？（トランザクション）</div>
+<div id="crumb"><span>件数</span><span>1つで組む</span><span>落ちる</span><span>囲む</span><span>同時2件</span><span>分離レベル</span><span>1文</span><span>分かれる</span><span>サーガ</span></div>
+<div id="sub"><span class="name"></span><span class="text"></span></div>
+
+<script>
+const FPS = 30;
+let D = null;
+// 字幕の色（話者の記号ごと。voices.json の記号と合わせる）
+const SPEAKER_COLOR = { "解": "var(--blue)", "聞": "var(--acc)" };
+
+// ---------- 小道具 ----------
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ease = x => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const seg = (t, a, b) => ease((t - a) / (b - a));       // a秒〜b秒で 0→1 に変わる（なめらかに）
+const lerp = (a, b, k) => a + (b - a) * k;
+function rng(seed) { return () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; }; }
+const L = i => D.L[i], E = i => D.E[i], P = (i, f) => D.L[i] + (D.E[i] - D.L[i]) * f;
+// 出現: 不透明度と、下からふわっと / 拡大しながら
+function show(e, k, dy = 24) { e.style.opacity = k; e.style.transform = `translateY(${(1 - k) * dy}px)`; }
+function pop(e, k) { e.style.opacity = k; e.style.transform = `scale(${0.85 + 0.15 * k})`; }
+// 要素を作る
+function el(parent, html) { const w = document.createElement("div"); w.innerHTML = html.trim(); const e = w.firstChild; parent.appendChild(e); return e; }
+function svg(parent, w, h, inner) { return el(parent, `<svg class="abs" style="left:0;top:0" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${inner}</svg>`); }
+const q = (v, k) => v.querySelector(`[data-k="${k}"]`);
+const qa = (v, k) => [...v.querySelectorAll(`[data-k="${k}"]`)];
+// 矢印（先端の部品は <body> 直下の svg#defs に1つだけ置く。同じidが複数あると、非表示の画面の定義が使われて先端が消えるため）
+const arrowSvg = (d, key, acc = false, dash = false) =>
+  `<path data-k="${key}" d="${d}" stroke="${acc ? "var(--acc)" : "var(--gray)"}" stroke-width="6" fill="none" ${dash ? 'stroke-dasharray="14 10"' : ""} marker-end="url(#${acc ? "ahA" : "ah"})"/>`;
+
+// ---------- 画面の定義 ----------
+const VIEWS = [];
+function V(from, build, draw, crumb = -1) { VIEWS.push({ from, build, draw, crumb }); }
+
+// 3Dのパネル（canvas は scene3d.js が作ったものを入れる）
+function panel3d(v, key) { const p = el(v, `<div class="panel3d"></div>`); p.appendChild(G3D[key].canvas); v.p3 = { p, key }; return p; }
+function use3d(v) { const c = G3D[v.p3.key].canvas; if (c.parentNode !== v.p3.p) v.p3.p.insertBefore(c, v.p3.p.firstChild); }
+const T3 = () => ({ L, E, P });
+// 3Dの部品の名札（.p3tag）。種類の色の丸＋名前（＋小さな補足）
+const p3tag = (type, k, name, sub = "") => `<div class="p3tag" data-k="${k}"><i style="background:${PARTS2D.TYPE[type].c}"></i>${name}${sub ? `<small>${sub}</small>` : ""}</div>`;
+// 3Dの上に重ねるラベル。pos は toPanel() の結果（パネル内の座標）
+function tagAt(e, pos, dx = 0, dy = 0) { e.style.left = (pos.x + dx) + "px"; e.style.top = (pos.y + dy) + "px"; }
+
+// =====================================================================
+// 自動の出し入れ（動画011と同じ仕組み）
+//   部品に data-at="セリフ番号" を付けると、そのセリフの頭（+0.1秒）でふわっと出る
+//     "12"       … セリフ12の開始+0.1秒      "12@.5"  … セリフ12の半分の時点
+//     "12+0.8"   … セリフ12の開始+0.8秒      "12@.5+0.3" … 半分の時点+0.3秒
+//   data-out="15"   … セリフ15の頭で消える
+//   data-hl="12-14" … セリフ12〜14を話している間だけ光る（data-hc でクラスを変える: hl / hlB / hlG / bad / good / hlT）
+//   data-m="pop" / "fade" / "draw"（SVGの線を引く） … 出方。ふだんは下からふわっと
+// =====================================================================
+let CUR = -1;   // いま話している（または直前に話した）セリフの番号。setT で毎コマ計算する
+function at(s) {
+  const m = String(s).match(/^(\d+)(?:@([\d.]+))?(?:\+([\d.]+))?$/);
+  if (!m) throw new Error("data-at の書き方が違う: " + s);
+  const i = +m[1];
+  let x = m[2] !== undefined ? P(i, +m[2]) : L(i) + (m[3] !== undefined ? 0 : .1);
+  if (m[3] !== undefined) x += +m[3];
+  return x;
+}
+function inRange(spec) {
+  return String(spec).split(",").some(r => { const [a, b] = r.split("-").map(Number); return CUR >= a && CUR <= (isNaN(b) ? a : b); });
+}
+function auto(v, t) {
+  if (!v._auto) v._auto = [...v.querySelectorAll("[data-at],[data-hl],[data-out]")];
+  for (const e of v._auto) {
+    let k = 1;
+    if (e.dataset.at !== undefined) { const a = at(e.dataset.at); k = seg(t, a, a + .4); }
+    if (e.dataset.out !== undefined) { const o = /[@+]/.test(e.dataset.out) ? at(e.dataset.out) : L(+e.dataset.out); k *= 1 - seg(t, o - .05, o + .3); }
+    const m = e.dataset.m || (e.namespaceURI.includes("svg") ? "fade" : "show");
+    if (m === "pop") pop(e, k);
+    else if (m === "fade") e.style.opacity = k;
+    else if (m === "draw") { const n = e.getTotalLength(); e.style.strokeDasharray = n; e.style.strokeDashoffset = n * (1 - k); e.style.opacity = k > 0 ? 1 : 0; }
+    else show(e, k);
+    if (e.dataset.hl !== undefined) e.classList.toggle(e.dataset.hc || "hl", inRange(e.dataset.hl));
+  }
+}
+// 自動だけの画面（draw を書かなくてよい）。draw を渡すと auto のあとに呼ぶ
+function A(from, crumb, html, draw) {
+  V(from, v => { v.innerHTML = html; }, (v, t) => { auto(v, t); if (draw) draw(v, t); }, crumb);
+}
+
+// ---------- 部品（HTMLの文字列を返す） ----------
+// o: { at, out, hl, hc, m, k, cls, st(追加のstyle), fs(文字の大きさ), c(文字色), bc(枠の色), bg }
+function attrs(o) {
+  let s = "";
+  if (o.at !== undefined) s += ` data-at="${o.at}"`;
+  if (o.out !== undefined) s += ` data-out="${o.out}"`;
+  if (o.hl !== undefined) s += ` data-hl="${o.hl}"`;
+  if (o.hc) s += ` data-hc="${o.hc}"`;
+  if (o.m) s += ` data-m="${o.m}"`;
+  if (o.k) s += ` data-k="${o.k}"`;
+  return s;
+}
+// カード（枠つきの箱。中身は中央寄せ）
+function C(x, y, w, h, html, o = {}) {
+  return `<div class="card center ${o.cls || ""}"${attrs(o)} style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;font-size:${o.fs || 40}px;line-height:1.3;${o.bc ? `border-color:${o.bc};` : ""}${o.bg ? `background:${o.bg};` : ""}${o.c ? `color:${o.c};` : ""}${o.st || ""}"><div>${html}</div></div>`;
+}
+// 文字（枠なし）。al: center / left
+function T(x, y, w, html, o = {}) {
+  return `<div class="abs ${o.cls || ""}"${attrs(o)} style="left:${x}px;top:${y}px;width:${w}px;text-align:${o.al || "center"};font-size:${o.fs || 40}px;font-weight:700;line-height:1.35;${o.c ? `color:${o.c};` : ""}${o.st || ""}">${html}</div>`;
+}
+const H = (html, o = {}) => T(160, o.y || 110, 1600, html, { fs: 56, ...o });                 // 見出し
+const Qbig = (html, o = {}) => `<div class="q ${o.cls || ""}"${attrs(o)} style="top:${o.y || 330}px;${o.fs ? `font-size:${o.fs}px;` : ""}">${html}</div>`;   // 大きな問い
+const TAG = (x, y, html, o = {}) => `<div class="tag ${o.cls || ""}"${attrs(o)} style="left:${x}px;top:${y}px;${o.bg ? `background:${o.bg};` : ""}${o.fs ? `font-size:${o.fs}px;` : ""}${o.st || ""}">${html}</div>`;
+const CODE = (x, y, html, o = {}) => `<div class="code ${o.cls || ""}"${attrs(o)} style="left:${x}px;top:${y}px;${o.fs ? `font-size:${o.fs}px;` : ""}${o.st || ""}">${html}</div>`;
+const SV = inner => `<svg class="abs" style="left:0;top:0;overflow:visible" width="1920" height="1080" viewBox="0 0 1920 1080">${inner}</svg>`;
+const COL = { g: ["var(--gray)", "ah"], a: ["var(--acc)", "ahA"], b: ["var(--blue)", "ahB"], n: ["var(--green)", "ahG"], p: ["var(--pur)", "ahP"] };
+function AR(d, o = {}) {
+  const [c, mk] = COL[o.col || "g"];
+  return `<path${attrs(o)} d="${d}" stroke="${c}" stroke-width="${o.w || 6}" fill="none" ${o.dash ? 'stroke-dasharray="14 10"' : ""} ${o.noHead ? "" : `marker-end="url(#${mk})"`}/>`;
+}
+const XMARK = (x, y, o = {}) => `<div class="abs acc"${attrs(o)} style="left:${x}px;top:${y}px;font-size:${o.fs || 120}px;font-weight:700;line-height:1">×</div>`;
+const OMARK = (x, y, o = {}) => `<div class="abs green"${attrs(o)} style="left:${x}px;top:${y}px;font-size:${o.fs || 120}px;font-weight:700;line-height:1">○</div>`;
+// 部品のカード（形の辞書のアイコン付き。tools/scene-parts/icons2d.js）に、自動の出し入れを付ける
+function PC(type, x, y, opt = {}, o = {}) {
+  return PARTS2D.partCard(type, o.k || "", x, y, opt).replace('class="card part"', `class="card part ${o.cls || ""}"${attrs({ ...o, k: undefined })}`);
+}
+// 依頼の粒（青い丸）＋名札
+const PKT = (x, y, label = "", o = {}) => `<div class="pkt"${attrs(o)} style="left:${x}px;top:${y}px"><div class="ball" style="${o.ball || ""}"></div>${label}</div>`;
+// 表の1行（cells: [[中身, 幅, 追加のstyle], ...]）。h = 高さ
+function ROW(x, y, h, cells, o = {}) {
+  return `<div class="row ${o.cls || ""}"${attrs(o)} style="left:${x}px;top:${y}px">${cells.map(([html, w, st]) => `<div class="cell" style="width:${w}px;height:${h}px;font-size:${o.fs || 34}px;${st || ""}"><div>${html}</div></div>`).join("")}</div>`;
+}
+// 1つのセル（表を1マスずつ埋めるとき）
+const CELL = (x, y, w, h, html, o = {}) => `<div class="abs cell ${o.cls || ""}"${attrs(o)} style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;font-size:${o.fs || 32}px;${o.c ? `color:${o.c};` : ""}${o.bg ? `background:${o.bg};` : ""}${o.st || ""}"><div>${html}</div></div>`;
+const BADGE = (n, x, y, o = {}) => `<div class="abs center"${attrs(o)} style="left:${x - 30}px;top:${y - 30}px;width:60px;height:60px;border-radius:50%;background:${o.bg || "var(--acc)"};color:#fff;border:4px solid #fff;font-size:34px;font-weight:700;box-shadow:0 2px 8px rgba(0,0,0,.15)">${n}</div>`;
+
+// ===== 動画022の画面 =====
+// 色の意味（動画の中で変えない）: オレンジ = 書き込み（お金が動く）・壊れた・おかしな結果、青 = 読み込み、
+//   緑 = 確定（COMMIT）・足した部品・選んだ案、灰色 = 止まった・古い値、紫 = 送金2（2つ目のトランザクション）
+// 道しるべ（crumb）: 0 件数 / 1 1つで組む / 2 落ちる / 3 囲む / 4 同時2件 / 5 分離レベル / 6 1文 / 7 分かれる / 8 サーガ / 99 = 全部点灯（面接）
+
+// 構成図などを縮小して置く入れ物
+const SCALE = (h, s, dx, dy) => `<div class="abs" style="left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;transform:translate(${dx}px,${dy}px) scale(${s})">${h}</div>`;
+// 左寄せのカード
+const CL = (x, y, w, h, html, o = {}) => C(x, y, w, h, html, { ...o, st: "justify-content:flex-start;text-align:left;padding-left:34px;" + (o.st || "") });
+// 出典（小さく灰色）
+const SRC = (y, html, o = {}) => T(160, y, 1600, html, { fs: 28, c: "var(--gray)", ...o });
+function pulseOn(t, a, period) { if (t < a) return 0; const x = ((t - a) % period) / period; return x < .5 ? 1 - x * 2 : 0; }
+// 補足の小さな行（カードの中で2行目に使う）
+const SM = s => `<div style="font-size:28px;color:var(--gray);margin-top:6px;line-height:1.3">${s}</div>`;
+// 錠前（鍵）
+const LOCK = (s = 44, c = "var(--ink)") => `<svg width="${s}" height="${s}" viewBox="0 0 40 40" style="display:inline-block;vertical-align:-8px;flex:none"><path d="M12 18 V12 a8 8 0 0 1 16 0 V18" fill="none" stroke="${c}" stroke-width="4"/><rect x="7" y="17" width="26" height="19" rx="4" fill="${c}"/><circle cx="20" cy="26" r="3" fill="#fff"/></svg>`;
+// 口座の札（名前＋金額）
+const BAL = (x, y, name, amt, o = {}) => C(x, y, o.w || 380, o.h || 140, `<div style="font-size:30px;color:var(--gray)">${name}</div><div style="font-size:${o.fs || 52}px">${amt}</div>`, o);
+
+// ---------- 比較表（行 = 案、列 = 軸） ----------
+// cols: [[名前, 出す時刻, 光らせる範囲]]、rows: [[名前, 出す時刻, 光らせる範囲]]
+// cells[r][c] = [中身, 出す時刻, 勝ちになるセリフ（その時から緑）]
+function CMPT(x, y, cols, rows, cells, o = {}) {
+  const lw = o.lw || 250, cw = o.cw || 360, rh = o.rh || 130, hh = o.hh || 92;
+  let h = "";
+  cols.forEach(([name, a, hl], c) => { h += CELL(x + lw + c * cw, y, cw, hh, name, { at: a, fs: 32, bg: "#F3F4F6", hl, hc: "hl" }); });
+  rows.forEach(([name, a, hl], r) => {
+    h += CELL(x, y + hh + r * rh, lw, rh, name, { at: a, fs: 32, hl, hc: "hlG" });
+    cells[r].forEach((cv, c) => { if (!cv) return; const [html, ca, win] = cv; h += CELL(x + lw + c * cw, y + hh + r * rh, cw, rh, html, { at: ca, fs: 30, hl: win !== undefined ? `${win}-9999` : undefined, hc: "good" }); });
+  });
+  return h;
+}
+// すでに出来上がった比較表を、まとめて1つの時刻で出す（隅に小さく残すとき）
+function CMPT_ALL(at, x, y, cols, rows, cells, o = {}) {
+  return CMPT(x, y, cols.map(c => [typeof c === "string" ? c : c[0], at]), rows.map(r => [r[0], at, r[2]]), cells.map(r => r.map(c => c && [c[0], at, c[1] !== undefined ? 0 : undefined])), o);
+}
+
+// ---------- いちばん単純な構成（スマホ → 送金サーバー → データベース） ----------
+// o.at: まとめて出す時刻（dev / srv / db / tab で部品ごとに変えられる）。o.s1: 手順①②③を出す時刻、o.s2: ④⑤、o.done: 「送金完了」
+// o.green: [[文字, 時刻]] データベースの下に緑の札を足す。o.hlDb / o.hlTab: 光らせる範囲
+const STEP5 = ["① 残高を読む", "② 足りるか確かめる", "③ 送る人から引く", "④ 受け取る人に足す", "⑤ 履歴を書く"];
+function ARCH(o = {}) {
+  const a = k => o[k] ?? o.at;
+  let h = "";
+  h += PC("device", 100, 300, { name: "スマホ", w: 260, h: 230 }, { at: a("dev") });
+  h += PC("server", 520, 290, { name: "送金サーバー", w: 320, h: 250 }, { at: a("srv"), hl: o.hlSrv });
+  h += PC("db", 1000, 280, { name: o.dbName || "データベース", w: 340, h: 270 }, { at: a("db"), hl: o.hlDb, hc: o.hcDb || "hl" });
+  h += SV(AR("M 370 415 L 510 415", { at: a("srv") }) + AR("M 850 415 L 990 415", { at: a("db") }) +
+    AR("M 1350 345 L 1390 345", { at: a("tab"), noHead: true, w: 4 }) + AR("M 1350 485 L 1390 485", { at: a("tab"), noHead: true, w: 4 }));
+  h += CL(1400, 290, 380, 110, "口座（残高）", { at: a("tab"), fs: 36, hl: o.hlTab });
+  h += CL(1400, 430, 380, 110, "送金の履歴", { at: a("tab"), fs: 36 });
+  if (o.s1 !== undefined) STEP5.forEach((s, i) => {
+    const at = i < 3 ? `${o.s1}@${(.15 + i * .25).toFixed(2)}` : `${o.s2}@${(.05 + (i - 3) * .3).toFixed(2)}`;
+    h += C(100 + i * 340, 640, 310, 110, s, { at, fs: 32, hl: o.hlStep && o.hlStep[i], hc: "hl" });
+  });
+  if (o.done !== undefined) h += SV(AR("M 560 545 Q 470 620 360 540", { at: o.done, col: "b" })) + TAG(150, 555, "送金完了", { at: o.done, bg: "var(--blue)", fs: 30 });
+  if (o.green) o.green.forEach(([txt, at], i) => { h += TAG(1000, 585 + i * 74, txt, { at, bg: "var(--green)", fs: 32 }); });
+  return o.s ? SCALE(h, o.s, o.dx || 0, o.dy || 0) : h;
+}
+
+// ================= 0 つかみ =================
+A(0, -1,
+  H("残高1万円で、2万円送れる？", { at: 0, fs: 64 }) +
+  PC("device", 140, 200, { name: "スマホ", w: 280, h: 220 }, { at: 0 }) +
+  PC("device", 140, 600, { name: "タブレット", w: 280, h: 220 }, { at: "0@.2" }) +
+  BAL(770, 420, "同じ口座", "残高 10,000円", { at: "0@.1", out: "3@.3", w: 400, h: 170 }) +
+  BAL(770, 420, "同じ口座", "残高 0円", { at: "3@.3", w: 400, h: 170 }) +
+  PC("device", 1500, 200, { name: "友だち①", w: 280, h: 220 }, { at: 1 }) +
+  PC("device", 1500, 600, { name: "友だち②", w: 280, h: 220 }, { at: 1 }) +
+  SV(AR("M 430 310 L 1490 310", { at: "1@.2", m: "draw", col: "a" }) + AR("M 430 710 L 1490 710", { at: "1@.25", m: "draw", col: "a" })) +
+  TAG(800, 245, "10,000円 送る", { at: "1@.4", bg: "var(--acc)" }) + TAG(800, 735, "10,000円 送る", { at: "1@.45", bg: "var(--acc)" }) +
+  TAG(160, 430, "送金完了", { at: 3, bg: "var(--blue)" }) + TAG(160, 830, "送金完了", { at: "3@.1", bg: "var(--blue)" }) +
+  TAG(1540, 430, "+10,000円", { at: "3@.4", bg: "var(--acc)" }) + TAG(1540, 830, "+10,000円", { at: "3@.45", bg: "var(--acc)" }) +
+  T(160, 900, 1600, "出ていったのは 合計 <span class='acc' style='font-size:72px'>20,000円</span>", { at: 4, fs: 48 }) +
+  T(620, 620, 700, "読んでから書く、素直な書き方で起きる", { at: 5, fs: 32, c: "var(--gray)" }));
+
+A(6, -1,
+  Qbig("なぜ起きる？ どう防ぐ？", { at: 6, y: 220, fs: 84 }) +
+  TAG(470, 420, "トランザクション", { at: "6@.6", bg: "var(--acc)", fs: 48 }) +
+  TAG(960, 420, "ACID", { at: "6@.7", bg: "var(--blue)", fs: 48 }) +
+  TAG(1180, 420, "分離レベル", { at: "6@.8", bg: "var(--green)", fs: 48 }) +
+  T(160, 600, 1600, "面接で設計を答える順番で組み立てる", { at: "6@.2", fs: 40, c: "var(--gray)" }));
+
+// ================= 1 送金は1秒に約1,200件 =================
+A(7, 0,
+  H("最初に決めるのは、機能と大事なこと", { at: 7 }) +
+  T(160, 220, 700, "機能（何ができればいいか）", { at: 8, fs: 40, al: "left" }) +
+  CL(160, 300, 700, 110, "送金する", { at: "8@.35", fs: 42, c: "var(--acc)" }) +
+  CL(160, 430, 700, 110, "残高を見る", { at: "8@.55", fs: 42, c: "var(--blue)" }) +
+  CL(160, 560, 700, 110, "送金の履歴を見る", { at: "8@.75", fs: 42, c: "var(--blue)" }) +
+  T(940, 220, 820, "非機能要件（どう動けばいいか）", { at: 10, fs: 40, al: "left" }) +
+  CL(940, 300, 820, 110, "お金が消えない・増えない", { at: 11, fs: 40, hl: "11-12" }) +
+  CL(940, 430, 820, 110, "残高はマイナスにならない", { at: "11@.5", fs: 40, hl: "11-12" }) +
+  CL(940, 560, 820, 110, "送金は1秒以内（仮の目標）", { at: 13, fs: 36, c: "var(--gray)" }) +
+  TAG(940, 690, "最優先", { at: "11@.7", bg: "var(--acc)", fs: 34 }) +
+  T(160, 790, 1600, "速さより、正しさ", { at: 12, fs: 56, c: "var(--acc)" }));
+
+A(14, 0,
+  H("どれくらいの量？（見積もり）", { at: 14 }) +
+  TAG(160, 230, "仮定", { at: 15, bg: "var(--gray)", fs: 30 }) +
+  C(160, 290, 620, 160, `送金<div style="font-size:60px">1日 2,000万件</div>`, { at: 15, fs: 36, bc: "var(--acc)" }) +
+  T(840, 300, 920, "2,000万 ÷ 86,400秒（1日）", { at: "15@.4", fs: 44, al: "left" }) +
+  T(840, 370, 920, `≒ 1秒に約 <span class="acc" style="font-size:60px">230件</span>`, { at: "15@.7", fs: 44, al: "left" }) +
+  T(160, 490, 1600, `混む時間は仮に平均の5倍 → 1秒に約 <span class="acc" style="font-size:68px">1,200件</span>`, { at: 17, fs: 44 }) +
+  C(160, 630, 500, 120, "送る人の残高を減らす", { at: "19@.2", fs: 34 }) +
+  C(710, 630, 500, 120, "受け取る人の残高を増やす", { at: "19@.45", fs: 34 }) +
+  C(1260, 630, 500, 120, "履歴を1行書く", { at: "19@.7", fs: 34 }) +
+  T(160, 780, 1600, `× 3回 → 1秒に約 <span class="acc" style="font-size:64px">3,500行</span>`, { at: 20, fs: 44 }) +
+  T(160, 900, 1600, "この3回が、ばらばらにならないか？", { at: 21, fs: 44, c: "var(--acc)" }));
+
+// ================= 2 データベース1つで組む =================
+A(22, 1,
+  T(100, 120, 1200, "いちばん単純な構成", { at: 22, fs: 52, al: "left" }) +
+  ARCH({ dev: 23, srv: 23, db: 23, tab: 26, s1: 30, s2: 31, done: "31@.6", hlSrv: "24-25", hlTab: "26" }) +
+  T(500, 560, 360, "手順どおりに読み書きする係", { at: 25, out: 27, fs: 28, c: "var(--gray)" }) +
+  T(100, 800, 1700, "まずは1つで始める → 全部のデータが同じ場所にある", { at: 28, out: 29, fs: 40, c: "var(--blue)" }));
+
+V(32, v => {
+  v.innerHTML = H("この5つの手順、危ないのはどこ？", { at: 32, fs: 60 }) +
+    ARCH({ at: 32, s1: 32, s2: 32, hlStep: [undefined, undefined, "33", "33"] }) +
+    `<div class="abs acc" data-k="qm" style="left:1050px;top:560px;font-size:110px;font-weight:700">？</div>` +
+    `<div class="abs acc" data-k="qm" style="left:545px;top:560px;font-size:110px;font-weight:700">？</div>` +
+    T(160, 800, 1600, "少し止めて、考えてみてください", { at: "32@.5", out: 34, fs: 38, c: "var(--gray)" }) +
+    T(160, 800, 1600, `壊れ方は2つ: <span class="acc">① 途中で落ちる</span>　<span class="pur">② 同時に2つ来る</span>`, { at: 34, fs: 44 });
+}, (v, t) => { auto(v, t); qa(v, "qm").forEach((e, i) => { e.style.opacity = t < L(32) + .3 ? 0 : .35 + .65 * pulseOn(t, L(32) + .3 + i * .5, 1.4); }); }, 1);
+
+// ================= 3 途中で落ちると1万円が消える（3D） =================
+V(35, v => {
+  const p = panel3d(v, "crash");
+  el(p, `<div class="p3cap" data-k="title" style="left:72px;top:112px;font-size:48px">③で引いたあと、④の前に落ちたら？</div>`);
+  el(p, p3tag("device", "t0", "スマホ")); el(p, p3tag("server", "t1", "送金サーバー")); el(p, p3tag("db", "t2", "データベース"));
+  el(p, `<div class="p3cap" data-k="b1" style="right:90px;top:250px;font-size:34px;background:#fff;padding:16px 30px;border-radius:16px;border:3px solid var(--line)">送る人<div data-k="b1v" style="font-size:56px">10,000円</div></div>`);
+  el(p, `<div class="p3cap" data-k="b2" style="right:90px;top:470px;font-size:34px;background:#fff;padding:16px 30px;border-radius:16px;border:3px solid var(--line)">受け取る人<div style="font-size:56px">0円</div></div>`);
+  el(p, `<div class="p3tag" data-k="s1" style="color:var(--blue)">① 残高を読む</div>`);
+  el(p, `<div class="p3tag" data-k="s3" style="color:var(--acc)">③ 1万円引く</div>`);
+  el(p, `<div class="p3tag bad" data-k="down" style="color:var(--acc);border-color:var(--acc)">落ちた</div>`);
+  el(p, `<div class="p3tag" data-k="s4" style="color:var(--gray)"><span class="strike">④ 受け取る人に足す</span><small>一度も実行されない</small></div>`);
+  el(p, `<div class="p3cap" data-k="sum" style="left:50%;transform:translateX(-50%);bottom:90px;font-size:44px;background:#fff;padding:18px 40px;border-radius:18px;border:4px solid var(--acc);white-space:nowrap">2人の合計 10,000円 → <span class="acc" style="font-size:64px">0円</span>　1万円が消えた</div>`);
+}, (v, t) => {
+  use3d(v);
+  const r = G3D.crash.draw(t, T3());
+  q(v, "title").style.opacity = seg(t, L(35), L(35) + .5);
+  [["t0", r.dev], ["t1", r.srv], ["t2", r.db]].forEach(([k, pos], i) => { tagAt(q(v, k), pos); q(v, k).style.opacity = seg(t, L(35) + .2 + i * .15, L(35) + .6 + i * .15); });
+  q(v, "b1").style.opacity = seg(t, L(36) + .1, L(36) + .5); q(v, "b2").style.opacity = seg(t, L(36) + .2, L(36) + .6);
+  const paid = t > r.tArrive + .1;
+  q(v, "b1v").textContent = paid ? "0円" : "10,000円"; q(v, "b1v").style.color = paid ? "var(--acc)" : "";
+  q(v, "b1").style.borderColor = paid && t < L(39) ? "var(--acc)" : "var(--line)";
+  tagAt(q(v, "s1"), r.mid, -60, 200); q(v, "s1").style.opacity = seg(t, L(36) + .3, L(36) + .6) * (1 - seg(t, L(37), L(37) + .3));
+  tagAt(q(v, "s3"), r.mid, -60, 200); q(v, "s3").style.opacity = seg(t, L(37) + .2, L(37) + .5) * (1 - seg(t, L(38) + .8, L(38) + 1.1));
+  tagAt(q(v, "down"), r.srv); q(v, "down").style.opacity = seg(t, L(38) + .4, L(38) + .8);
+  q(v, "t1").style.opacity *= 1 - seg(t, L(38) + .3, L(38) + .5);
+  tagAt(q(v, "s4"), r.mid, -60, 200); q(v, "s4").style.opacity = seg(t, L(38) + 1.1, L(38) + 1.5);
+  q(v, "sum").style.opacity = seg(t, L(40) + .1, L(40) + .6);
+  q(v, "b2").classList.toggle("hl", t > L(39) && t < L(41));
+}, 2);
+
+A(42, 2,
+  H("「めったに」とは言えない", { at: 42 }) +
+  T(160, 230, 1600, "混む時間 1秒に約1,200件 × 仮に1件 20ミリ秒", { at: "42@.3", fs: 46 }) +
+  T(160, 330, 1600, `≒ どの瞬間にも 約 <span class="acc" style="font-size:80px">24件</span> が処理の途中`, { at: 43, fs: 48 }) +
+  T(160, 470, 1600, "落ちた瞬間に途中だった送金は、全部が半端なまま", { at: 44, fs: 40, c: "var(--acc)" }) +
+  PC("db", 300, 600, { name: "データベース", w: 320, h: 270 }, { at: 46, cls: "dead" }) +
+  CL(700, 630, 660, 150, `送る人 0円${SM("書いたはずの値、残っている？")}`, { at: "46@.3", fs: 42, cls: "bad" }) +
+  TAG(1400, 620, "途中で止まる", { at: 47, bg: "var(--acc)", fs: 36 }) +
+  TAG(1400, 720, "書いたものが消える", { at: "47@.3", bg: "var(--acc)", fs: 36 }) +
+  T(1380, 820, 420, "→ 次の章で、一緒に直す", { at: "47@.6", fs: 32, c: "var(--gray)", al: "left" }));
+
+// ================= 4 1つのトランザクションで囲む =================
+A(48, 3,
+  H("ばらばらにしない方法は2つ", { at: 48 }) +
+  C(160, 260, 760, 360, `<div style="font-size:56px">A: アプリで後から直す</div>${SM("メモを残し、落ちたら続きか、元に戻す")}`, { at: 49, fs: 40 }) +
+  C(1000, 260, 760, 360, `<div style="font-size:56px">B: トランザクション</div>${SM("複数の書き込みを1つのまとまりとして、データベースに渡す")}`, { at: "49@.5", fs: 40 }));
+
+A(50, 3,
+  T(160, 120, 1600, "A: アプリで後から直す", { at: 50, fs: 52, al: "left" }) +
+  PC("server", 160, 300, { name: "送金サーバー", w: 300, h: 250 }, { at: 50, hl: "52", hc: "bad" }) +
+  T(560, 230, 600, "やることメモ", { at: 51, fs: 36, al: "left", c: "var(--gray)" }) +
+  CL(560, 290, 600, 110, "③ 送る人から引く", { at: "51@.2", fs: 38 }) +
+  CL(560, 420, 600, 110, "④ 受け取る人に足す", { at: "51@.3", fs: 38 }) +
+  CL(560, 550, 600, 110, "⑤ 履歴を書く", { at: "51@.4", fs: 38 }) +
+  OMARK(1060, 290, { at: "51@.7", m: "pop", fs: 90 }) +
+  TAG(600, 685, "ここで落ちた", { at: 52, bg: "var(--acc)", fs: 32 }) +
+  SV(AR("M 1180 480 L 1380 480", { at: "52@.35", col: "n" }) + AR("M 1180 350 L 1380 350", { at: "52@.55", col: "b" })) +
+  CL(1390, 420, 400, 120, "残りをやる（④⑤）", { at: "52@.35", fs: 34, bc: "var(--green)" }) +
+  CL(1390, 290, 400, 120, "済んだ分を戻す（③）", { at: "52@.55", fs: 34, bc: "var(--blue)" }) +
+  T(160, 820, 1600, "メモの書き方・続き・戻し方を、全部アプリで作る", { at: "52@.8", fs: 38, c: "var(--gray)" }));
+
+A(53, 3,
+  T(160, 120, 1600, "B: トランザクションでまとめる", { at: 53, fs: 52, al: "left" }) +
+  `<div class="frame" data-at="54" style="left:160px;top:240px;width:820px;height:640px"></div>` +
+  CL(200, 270, 740, 100, `<span class="mono green">BEGIN</span>`, { at: 55, fs: 40 }) +
+  CL(200, 390, 740, 100, "③ 送る人から引く", { at: "54@.3", fs: 38, hl: "58-9999", hc: "strike" }) +
+  CL(200, 510, 740, 100, "④ 受け取る人に足す", { at: "54@.45", fs: 38, hl: "58-9999", hc: "strike" }) +
+  CL(200, 630, 740, 100, "⑤ 履歴を書く", { at: "54@.6", fs: 38, hl: "58-9999", hc: "strike" }) +
+  CL(200, 750, 740, 100, `<span class="mono green">COMMIT</span>　で確定`, { at: "55@.3", fs: 40 }) +
+  TAG(1060, 270, "途中で何かあれば ROLLBACK（全部取り消し）", { at: "55@.6", bg: "var(--acc)", fs: 30 }) +
+  SRC(940, "出典: PostgreSQL 公式ドキュメント（チュートリアル「トランザクション」）。送金の例で説明している", { at: 56 }) +
+  XMARK(840, 470, { at: 58, m: "pop", fs: 140 }) +
+  BAL(1100, 420, "落ちたあとの送る人", "10,000円 のまま", { at: "58@.3", w: 620, h: 170, cls: "good" }) +
+  T(1060, 640, 700, "全部起きるか、何も起きないか", { at: "58@.6", fs: 44, c: "var(--green)" }));
+
+const CMP1 = {
+  cols: ["お金が消えないか", "途中の状態が見えるか", "作る手間"],
+  rows: ["A: アプリで直す", "B: トランザクション"],
+  cells: [[[`防げる${SM("メモと戻し方が正しければ")}`], [`見える${SM("引いたあと・足す前")}`], [`大きい${SM("メモ・続き・戻しを自作")}`]],
+          [["防げる", 0], ["見えない", 0], [`小さい${SM("BEGIN と COMMIT で囲む")}`, 0]]],
+};
+A(59, 3,
+  H("比べる軸を先に決める（最優先は正しさ）", { at: 59, fs: 50 }) +
+  CMPT(160, 230, [[CMP1.cols[0], 61, "62-63"], [CMP1.cols[1], "61@.3", "64-66"], [CMP1.cols[2], "61@.6", "67-68"]],
+    [[CMP1.rows[0], "59@.4"], [CMP1.rows[1], "59@.6"]],
+    [[[CMP1.cells[0][0][0], 63], [CMP1.cells[0][1][0], 65], [CMP1.cells[0][2][0], 68]],
+     [[CMP1.cells[1][0][0], "63@.2", 63], [CMP1.cells[1][1][0], 66, 66], [CMP1.cells[1][2][0], "68@.2", 68]]], { lw: 330, cw: 440, rh: 170 }) +
+  Qbig("送金なら、どちら？", { at: 69, y: 720, fs: 60 }) +
+  T(160, 830, 1600, "全部Bが上に見える……？", { at: 70, out: 71, fs: 40, c: "var(--gray)" }) +
+  T(160, 830, 1600, "正解は1つではない", { at: 71, fs: 40, c: "var(--gray)" }));
+
+A(72, 3,
+  SCALE(CMPT_ALL(72, 0, 0, CMP1.cols, CMP1.rows.map(r => [r]), CMP1.cells, { lw: 330, cw: 440, rh: 170 }), .42, 120, 140) +
+  ARCH({ at: 72, s: .5, dx: 900, dy: 110, green: [["1つのトランザクション", 74]] }) +
+  CL(120, 480, 820, 120, "データが1つのデータベース → B", { at: "72@.4", fs: 36, hl: "72-74", hc: "hlG" }) +
+  CL(980, 480, 820, 120, "別々のDB・サービスに分かれている → A", { at: 73, fs: 34 }) +
+  T(120, 640, 1700, "Bの弱点: 1つのデータベースの中でしか使えない", { at: 76, fs: 42, c: "var(--acc)" }) +
+  T(120, 740, 1700, "→ この弱点は、あとでもう一度出てくる", { at: "76@.6", fs: 34, c: "var(--gray)" }) +
+  T(120, 840, 1700, "Aなら、データベースの外にまたがる手順でも、続きや戻しができる", { at: 78, fs: 36, c: "var(--blue)" }));
+
+const ACID = [["A", "原子性", "81-82"], ["C", "一貫性", "84-88"], ["I", "独立性", "89-91"], ["D", "耐久性", "92-93"]];
+A(79, 3,
+  H("ACID: トランザクションが守る4つの性質", { at: 79, fs: 54 }) +
+  ACID.map(([k, n, hl], i) => C(160 + i * 410, 230, 380, 170, `<div style="font-size:72px;line-height:1">${k}</div>${n}`, { at: `80@${(.2 + i * .12).toFixed(2)}`, fs: 38, hl })).join("") +
+  SRC(420, "出典: Haerder と Reuter の論文（1983年）が、この4つを ACID と名付けた", { at: "80@.6", out: 81 }) +
+  C(160, 470, 1600, 140, "全部実行されるか、何も実行されないか", { at: 81, out: 83, fs: 48, cls: "good" }) +
+  T(160, 660, 1600, "＝ 途中で落ちても、1万円が消えない", { at: 82, out: 83, fs: 42 }) +
+  C(160, 470, 1600, 140, "ルールを守った状態 → ルールを守った状態", { at: 84, out: 87, fs: 48, cls: "good" }) +
+  CODE(560, 650, "CHECK (残高 >= 0)", { at: 85, out: 87 }) +
+  T(160, 820, 1600, "ルールを破る書き込み → データベースがエラーを返す", { at: 86, out: 87, fs: 38, c: "var(--acc)" }) +
+  CL(160, 480, 720, 170, `CAP の C${SM("コピーが1つしかないように見える")}`, { at: "87@.3", out: 89, fs: 44 }) +
+  T(880, 500, 160, "≠", { at: 88, out: 89, fs: 110, c: "var(--acc)" }) +
+  CL(1040, 480, 720, 170, `ACID の C${SM("ルールを守る")}`, { at: 88, out: 89, fs: 44 }) +
+  C(160, 470, 1600, 140, "途中の状態を、同時に動くほかのトランザクションから隠す", { at: 89, out: 92, fs: 42, cls: "good" }) +
+  T(160, 660, 1600, `隠し方には<span class="acc">強さの段階</span>がある → このあとの主役`, { at: 91, out: 92, fs: 44 }) +
+  C(160, 470, 1600, 140, "COMMIT が成功したら、機械が落ちても消えない", { at: 92, fs: 46, cls: "good" }));
+
+// 耐久性の仕組み（WAL）
+const WALN = 8;
+A(94, 3,
+  H("落ちても消えないのは、なぜ？", { at: 94 }) +
+  PC("server", 120, 300, { name: "データベースの<br>処理", w: 300, h: 260, fs: 32 }, { at: 94 }) +
+  T(520, 240, 900, "WAL（先行書き込みログ）＝ 先に書く記録", { at: 95, fs: 36, al: "left" }) +
+  [...Array(WALN)].map((_, i) => CELL(520 + i * 112, 310, 104, 120, `${i + 1}`, { at: `95@${(.3 + i * .08).toFixed(2)}`, fs: 34, st: "border-color:var(--acc);" })).join("") +
+  SV(AR("M 430 370 L 510 370", { at: "95@.3", col: "a" })) +
+  TAG(520, 460, "ディスクに書けたら → COMMIT完了", { at: 96, bg: "var(--green)", fs: 32 }) +
+  PC("db", 1520, 290, { name: "表の本体", w: 280, h: 260 }, { at: "96@.5" }) +
+  SV(AR("M 1430 370 L 1510 370", { at: "96@.6", dash: true })) +
+  T(1420, 570, 400, "あとで書く", { at: "96@.6", fs: 30, c: "var(--gray)" }) +
+  C(160, 640, 760, 150, `落ちたら、記録をもう一度実行${SM("表を追いつかせる")}`, { at: 97, fs: 38, bc: "var(--green)" }) +
+  C(1000, 640, 760, 150, `記録は前から順に書き足すだけ${SM("表のあちこちを書くより速い")}`, { at: 99, fs: 38, bc: "var(--blue)" }));
+
+A(100, 3,
+  H("もっと速く: 非同期コミット", { at: 100 }) +
+  TAG(160, 230, "設定: オン", { at: 101, bg: "var(--acc)", fs: 34 }) +
+  TAG(520, 230, "COMMIT完了 が先に返る", { at: "101@.3", bg: "var(--green)", fs: 34 }) +
+  [...Array(WALN)].map((_, i) => CELL(160 + i * 200, 340, 180, 130, `${i + 1}`, { at: `101@${(.4 + i * .05).toFixed(2)}`, fs: 36, st: "border-color:var(--acc);", ...(i >= 6 ? { hl: "102-9999", hc: "bad" } : {}) })).join("") +
+  T(160, 500, 1200, "ディスクへの書き込みは、後から", { at: "101@.6", fs: 34, c: "var(--gray)", al: "left" }) +
+  T(1360, 500, 400, "← 落ちると消える", { at: "102@.2", fs: 34, c: "var(--acc)", al: "left" }) +
+  C(160, 600, 1600, 130, "最近の取引が失われることがある（データは壊れず、矛盾もない）", { at: "102@.4", fs: 38, cls: "bad" }) +
+  C(160, 780, 1600, 130, "送金では使わない", { at: 104, fs: 50, cls: "good" }) +
+  SRC(940, "出典: PostgreSQL 公式ドキュメント（非同期コミット）。ATMが現金を出した記録の例", { at: "104@.3" }));
+
+// ================= 5 同時の2件で2万円が出ていく =================
+A(105, 4,
+  ARCH({ at: 105, s: .6, dx: 330, dy: 40, hlTab: "105-107", green: [["1つのトランザクション", 105]] }) +
+  T(160, 560, 1600, "トランザクションで囲めば、2万円も防げる？", { at: "105@.2", fs: 48 }) +
+  C(160, 700, 1600, 150, "防げない。囲んでいても起きる", { at: 106, fs: 56, cls: "bad" }));
+
+V(108, v => {
+  const p = panel3d(v, "race");
+  el(p, `<div class="p3cap" data-k="title" style="left:72px;top:112px;font-size:46px">2つの送金を、時間の順に並べる</div>`);
+  el(p, `<div class="p3tag" data-k="l0" style="color:var(--blue)">送金1（スマホ）</div>`);
+  el(p, `<div class="p3tag" data-k="l1" style="color:var(--pur)">送金2（タブレット）</div>`);
+  el(p, `<div class="p3tag" data-k="db">口座<small data-k="dbv">残高 10,000円</small></div>`);
+  [["read", "① 残高を読む"], ["check", "② 足りる？"], ["write", "③ 0円を書く"]].forEach(([k, s]) => el(p, `<div class="p3cap" data-k="st_${k}" style="font-size:30px;color:var(--gray);transform:translate(-50%,0);white-space:nowrap">${s}</div>`));
+  for (let j = 0; j < 2; j++) {
+    el(p, `<div class="p3tag" data-k="v${j}" style="color:var(--blue)">10,000</div>`);
+    el(p, `<div class="p3tag" data-k="ok${j}" style="color:var(--green);border-color:var(--green)">10,000 ≧ 10,000 → 足りる</div>`);
+    el(p, `<div class="p3tag" data-k="c${j}" style="color:var(--green);border-color:var(--green)">COMMIT</div>`);
+    el(p, `<div class="p3tag" data-k="f${j}" style="color:var(--acc);border-color:var(--acc)">友だち${j ? "②" : "①"}<small style="color:var(--acc)">+10,000円</small></div>`);
+  }
+  el(p, `<div class="p3tag" data-k="wait" style="color:var(--pur);border-color:var(--pur)">送金1が終わるまで待つ</div>`);
+  el(p, `<div class="p3cap" data-k="sum" style="left:50%;transform:translateX(-50%);bottom:80px;font-size:44px;background:#fff;padding:18px 40px;border-radius:18px;border:4px solid var(--acc);white-space:nowrap">残高は0円なのに、出ていったのは <span class="acc" style="font-size:64px">20,000円</span></div>`);
+}, (v, t) => {
+  use3d(v);
+  const r = G3D.race.draw(t, T3());
+  const sh = (k, a, b = Infinity, pos = null, dx = 0, dy = 0) => { const e = q(v, k); if (pos) tagAt(e, pos, dx, dy); e.style.opacity = seg(t, a, a + .4) * (1 - seg(t, b, b + .3)); };
+  sh("title", L(108));
+  sh("l0", L(108) + .2, Infinity, r.lane[0], 120, 10); sh("l1", L(108) + .35, Infinity, r.lane[1], 120, 10);
+  sh("db", L(108) + .1, Infinity, r.db);
+  const paid = t > r.tw1;
+  q(v, "dbv").textContent = paid ? "残高 0円" : "残高 10,000円"; q(v, "dbv").style.color = paid ? "var(--acc)" : "";
+  const st = { read: r.step("read")[1], check: r.step("check")[1], write: r.step("write")[1] };
+  sh("st_read", r.tr - .3, Infinity, st.read, 0, 70); sh("st_check", r.tc - .2, Infinity, st.check, 0, 70); sh("st_write", r.tw - .3, Infinity, st.write, 0, 70);
+  for (let j = 0; j < 2; j++) {
+    sh("v" + j, r.tr + 1.1, r.tc, r.mk[j]);
+    sh("ok" + j, r.tc + .5 + j * .2, r.tw - .3, r.mk[j]);
+    sh("c" + j, j ? r.tc2 : r.tc1, Infinity, r.mk[j]);
+    sh("f" + j, r.tp + j * .35 + 1.3, Infinity, r.fr[j]);
+  }
+  sh("wait", r.tw + 1.2, r.tw2 + .2, r.db, 240, 140);
+  sh("sum", L(114) + 2.2);
+  q(v, "db").classList.toggle("hl", t > r.tw1 && t < L(114));
+}, 4);
+
+A(115, 4,
+  H("この現象の名前は？", { at: 115, out: 116 }) +
+  H("更新の消失（ロストアップデート）", { at: 116, fs: 60 }) +
+  C(160, 240, 1600, 140, "片方の更新が、もう片方の上書きで消えてしまう", { at: 117, fs: 46, cls: "bad" }) +
+  SRC(400, "出典: Berenson ほかの論文（1995年）", { at: "117@.3" }) +
+  TAG(160, 500, "PostgreSQL の初期設定: Read Committed", { at: 119, bg: "var(--ink)", fs: 36 }) +
+  CL(160, 590, 1600, 120, `待ったあと、書く先は <span class="green">最新の版の行</span>`, { at: "119@.4", fs: 40 }) +
+  CL(160, 730, 1600, 120, `でも書く値は、アプリが計算済みの <span class="acc">0円</span> のまま`, { at: 120, fs: 40, cls: "bad" }) +
+  T(160, 880, 1600, "「読んで、判断して、書く」の間の割り込みは、この設定では防がない", { at: 122, fs: 38, c: "var(--gray)" }));
+
+V(123, v => {
+  v.innerHTML = Qbig("同じ口座に、同じ瞬間？", { at: 123, y: 160, fs: 80 }) +
+    `<div class="abs" data-at="123" style="left:160px;top:380px;width:1600px;height:280px;border:4px solid var(--line);border-radius:24px;background:#fff;overflow:hidden">` +
+    [...Array(28)].map((_, i) => `<div data-k="dot" style="position:absolute;width:30px;height:30px;border-radius:50%;background:var(--blue)"></div>`).join("") + `</div>` +
+    T(160, 700, 1600, "2台からの操作・自動の送り直しで重なる", { at: 124, fs: 42 }) +
+    T(160, 800, 1600, `混む時間は1秒に約1,200件 → <span class="acc">どこかで起きる前提</span>で作る`, { at: 125, fs: 42 });
+}, (v, t) => {
+  auto(v, t);
+  qa(v, "dot").forEach((e, i) => {
+    const per = 3.2, ph = ((t - L(123)) / per + (i * 0.618) % 1) % 1;
+    const lane = i % 7, x = ph * 1640 - 40, y = 30 + lane * 34;
+    const hit = i % 9 === 0 && t > L(124);
+    e.style.left = x + "px"; e.style.top = y + "px"; e.style.background = hit ? "var(--acc)" : "var(--blue)";
+  });
+}, 4);
+
+// ================= 6 分離レベルと4つの読み間違い =================
+const LEVELS = ["Read Uncommitted", "Read Committed", "Repeatable Read", "Serializable"];
+A(126, 5,
+  H("設定を変えれば、防げる？", { at: 126, out: 127 }) +
+  H("分離レベル: 独立性の強さを選ぶ設定", { at: 127 }) +
+  LEVELS.map((n, i) => C(160 + i * 400, 740 - i * 140, 380, 120, n, { at: `128@${(.2 + i * .15).toFixed(2)}`, fs: 34, c: i === 3 ? "var(--green)" : "" })).join("") +
+  SV(AR("M 200 990 L 1760 480", { at: "128@.8", col: "g", dash: true })) +
+  TAG(1280, 860, "SQLの標準で4段", { at: "128@.3", bg: "var(--gray)", fs: 30 }) +
+  CL(160, 230, 820, 150, `強いほど、待ち・やり直しが増えやすい${SM("正しさと速さの取引")}`, { at: 130, fs: 36, bc: "var(--acc)" }));
+
+const PHEN = ["ダーティリード", "ノンリピータブルリード", "ファントムリード", "直列化の異常"];
+A(131, 5,
+  H("段は、どの「読み間違い」を許すかで決まる", { at: 131, fs: 52 }) +
+  PHEN.map((n, i) => C(160 + i * 410, 330, 380, 140, n, { at: `131@${(.3 + i * .12).toFixed(2)}`, fs: 34 })).join("") +
+  T(160, 560, 1600, "1つずつ見る", { at: "131@.8", fs: 40, c: "var(--gray)" }));
+
+A(132, 5,
+  H("① ダーティリード: 確定していない書き込みを読む", { at: 132, fs: 48 }) +
+  CL(160, 260, 1000, 140, `送金1: 残高 10,000 → 0${SM("まだ COMMIT していない")}`, { at: 133, fs: 40, st: "border-color:#9CA3AF;color:var(--gray);" }) +
+  SV(AR("M 1170 330 L 1300 330", { at: "133@.5", col: "b" })) +
+  BAL(1320, 250, "別の人の画面", "残高 0円", { at: "133@.5", w: 440, h: 160, hl: "134-9999", hc: "bad" }) +
+  CL(160, 480, 1000, 140, `送金1が <span class="mono acc">ROLLBACK</span> → 残高は 10,000円 に戻る`, { at: 134, fs: 40 }) +
+  T(160, 680, 1600, "画面に出た0円は、一度も確定しなかった値", { at: "134@.5", fs: 44, c: "var(--acc)" }));
+
+A(135, 5,
+  H("② ノンリピータブルリード: 2回読むと値が変わる", { at: 135, fs: 48 }) +
+  C(160, 280, 480, 180, `1回目に読む${SM("同じ行")}<div style="font-size:56px" class="blue">10,000</div>`, { at: "136@.2", fs: 36 }) +
+  C(720, 280, 480, 180, `別の送金が<div class="green" style="font-size:48px">COMMIT</div>`, { at: "136@.45", fs: 36, st: "border-style:dashed;" }) +
+  C(1280, 280, 480, 180, `2回目に読む${SM("同じ行")}<div style="font-size:56px" class="acc">5,000</div>`, { at: "136@.7", fs: 36, cls: "bad" }) +
+  T(160, 560, 1600, "明細を作る途中で、1回目と2回目の数字が違ってしまう", { at: 137, fs: 42 }));
+
+A(138, 5,
+  H("③ ファントムリード: 探し直すと行が増える", { at: 138, fs: 48 }) +
+  C(160, 260, 520, 200, `「今日の送金」を数える<div style="font-size:64px" class="blue">3件</div>`, { at: "139@.2", fs: 34 }) +
+  C(720, 260, 480, 200, `1件追加して<div class="green" style="font-size:48px">COMMIT</div>`, { at: "139@.45", fs: 34, st: "border-style:dashed;" }) +
+  C(1240, 260, 520, 200, `もう一度数える<div style="font-size:64px" class="acc">4件</div>`, { at: "139@.7", fs: 34, cls: "bad" }) +
+  [0, 1, 2].map(i => CL(1240, 520 + i * 90, 520, 76, `送金 ${i + 1}`, { at: "139@.75", fs: 30 })).join("") +
+  CL(1240, 790, 520, 76, "送金 4（さっきはなかった）", { at: 140, fs: 30, st: "opacity:.55;border-style:dashed;border-color:var(--acc);" }) +
+  T(160, 600, 1000, "幽霊のように、1件増える", { at: "140@.3", fs: 46, c: "var(--acc)", al: "left" }));
+
+A(141, 5,
+  H("④ 直列化の異常", { at: 141 }) +
+  C(160, 280, 1600, 170, "全部成功したのに、1つずつ順番に実行した<br>どの順番の結果とも合わない", { at: 142, fs: 46, cls: "bad" }) +
+  T(160, 520, 1600, "例は、このあと（書き込みスキュー）", { at: "142@.6", fs: 40, c: "var(--gray)" }));
+
+// 分離レベルと現象の表（PostgreSQL 公式ドキュメントの表）。上の段ほど強い
+const ROWS4 = [["Serializable", ["起きない", "起きない", "起きない", "起きない"]],
+  ["Repeatable Read", ["起きない", "起きない", "起きうる", "起きうる"]],
+  ["Read Committed", ["起きない", "起きうる", "起きうる", "起きうる"]],
+  ["Read Uncommitted", ["起きうる", "起きうる", "起きうる", "起きうる"]]];
+function LEVTAB(o = {}) {
+  const x = 120, y = o.y ?? 200, lw = 380, cw = 345, hh = 110, rh = 110;
+  let h = "";
+  PHEN.forEach((n, c) => { h += CELL(x + lw + c * cw, y, cw, hh, n, { at: o.at ?? `143@${(.3 + c * .1).toFixed(2)}`, fs: 28, bg: "#F3F4F6" }); });
+  ROWS4.forEach(([n, vals], r) => {
+    h += CELL(x, y + hh + r * rh, lw, rh, n, { at: o.at ?? `143@${(.1 + r * .08).toFixed(2)}`, fs: 32, hl: o.hlRow && o.hlRow[r], hc: "hlB" });
+    vals.forEach((s, c) => { const ok = s === "起きない"; h += CELL(x + lw + c * cw, y + hh + r * rh, cw, rh, s, { at: o.at ?? `144@${(.1 + r * .2).toFixed(2)}`, fs: 34, c: ok ? "var(--green)" : "var(--acc)" }); });
+  });
+  // PostgreSQL では、標準より強い2か所
+  h += CELL(x + lw, y + hh + 3 * rh, cw, rh, `PostgreSQLでは<br>起きない`, { at: o.pgAt ?? 145, fs: 28, cls: "good" });
+  h += CELL(x + lw + 2 * cw, y + hh + rh, cw, rh, `PostgreSQLでは<br>起きない`, { at: o.pgAt ?? 146, fs: 28, cls: "good" });
+  return h;
+}
+A(143, 5,
+  LEVTAB() +
+  SRC(780, "出典: PostgreSQL 公式ドキュメント（トランザクションの分離）の表を日本語にしたもの", { at: "143@.5", out: 147 }) +
+  T(160, 790, 1600, "標準は「この段ではこれを防げ」という最低限の決まり → 強い分には構わない", { at: 148, out: 149, fs: 36 }) +
+  TAG(160, 800, "PostgreSQL の初期設定: Read Committed", { at: 150, out: 152, bg: "var(--blue)", fs: 34 }) +
+  TAG(1000, 800, "MySQL（InnoDB）: Repeatable Read", { at: "150@.5", out: 152, bg: "var(--blue)", fs: 34 }) +
+  T(160, 890, 1600, "使うデータベースの初期設定を確かめる", { at: 151, out: 152, fs: 34, c: "var(--gray)" }) +
+  T(160, 790, 1600, "この表の外にある異常", { at: 152, fs: 36, c: "var(--gray)" }) +
+  TAG(160, 860, "更新の消失", { at: 153, bg: "var(--acc)", fs: 36 }) +
+  TAG(500, 860, "書き込みスキュー", { at: "153@.3", bg: "var(--acc)", fs: 36 }) +
+  T(900, 860, 900, "標準の定義はあいまい（1995年の論文）", { at: 154, fs: 30, c: "var(--gray)", al: "left" }));
+
+A(155, 5,
+  H("PostgreSQL の Repeatable Read なら", { at: 155 }) +
+  CL(160, 240, 1600, 120, `<span class="blue">送金1</span>: 読む → 0円を書く → COMMIT`, { at: "156@.1", fs: 38 }) +
+  CL(160, 380, 1600, 120, `<span class="pur">送金2</span>: 読む（10,000）→ 同じ行に書こうとする`, { at: "156@.3", fs: 38 }) +
+  T(160, 520, 1600, "その行は、送金2が始めたあとに、送金1が変えた", { at: "156@.6", fs: 38, c: "var(--acc)" }) +
+  C(160, 610, 780, 150, `送金2はエラーで取り消し${SM("直列化の失敗")}`, { at: 157, fs: 40, cls: "bad" }) +
+  C(980, 610, 780, 150, "アプリが最初からやり直す", { at: "157@.6", fs: 40, bc: "var(--blue)" }) +
+  C(160, 810, 1600, 130, "読み直すと残高は0円 → 「足りない」と正しく断れる", { at: 159, fs: 42, cls: "good" }));
+
+A(160, 5,
+  H("「始めたときの値」を、どう見せている？", { at: 160, out: 161, fs: 52 }) +
+  H("MVCC（多版型同時実行制御）: 古い版を残しておく", { at: 161, fs: 50 }) +
+  C(260, 280, 700, 140, `版1: 10,000円${SM("送金2が見る")}`, { at: "161@.4", fs: 42, bc: "var(--pur)" }) +
+  C(330, 450, 700, 140, `版2: 0円${SM("送金1が書いた")}`, { at: "161@.7", fs: 42, bc: "var(--acc)" }) +
+  CL(1100, 300, 660, 150, `スナップショット${SM("ある時点の写真を見る")}`, { at: 162, fs: 42 }) +
+  SV(AR("M 160 700 L 1760 700", { at: 163, col: "b" }) + AR("M 1760 780 L 160 780", { at: "163@.2", col: "a" })) +
+  T(160, 640, 400, "読む", { at: 163, fs: 34, c: "var(--blue)", al: "left" }) +
+  T(1360, 800, 400, "書く", { at: "163@.2", fs: 34, c: "var(--acc)", al: "right" }) +
+  T(160, 860, 1600, "読むことが書くことを止めず、書くことが読むことを止めない", { at: "163@.4", fs: 42 }));
+
+A(164, 5,
+  H("Repeatable Read なら、全部解決？", { at: 164, out: 165 }) +
+  H("防げない異常: 書き込みスキュー", { at: 165 }) +
+  BAL(160, 220, "家族の口座X", "5,000円", { at: 166, out: "169@.3", w: 420 }) +
+  BAL(620, 220, "家族の口座Y", "5,000円", { at: 166, out: "169@.3", w: 420 }) +
+  BAL(160, 220, "家族の口座X", "−4,000円", { at: "169@.3", w: 420, cls: "bad" }) +
+  BAL(620, 220, "家族の口座Y", "−4,000円", { at: "169@.3", w: 420, cls: "bad" }) +
+  CL(1100, 220, 660, 140, `ルール${SM("XとYの合計をマイナスにしない")}`, { at: "166@.5", fs: 40, bc: "var(--green)" }) +
+  CL(160, 420, 1600, 110, `<span class="blue">送金1</span>: 合計10,000を見る → <b>Yから</b>9,000引く`, { at: 168, out: 172, fs: 36 }) +
+  CL(160, 550, 1600, 110, `<span class="pur">送金2</span>: 合計10,000を見る → <b>Xから</b>9,000引く`, { at: "168@.5", out: 172, fs: 36 }) +
+  T(160, 690, 1600, `書く行が別々 → ぶつからない → 両方成功、合計 <span class="acc" style="font-size:64px">−8,000円</span>`, { at: 169, out: 172, fs: 40 }) +
+  T(160, 810, 1600, "順番にやっていれば、2人目は合計1,000円を見て断ったはず", { at: 171, out: 172, fs: 36, c: "var(--gray)" }) +
+  CL(160, 420, 1600, 130, `CHECK 制約では書けない${SM("書き込むその行しか見られない")}`, { at: 172, fs: 40, cls: "bad" }) +
+  CL(160, 610, 1600, 150, `スナップショット分離${SM("読む瞬間と書く瞬間がずれる → 順番どおりと同じ結果になる保証がない")}`, { at: 174, fs: 40 }));
+
+// ================= 7 条件付きの1文で割り込みを防ぐ =================
+const OPT2 = [["A", "Serializable に上げる"], ["B", "先に鍵をかける（FOR UPDATE）"], ["C", "条件付きの1文で書く"]];
+A(175, 6,
+  H("割り込ませない方法は3つ", { at: 175 }) +
+  OPT2.map(([k, s], i) => CL(160, 260 + i * 200, 1600, 160, `<span style="font-size:64px;margin-right:30px">${k}</span>${s}`, { at: i < 2 ? `176@${(.25 + i * .4).toFixed(2)}` : 177, fs: 44 })).join(""));
+
+A(178, 6,
+  T(160, 120, 1600, "A: Serializable（いちばん上の段）", { at: 178, fs: 52, al: "left" }) +
+  CL(160, 240, 700, 110, `<span class="blue">T1</span>: X・Yを読む → Yに書く`, { at: 179, fs: 34 }) +
+  CL(160, 420, 700, 110, `<span class="pur">T2</span>: X・Yを読む → Xに書く`, { at: 179, fs: 34 }) +
+  SV(AR("M 870 300 C 980 300 980 470 870 470", { at: "179@.4", col: "a" }) + AR("M 870 460 C 1040 460 1040 290 870 290", { at: "179@.55", col: "a" })) +
+  CL(1100, 300, 660, 130, "順番に並べられない形", { at: "179@.6", fs: 38, bc: "var(--acc)" }) +
+  C(160, 590, 780, 140, `片方をエラーで取り消す${SM("エラーコード 40001")}`, { at: 180, fs: 40, cls: "bad" }) +
+  C(980, 590, 780, 140, `見張りの印は、待たせない${SM("代わりに、取り消されたらやり直す")}`, { at: 182, fs: 38, bc: "var(--blue)" }) +
+  T(160, 790, 1600, "スナップショット分離との性能の差", { at: 183, fs: 34, al: "left" }) +
+  `<div class="abs" data-at="183@.2" style="left:160px;top:850px;width:1300px;height:60px;border-radius:12px;background:#E5E7EB"><div style="position:absolute;right:0;top:0;bottom:0;width:7%;background:var(--acc);border-radius:0 12px 12px 0"></div></div>` +
+  T(1480, 845, 300, "7%未満", { at: "183@.3", fs: 48, c: "var(--acc)", al: "left" }) +
+  SRC(940, "出典: Ports と Grittner の論文（2012年）。PostgreSQL に入れた人たちのベンチマーク", { at: "183@.5" }));
+
+A(184, 6,
+  T(160, 120, 1600, "B: 先に鍵をかける", { at: 184, fs: 52, al: "left" }) +
+  CODE(160, 220, "SELECT 残高 FROM 口座\n WHERE 口座 = 送る人\n FOR UPDATE;", { at: 185, fs: 36 }) +
+  CL(1000, 220, 760, 120, `${LOCK(44, "var(--blue)")}&nbsp; 送金1が鍵をかけて読む`, { at: "185@.4", fs: 36 }) +
+  CL(1000, 360, 760, 120, `送金2は、鍵の前で待つ`, { at: "185@.7", fs: 36, c: "var(--pur)" }) +
+  C(160, 540, 1600, 150, "送金1の COMMIT で鍵が外れる → 送金2は最新の0円を読み、断る", { at: 186, out: 187, fs: 40, cls: "good" }) +
+  H("鍵の弱点: デッドロック", { at: 187, y: 520, fs: 48 }) +
+  CL(160, 640, 780, 120, `${LOCK(40, "var(--blue)")}&nbsp;送金1: Pを持ち、Qを待つ`, { at: 188, fs: 34 }) +
+  CL(980, 640, 780, 120, `${LOCK(40, "var(--pur)")}&nbsp;送金2: Qを持ち、Pを待つ`, { at: "188@.3", fs: 34 }) +
+  SV(AR("M 940 680 L 980 680", { at: "188@.5", col: "a" }) + AR("M 980 730 L 940 730", { at: "188@.5", col: "a" })) +
+  T(160, 800, 1600, "データベースが見つけて片方を取り消す → 防ぐには、鍵をかける順番をそろえる", { at: 189, fs: 36 }));
+
+A(190, 6,
+  T(160, 120, 1600, "C: 条件付きの1文で書く", { at: 190, fs: 52, al: "left" }) +
+  T(160, 220, 1600, "読む・計算する・書くを分けず、データベースの1文で", { at: 191, fs: 38, al: "left", c: "var(--gray)" }) +
+  CODE(160, 300, "UPDATE 口座\n   SET 残高 = 残高 - 10000\n WHERE 口座 = 送る人\n   AND 残高 >= 10000;", { at: 192, fs: 38 }) +
+  CL(1060, 300, 700, 120, `<span class="blue">送金1</span>の1文 → COMMIT`, { at: 194, fs: 36 }) +
+  CL(1060, 440, 700, 150, `<span class="pur">送金2</span>の1文: 待つ${SM("そのあと最新の行で条件を確かめ直す")}`, { at: "194@.4", fs: 36 }) +
+  C(160, 680, 1600, 130, "最新の残高は0円 → 条件に合わず 0行更新 → 「残高不足」", { at: 195, fs: 40, cls: "good" }) +
+  TAG(160, 850, "初期設定（Read Committed）のままで効く", { at: 196, bg: "var(--blue)", fs: 34 }) +
+  SRC(930, "出典: PostgreSQL 公式ドキュメント。Read Committed では、待ったあと WHERE を最新の行で確かめ直す", { at: 197 }));
+
+const CMP2 = {
+  cols: ["防げる範囲", "待ちとやり直し", "作る手間"],
+  rows: ["A: Serializable", "B: 先に鍵", "C: 条件付きの1文"],
+};
+const CMP2C = [
+  [[`広い${SM("行をまたぐルールも")}`, 201, 201], [`待たせない${SM("代わりに取り消し→やり直し")}`, 206], [`大きい${SM("やり直しの仕組みが全体に要る")}`, 208]],
+  [["鍵をかけた行だけ", 202], [`同じ行は順番待ち${SM("デッドロックの恐れ")}`, 205], [`中くらい${SM("鍵の順番を決める")}`, "208@.3"]],
+  [["1つの行の中の条件だけ", "202@.4"], [`いちばん少ない${SM("1文の間だけ")}`, 204, 204], ["小さい", 208, 208]],
+];
+A(198, 6,
+  H("比べる軸: 防げる範囲・待ちとやり直し・作る手間", { at: 198, fs: 48 }) +
+  CMPT(135, 210, [[CMP2.cols[0], "199@.3", "200-202"], [CMP2.cols[1], "199@.5", "203-206"], [CMP2.cols[2], "199@.7", "207-209"]],
+    CMP2.rows.map((r, i) => [r, `199@${(.1 + i * .1).toFixed(2)}`]), CMP2C, { lw: 330, cw: 440, rh: 150 }) +
+  SRC(760, "公式ドキュメント: Serializable を使うなら、エラー 40001 で最初からやり直す仕組みを用意する", { at: 209, out: 210 }) +
+  Qbig("残高を守るなら、どれ？", { at: 210, y: 780, fs: 60 }));
+
+A(213, 6,
+  SCALE(CMPT_ALL(213, 0, 0, CMP2.cols, CMP2.rows.map(r => [r]), CMP2C.map(r => r.map(c => [c[0], c[2] !== undefined ? 0 : undefined])), { lw: 330, cw: 440, rh: 150 }), .4, 120, 130) +
+  ARCH({ at: 213, s: .5, dx: 900, dy: 100, green: [["条件付きの1文", 215], ["CHECK（残高 ≧ 0）", "215@.4"]] }) +
+  CL(120, 480, 1680, 110, "1つの行の中で書けるルール → C", { at: "213@.4", out: 216, fs: 36, hl: "213-215", hc: "hlG" }) +
+  CL(120, 610, 1680, 110, "読んでから込み入った判断 → B　行をまたぎ、漏れが許されない → A", { at: 214, out: 216, fs: 34 }) +
+  C(120, 760, 1680, 120, "今回: 「残高はマイナスにならない」は1行のルール → C ＋ CHECK", { at: 215, out: 216, fs: 38, cls: "good" }) +
+  CL(120, 480, 1680, 120, `Cの弱点: 1行のルールしか守れない${SM("家族の口座のような、2つの行にまたがるルール")}`, { at: 216, fs: 36, cls: "bad" }) +
+  CL(120, 640, 1680, 110, "その処理だけ A にするか、B で2つの行に決まった順番で鍵", { at: 219, fs: 36 }) +
+  CL(120, 780, 1680, 110, "ルールが多くて見張りきれないなら A（見張りをデータベースに任せる）", { at: 221, fs: 34, bc: "var(--blue)" }));
+
+A(223, 6,
+  H("やり直すとき、2回送金されない？", { at: 223 }) +
+  C(160, 260, 1600, 150, "取り消されたトランザクションは何も残さない → 最初からやり直せば、二重にならない", { at: 224, fs: 38, cls: "good" }) +
+  C(160, 480, 1600, 150, `スマホからの送り直しまで考えるなら <span class="ktag" style="font-size:40px">冪等キー</span> を一緒に使う`, { at: 225, fs: 40 }) +
+  TAG(160, 690, "同じ名札の2回目は断る", { at: "225@.4", bg: "var(--gray)", fs: 32 }));
+
+// ================= 8 台が分かれると1つに囲めない =================
+A(226, 7,
+  H("データベースを10台に分けたら？", { at: 226 }) +
+  [...Array(10)].map((_, i) => PC("db", 110 + i * 172, 300, { name: `${i + 1}台目`, w: 160, h: 200, icon: 80, fs: 30 },
+    { at: `226@${(.3 + i * .04).toFixed(2)}`, hl: i === 2 ? "227-9999" : i === 6 ? "227-9999" : undefined, hc: i === 2 ? "hl" : "hlB" })).join("") +
+  TAG(390, 540, "送る人", { at: "227@.4", bg: "var(--acc)", fs: 34 }) +
+  TAG(1060, 540, "受け取る人", { at: "227@.5", bg: "var(--blue)", fs: 34 }) +
+  T(160, 680, 1600, "シャーディング（口座ごとに置き場所を分ける）", { at: 227, fs: 40, c: "var(--gray)" }));
+
+V(228, v => {
+  const p = panel3d(v, "shards");
+  el(p, `<div class="p3cap" data-k="title" style="left:72px;top:112px;font-size:46px">トランザクションは、1つのデータベースの中のもの</div>`);
+  el(p, `<div class="p3tag hl" data-k="d3">3台目<small>送る人</small></div>`);
+  el(p, `<div class="p3tag" data-k="d7" style="border-color:var(--blue)">7台目<small>受け取る人</small></div>`);
+  el(p, p3tag("server", "srv", "送金サーバー"));
+  el(p, `<div class="p3cap" data-k="one" style="right:72px;top:200px;font-size:36px;background:#fff;padding:14px 26px;border-radius:16px;border:3px solid var(--acc)">3台目と7台目を、1つの<br>BEGIN〜COMMIT で囲めない</div>`);
+  el(p, `<div class="p3tag" data-k="ok" style="color:var(--green);border-color:var(--green)">引く → COMMIT</div>`);
+  el(p, `<div class="p3tag bad" data-k="lost" style="color:var(--acc);border-color:var(--acc)">足す前に落ちた</div>`);
+  el(p, `<div class="p3cap" data-k="sum" style="left:50%;transform:translateX(-50%);bottom:80px;font-size:44px;background:#fff;padding:18px 40px;border-radius:18px;border:4px solid var(--acc);white-space:nowrap">また、<span class="acc">1万円が消える</span></div>`);
+}, (v, t) => {
+  use3d(v);
+  const r = G3D.shards.draw(t, T3());
+  const sh = (k, a, b = Infinity, pos = null, dx = 0, dy = 0) => { const e = q(v, k); if (pos) tagAt(e, pos, dx, dy); e.style.opacity = seg(t, a, a + .4) * (1 - seg(t, b, b + .3)); };
+  sh("title", L(228));
+  sh("d3", L(228) + .2, r.tCommit, r.db[2]); sh("d7", L(228) + .35, Infinity, r.db[6]);
+  sh("srv", L(228) + .5, r.tLost, r.srv);
+  sh("one", L(229) + .3, L(230));
+  sh("ok", r.tCommit + .1, Infinity, r.db[2]);
+  sh("lost", r.tLost + .1, Infinity, r.lost);
+  sh("sum", r.tLost + .9);
+  q(v, "d7").classList.toggle("hl", t > r.tLost + .5);
+}, 7);
+
+// ================= 9 サーガで小分けに確定する =================
+A(233, 8,
+  H("台をまたいでまとめる方法は2つ", { at: 233 }) +
+  C(160, 260, 760, 360, `<div style="font-size:56px">A: 2相コミット</div>${SM("調整役が、全部の台をそろえて確定させる")}`, { at: 234, fs: 40 }) +
+  C(1000, 260, 760, 360, `<div style="font-size:56px">B: サーガ</div>${SM("小さなトランザクションと、打ち消す処理の組")}`, { at: "234@.4", fs: 40 }));
+
+A(235, 8,
+  T(160, 110, 1600, "A: 2相コミット", { at: 235, fs: 52, al: "left" }) +
+  PC("server", 810, 170, { name: "調整役", w: 300, h: 240 }, { at: 235, hl: "243-9999", hc: "dead" }) +
+  PC("db", 260, 560, { name: "3台目", w: 300, h: 240 }, { at: "235@.3", hl: "239-9999", hc: "hlB" }) +
+  PC("db", 1360, 560, { name: "7台目", w: 300, h: 240 }, { at: "235@.3", hl: "239-9999", hc: "hlB" }) +
+  SV(AR("M 800 330 L 570 560", { at: 236, col: "b" }) + AR("M 1120 330 L 1350 560", { at: 236, col: "b" })) +
+  TAG(400, 410, "1回目: 準備できた？", { at: "236@.2", out: 237, bg: "var(--blue)", fs: 30 }) +
+  TAG(280, 820, "準備OK", { at: "236@.7", bg: "var(--blue)", fs: 30 }) + TAG(1380, 820, "準備OK", { at: "236@.75", bg: "var(--blue)", fs: 30 }) +
+  TAG(400, 410, "2回目: 確定して", { at: 237, out: 238, bg: "var(--green)", fs: 30 }) +
+  TAG(440, 500, "COMMIT", { at: "237@.4", out: 238, bg: "var(--green)", fs: 30 }) + TAG(1290, 500, "COMMIT", { at: "237@.4", out: 238, bg: "var(--green)", fs: 30 }) +
+  T(640, 620, 640, "1台でもだめなら、全部 ROLLBACK", { at: "237@.6", out: 238, fs: 30, c: "var(--acc)" }) +
+  T(640, 600, 640, `準備OK ＝ 変更を記録して、${LOCK(36)} 鍵を持ったまま待つ`, { at: 239, out: 242, fs: 32 }) +
+  CODE(640, 720, "PREPARE TRANSACTION", { at: 240, out: 242, fs: 34 }) +
+  T(640, 840, 640, "準備した状態は、落ちても残る", { at: 241, out: 242, fs: 32, c: "var(--gray)" }) +
+  XMARK(1110, 140, { at: 243, m: "pop", fs: 130 }) +
+  T(640, 600, 640, "調整役が落ちると、確定も取り消しもできず待ち続ける", { at: "243@.4", fs: 32, c: "var(--acc)" }) +
+  `<div class="abs" data-at="244" style="left:620px;top:700px;width:680px;height:90px">${[...Array(12)].map((_, i) => `<div style="position:absolute;left:${i * 56}px;top:22px;width:44px;height:44px;border-radius:50%;background:var(--blue);opacity:.8"></div>`).join("")}</div>` +
+  T(640, 800, 640, "後ろに送金の列がたまる", { at: "244@.3", fs: 30, c: "var(--gray)" }) +
+  SRC(940, "出典: Gray と Lamport の論文（2004年）。調整役が落ちると止まる、と指摘", { at: 243 }));
+
+A(245, 8,
+  T(160, 110, 1600, "B: サーガ", { at: 245, fs: 52, al: "left" }) +
+  SRC(190, "出典: Garcia-Molina と Salem の論文（1987年）が名付けた", { at: 246, st: "text-align:left;" }) +
+  C(160, 300, 700, 170, `T1: 3台目で引く${SM("その場で COMMIT")}`, { at: "246@.4", fs: 40, cls: "good" }) +
+  SV(AR("M 870 385 L 1040 385", { at: 247 })) +
+  C(1060, 300, 700, 170, `T2: 7台目で足す${SM("その場で COMMIT")}`, { at: "247@.2", fs: 40, hl: "248-9999", hc: "bad" }) +
+  XMARK(1640, 260, { at: 248, m: "pop", fs: 110 }) +
+  SV(AR("M 1060 560 Q 860 640 520 560", { at: "248@.3", col: "b" })) +
+  C(160, 620, 1000, 150, `C1: 3台目に1万円を戻す${SM("補償トランザクション（打ち消す処理）")}`, { at: "248@.4", fs: 40, bc: "var(--blue)" }) +
+  TAG(1220, 680, "＝ さっき選ばなかったA（アプリで後から直す）", { at: 249, bg: "var(--gray)", fs: 32 }) +
+  T(160, 840, 1600, "1つのデータベースでは選ばなかった案が、ここで出番", { at: 250, fs: 40, c: "var(--green)" }));
+
+const CMP3 = { cols: ["途中の状態が見えるか", "一部が止まったとき", "作る手間"], rows: ["A: 2相コミット", "B: サーガ"] };
+const CMP3C = [
+  [["見えない", 254, 254], [`止まる${SM("調整役が落ちると鍵を持ったまま")}`, 257], [`小さめ${SM("調整役は既製品に任せる")}`, 260, 260]],
+  [[`見える${SM("引かれたのに届いていない時間")}`, 255], [`止まらない${SM("鍵を持って待ち合わない")}`, 258, 258], [`大きい${SM("打ち消す処理・冪等なやり直し")}`, 261]],
+];
+A(251, 8,
+  H("比べる軸: 途中が見えるか・止まったとき・作る手間", { at: 251, fs: 46 }) +
+  CMPT(160, 230, [[CMP3.cols[0], 252, "253-255"], [CMP3.cols[1], "252@.3", "256-258"], [CMP3.cols[2], "252@.6", "259-261"]],
+    [[CMP3.rows[0], "251@.4"], [CMP3.rows[1], "251@.6"]], CMP3C, { lw: 330, cw: 440, rh: 170 }) +
+  T(160, 690, 1600, "サーガには、独立性（I）がない", { at: "255@.5", out: 256, fs: 38, c: "var(--acc)" }) +
+  Qbig("止めない？ 途中を見せない？", { at: 262, y: 720, fs: 60 }) +
+  T(160, 830, 1600, "途中が見えないAが安心……？", { at: 263, fs: 40, c: "var(--gray)" }));
+
+A(265, 8,
+  SCALE(CMPT_ALL(265, 0, 0, CMP3.cols, CMP3.rows.map(r => [r]), CMP3C.map(r => r.map(c => [c[0], c[2] !== undefined ? 0 : undefined])), { lw: 330, cw: 440, rh: 170 }), .42, 120, 130) +
+  CL(120, 440, 1680, 120, "同じ会社の少数のDBで、途中を見せたくない → A", { at: 265, fs: 36 }) +
+  CL(120, 580, 1680, 120, "サービスごとにDB、止まりにくさが大事 → B", { at: 266, fs: 36 }) +
+  C(120, 740, 1680, 150, `今回は B（サーガ）${SM("1秒約1,200件の送金を、調整役1つの故障で止めたくない")}`, { at: 267, fs: 44, cls: "good" }));
+
+A(268, 8,
+  H("サーガの弱点を、手当てする", { at: 268 }) +
+  BAL(160, 230, "送る人（3台目）", "0円", { at: 269, w: 460, h: 160 }) +
+  TAG(660, 280, "送金中", { at: "269@.3", bg: "var(--acc)", fs: 44 }) +
+  T(880, 270, 880, "画面にも「送金中」と出して、途中だと分かるように", { at: "269@.5", fs: 34, al: "left" }) +
+  C(160, 480, 480, 170, `打ち消せる手順${SM("引く")}`, { at: 271, fs: 40, bc: "var(--blue)" }) +
+  SV(AR("M 650 565 L 730 565", { at: "271@.3" }) + AR("M 1190 565 L 1270 565", { at: "271@.5" })) +
+  C(740, 480, 440, 170, "戻れない点", { at: "271@.3", fs: 40, bc: "var(--ink)" }) +
+  C(1280, 480, 480, 170, `やり直せる手順${SM("足す")}`, { at: "271@.5", fs: 40, bc: "var(--green)" }) +
+  T(160, 720, 1600, "引くのが先、足すのが後", { at: 272, fs: 44 }) +
+  T(1280, 670, 480, `<span class="ktag">冪等キー</span>で送り直す`, { at: "272@.5", fs: 30 }));
+
+A(275, 8,
+  H("CAP定理の回とつながる", { at: 275 }) +
+  C(160, 280, 760, 300, `<div style="font-size:48px">2相コミット</div>${SM("止まってでも、正しさを取る")}`, { at: 276, fs: 40, bc: "var(--blue)" }) +
+  C(1000, 280, 760, 300, `<div style="font-size:48px">サーガ</div>${SM("少しの間ずれても、止まらない")}`, { at: "276@.4", fs: 40, bc: "var(--green)" }) +
+  TAG(160, 640, "CAP定理の回", { at: "276@.6", bg: "var(--gray)", fs: 32 }));
+
+// ================= 10 送金の設計を面接で答える =================
+const POINTS = [["お金が消えないのが最優先。混む時間 1秒約1,200件", 278], ["引く・足す・履歴を1つのトランザクションに", 279],
+  ["同時の送金は、条件付きの1文 ＋ CHECK", "279@.55"], ["台が分かれたらサーガ（送金中の印・冪等キー）", 280]];
+A(277, 99,
+  C(160, 160, 1600, 150, "質問: 送金の仕組みを設計してください", { at: 277, fs: 46, bc: "var(--ink)" }) +
+  POINTS.map(([s, a], i) => CL(160 + (i % 2) * 820, 380 + Math.floor(i / 2) * 220, 780, 180, `<span class="blue" style="margin-right:14px">${i + 1}</span>${s}`, { at: a, fs: 34 })).join(""));
+
+A(281, 99,
+  C(160, 160, 1600, 140, "次の質問: 分離レベルの違いを説明してください", { at: 281, fs: 44, bc: "var(--ink)" }) +
+  C(160, 360, 1600, 160, `どの読み間違いを許すかの違い${SM("上の段ほど防げるが、待ち・やり直しが増える")}`, { at: 282, fs: 46, cls: "good" }) +
+  CL(160, 580, 1600, 120, "初期設定: PostgreSQL は Read Committed、MySQL は Repeatable Read", { at: 283, fs: 36 }) +
+  CL(160, 730, 1600, 120, "更新の消失・書き込みスキューは、4つとは別に考える", { at: 284, fs: 36 }));
+
+A(285, 99,
+  C(160, 200, 1600, 140, "もう1つ: 全部 Serializable にすれば済みませんか？", { at: 285, fs: 44, bc: "var(--ink)" }) +
+  C(160, 420, 1600, 160, `正しさは簡単。でも、やり直す仕組みがアプリ全体に要る`, { at: 286, fs: 42, cls: "good" }) +
+  CL(160, 640, 1600, 120, "1行のルールは条件付きの1文、込み入ったところは Serializable", { at: 287, fs: 36 }));
+
+// ================= 11 割り込ませない範囲を選ぶ =================
+A(288, -1,
+  H("2万円送れるのは「読んでから書く」間の割り込み", { at: 288, fs: 52 }) +
+  ARCH({ at: 288, s: .62, dx: 330, dy: 70, dbName: "データベース（10台）", green: [["1つのトランザクション", "288@.5"], ["条件付きの1文 ＋ CHECK", "288@.6"], ["サーガ（送金中・冪等キー）", "288@.7"]] }) +
+  T(160, 620, 1600, "囲むだけでは足りない → どこまで割り込ませないかを選ぶ", { at: 289, fs: 40 }) +
+  CL(160, 720, 500, 110, "① まとめ方: A / B", { at: 291, fs: 34, hl: "291", hc: "hlG" }) +
+  CL(710, 720, 500, 110, "② 割り込み: A / B / C", { at: "291@.15", fs: 34, hl: "291", hc: "hlG" }) +
+  CL(1260, 720, 500, 110, "③ 台をまたぐ: 2相 / サーガ", { at: "291@.3", fs: 34, hl: "291", hc: "hlG" }) +
+  C(160, 870, 1600, 130, "要件が変われば、選ぶ案も変わる", { at: "291@.5", fs: 56, bc: "var(--blue)" }));
+
+// ---------- 初期化 ----------
+function init(data) {
+  D = data;
+  const root = document.getElementById("views");
+  VIEWS.sort((a, b) => a.from - b.from);
+  VIEWS.forEach((w, i) => { w.el = el(root, `<div class="view"></div>`); w.build(w.el); w.next = VIEWS[i + 1] ? VIEWS[i + 1].from : null; });
+  // .center（横並びのflex）の直下に<br>があると、行が横に並んでしまう。中身を1つのdivに包んで普通の改行にする
+  document.querySelectorAll("#views .center").forEach(e => {
+    if ([...e.childNodes].some(n => n.nodeName === "BR")) { const w = document.createElement("div"); while (e.firstChild) w.appendChild(e.firstChild); e.appendChild(w); }
+  });
+  return VIEWS.length;
+}
+
+// ---------- 2Dの場面を画面いっぱいに広げる ----------
+// 字幕を出さないので、ヘッダーの下〜画面の下端まで使える。場面ごとに「実際に見えている中身の範囲」を測り、
+// その範囲が FIT の枠に収まる最大の倍率で拡大して、枠の中央に置く（場面ごとに座標を手で直さなくて済む）
+const FIT = { x0: 72, x1: 1848, y0: 116, y1: 1036, max: 1.45 };
+function visibleOpacity(e, root) { let o = 1; for (let n = e; n && n !== root; n = n.parentNode) { if (n.nodeType !== 1) continue; const cs = getComputedStyle(n); if (cs.display === "none" || cs.visibility === "hidden") return 0; o *= +cs.opacity; } return o; }
+function visibleBox(v) {
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  const add = (r, m = 0) => { if (r.width < 1 && r.height < 1) return; b.x0 = Math.min(b.x0, r.left - m); b.y0 = Math.min(b.y0, r.top - m); b.x1 = Math.max(b.x1, r.right + m); b.y1 = Math.max(b.y1, r.bottom + m); };
+  // SVGの図形（線の太さは含まれないので少し余白を足す）
+  v.querySelectorAll("path,circle,ellipse,rect,line,polyline,polygon,text,image").forEach(e => { if (visibleOpacity(e, v) > .05) add(e.getBoundingClientRect(), 8); });
+  // HTMLの文字（要素の箱ではなく、文字そのものの範囲）
+  const w = document.createTreeWalker(v, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode());) { if (!n.textContent.trim() || n.parentNode.closest("svg")) continue; if (visibleOpacity(n.parentNode, v) <= .05) continue; const r = document.createRange(); r.selectNodeContents(n); [...r.getClientRects()].forEach(x => add(x)); }
+  // 枠線や背景のあるHTMLの箱（カードなど）
+  v.querySelectorAll("*").forEach(e => { if (e.closest("svg")) return; const cs = getComputedStyle(e); const deco = parseFloat(cs.borderTopWidth) > 0 || (cs.backgroundColor !== "rgba(0, 0, 0, 0)" && cs.backgroundColor !== "transparent") || cs.backgroundImage !== "none"; if (deco && visibleOpacity(e, v) > .05) add(e.getBoundingClientRect(), parseFloat(cs.boxShadow.match(/(\d+)px\s+[^,]*$/)?.[1] || 0)); });
+  return b;
+}
+function fitView(w) {
+  if (w.fit !== undefined) return;
+  w.fit = null;
+  if (w.el.querySelector(".panel3d")) return;          // 3Dはパネル自体が全面なので拡大しない
+  const v = w.el, s = w.from === 0 ? 0 : L(w.from), n = w.next === null ? E(D.E.length - 1) + 1.5 : L(w.next);
+  v.style.transform = ""; v.style.display = "block";
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  const keep = CUR;
+  for (let k = 0; k <= 16; k++) { const t = lerp(s + .35, n - .05, k / 16); CUR = lastLineBefore(t); w.draw(v, t); const x = visibleBox(v); b.x0 = Math.min(b.x0, x.x0); b.y0 = Math.min(b.y0, x.y0); b.x1 = Math.max(b.x1, x.x1); b.y1 = Math.max(b.y1, x.y1); }
+  CUR = keep;
+  if (!isFinite(b.x0)) return;
+  const k = Math.min((FIT.x1 - FIT.x0) / (b.x1 - b.x0), (FIT.y1 - FIT.y0) / (b.y1 - b.y0), FIT.max);
+  const tx = (FIT.x0 + FIT.x1) / 2 - k * (b.x0 + b.x1) / 2, ty = (FIT.y0 + FIT.y1) / 2 - k * (b.y0 + b.y1) / 2;
+  w.fit = { k, tx, ty, box: b };
+  v.style.transformOrigin = "0 0"; v.style.transform = `translate(${tx}px, ${ty}px) scale(${k})`;
+}
+
+// 時刻 t に話している（または直前に話した）セリフの番号
+function lastLineBefore(t) { let idx = -1; D.L.forEach((s, i) => { if (s <= t + 1e-6) idx = i; }); return idx; }
+
+// ---------- 1コマ描く ----------
+function setT(t) {
+  CUR = lastLineBefore(t);
+  let crumb = -1, dark = false;
+  for (const w of VIEWS) {
+    const s = w.from === 0 ? -1 : L(w.from), n = w.next === null ? Infinity : L(w.next);
+    const fadeIn = w.from === 0 ? seg(t, 0, .6) : seg(t, s - .05, s + .3);
+    const fadeOut = n === Infinity ? 0 : seg(t, n - .05, n + .3);   // 最後の画面は消さない（Infinity-Infinity=NaN になるのを避ける）
+    const op = fadeIn * (1 - fadeOut);
+    const on = op > 0.001;
+    if (on) fitView(w);
+    w.el.style.opacity = op; w.el.style.display = on ? "block" : "none";
+    if (on) w.draw(w.el, t);
+    if (t >= s && t < n) { crumb = w.crumb; dark = !!w.el.querySelector(".panel3d.dark"); }
+  }
+  document.body.classList.toggle("dark", dark);
+  const cr = document.getElementById("crumb");
+  cr.style.opacity = crumb >= 0 ? 1 : 0;
+  // crumb 99 は「全部の章を点灯」（面接の練習は、全章の答えをまとめて使うため）
+  [...cr.children].forEach((s, i) => s.classList.toggle("on", crumb === 99 || i === crumb));
+
+  // 字幕（#sub は display:none で出していない。出したくなったら CSS の display:none を外す）
+  const i = lastLineBefore(t), sub = document.getElementById("sub");
+  if (i < 0 || t > D.E[D.E.length - 1] + .6) { sub.style.opacity = 0; return; }
+  sub.style.opacity = 1;
+  const who = D.who[i], color = SPEAKER_COLOR[who] || "var(--gray)";
+  sub.querySelector(".name").textContent = D.names[who] || who;
+  sub.querySelector(".name").style.background = color;
+  sub.style.borderColor = color;
+  sub.querySelector(".text").textContent = D.texts[i];
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><link rel="stylesheet" href="common.css"></head><body>
+<!-- A: 冒頭の問いそのまま。残高1万円の口座から、1万円の送金が2本同時に出ていく -->
+<svg class="abs" style="left:0;top:0" width="1280" height="720">
+  <rect x="0" y="600" width="1280" height="120" fill="#E9EDF3"/>
+  <defs><marker id="h" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#E4572E"/></marker></defs>
+  <rect x="820" y="250" width="250" height="150" rx="22" fill="#fff" stroke="#1F2937" stroke-width="8"/>
+  <path d="M1080 290 L1220 200" stroke="#E4572E" stroke-width="14" marker-end="url(#h)"/>
+  <path d="M1080 360 L1220 450" stroke="#E4572E" stroke-width="14" marker-end="url(#h)"/>
+</svg>
+<div class="abs t" style="left:820px;top:268px;width:250px;text-align:center;font-size:40px;color:#6B7280">残高</div>
+<div class="abs t" style="left:820px;top:318px;width:250px;text-align:center;font-size:58px">1万円</div>
+<div class="abs t acc" style="left:1110px;top:120px;font-size:46px">−1万円</div>
+<div class="abs t acc" style="left:1110px;top:470px;font-size:46px">−1万円</div>
+<div class="abs" style="left:56px;top:34px"><span class="tag">システムデザイン</span></div>
+<div class="abs t stroke" style="left:56px;top:150px;font-size:100px">残高1万円で</div>
+<div class="abs t stroke" style="left:50px;top:290px;font-size:104px"><span class="acc">2万円</span>送れる？</div>
+<div class="abs t stroke" style="left:56px;top:450px;font-size:64px">同時に押すと起きること</div>
+<div class="abs" style="left:60px;top:604px"><span class="tag navy">トランザクションと分離レベル</span></div>
+</body></html>

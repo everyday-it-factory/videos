@@ -1,0 +1,75 @@
+# 動画022 投稿用テキスト
+
+<!-- 状態: タイトルとサムネイルは決定（2026-12-18 タイトル1とサムネイル案Fを選んだ）。目次の章名は2026-12-19に短い要約へ変えた。時刻はD組の声で作り直した音声（2026-12-19 align、25分48秒）に合わせた。BGM はなし（シリーズの series.json が null）なので、クレジットに曲は書かない -->
+
+## タイトル（決定）
+
+```
+残高1万円で2万円送れてしまう？ トランザクション・ACID・分離レベルを送金で図解【システムデザイン面接】
+```
+
+（2026-12-18 決定。冒頭の問いをそのままタイトルにした形。ほかの案：「「分離レベルの違いを説明してください」に答えられる？ 送金の二重払いで学ぶトランザクションとACID【システムデザイン面接】」「トランザクションで囲んでも防げない？ 残高マイナスが起きる理由と、2相コミット・サーガまで【システムデザイン面接】」「トランザクションとは？ 残高1万円で2万円送れてしまう理由とACID・分離レベル【システムデザイン面接】」）
+
+## サムネイル（決定：案F）
+
+thumb_draft/f.html。上に大きな「システムデザイン」の札と特大の「トランザクション」。左に「残高1万円なのに 2万円送れた!?」（「2万円」を赤で大きく）と「同時に2回押すと…」の札、右に残高1万円の箱から友だち2人へ「+1万円」の赤い矢印が2本。タイトルの問いと絵がそろう。1280×720 の PNG。
+PNG は git に入れない（.gitignore 済み。HTML から作り直せるため）。コミットメッセージに [thumb] と書いて thumb_draft/ を push すると、preview-video が書き出して下書きリリース「video-022-transaction」に 022-transaction-thumb-f.png として添付する（これがそのまま確定版）。
+選ばなかった案: A〜C（2語が小さい）、D・E（2語を大きくしたが引きと図が弱い）、G（途中で落ちて1万円が消える。第3章の怖さだが、タイトルの問いと向きが違う）、H（面接で言える？と分離レベルの階段。引きが弱め）
+
+## 概要欄
+
+```
+残高1万円の口座から、スマホとタブレットで同時に1万円ずつ送金したら、2万円送れてしまうことはあるでしょうか？
+「送金の仕組みを設計してください」のようなお題で必ず聞かれるのが、トランザクション、ACID、分離レベルです。この動画では、システムデザイン面接で設計を答える順番に沿って、送金の仕組みを組み立てます。
+途中でサーバーが落ちたら？ 同時に2つ来たら？ データベースが分かれたら？ の3つの場面で、それぞれ案を比べて防ぎ方を選びます。
+BEGIN と COMMIT、ACID の4つの性質、先に書く記録（WAL）と非同期コミット、更新の消失、4つの分離レベルと読み間違い、MVCC、書き込みスキュー、Serializable・先に鍵をかける・条件付きの1文の比べ方、デッドロック、2相コミットとサーガまで、質問と答えの形で解説します。
+
+▼ 目次
+0:00 残高1万円で2万円送れる？
+0:40 送金は1秒に約1,200件
+1:55 データベース1つで組む
+3:00 途中で落ちると1万円が消える
+4:08 1つのトランザクションで囲む
+8:59 同時の2件で2万円が出ていく
+10:58 分離レベルと4つの読み間違い
+15:19 条件付きの1文で割り込みを防ぐ
+19:48 台が分かれると1つに囲めない
+20:24 サーガで小分けに確定する
+24:10 送金の設計を面接で答える
+25:26 割り込ませない範囲を選ぶ
+
+▼ 参考
+・PostgreSQL 公式ドキュメント「Transactions」（チュートリアル）
+  https://www.postgresql.org/docs/18/tutorial-transactions.html
+・PostgreSQL 公式ドキュメント「Transaction Isolation」
+  https://www.postgresql.org/docs/current/transaction-iso.html
+・PostgreSQL 公式ドキュメント「MVCC Introduction」
+  https://www.postgresql.org/docs/18/mvcc-intro.html
+・PostgreSQL 公式ドキュメント「Write-Ahead Logging (WAL)」
+  https://www.postgresql.org/docs/18/wal-intro.html
+・PostgreSQL 公式ドキュメント「Asynchronous Commit」
+  https://www.postgresql.org/docs/current/wal-async-commit.html
+・PostgreSQL 公式ドキュメント「Explicit Locking」
+  https://www.postgresql.org/docs/current/explicit-locking.html
+・PostgreSQL 公式ドキュメント「Constraints」
+  https://www.postgresql.org/docs/18/ddl-constraints.html
+・PostgreSQL 公式ドキュメント「Two-Phase Transactions」「PREPARE TRANSACTION」
+  https://www.postgresql.org/docs/19/two-phase.html
+  https://www.postgresql.org/docs/19/sql-prepare-transaction.html
+・MySQL 8.4 Reference Manual「Transaction Isolation Levels」
+  https://dev.mysql.com/doc/refman/8.4/en/innodb-transaction-isolation-levels.html
+・Theo Haerder, Andreas Reuter「Principles of Transaction-Oriented Database Recovery」（ACM Computing Surveys、1983年）
+  https://pages.cs.wisc.edu/~nil/764/Trans/17_p287-haerder.pdf
+・Hal Berenson ほか「A Critique of ANSI SQL Isolation Levels」（SIGMOD 1995）
+  https://arxiv.org/pdf/cs/0701157
+・Dan R. K. Ports, Kevin Grittner「Serializable Snapshot Isolation in PostgreSQL」（VLDB 2012）
+  https://arxiv.org/abs/1208.4179
+・Jim Gray, Leslie Lamport「Consensus on Transaction Commit」（2004年）
+  https://arxiv.org/abs/cs/0408036
+・Hector Garcia-Molina, Kenneth Salem「Sagas」（1987年）
+  https://www.cs.princeton.edu/research/techreps/598
+・Microsoft Azure アーキテクチャ センター「Saga distributed transactions pattern」
+  https://learn.microsoft.com/en-us/azure/architecture/patterns/saga
+※ 送金1日2,000万件、混む時間は平均の5倍、1件の処理20ミリ秒、などの数は説明のための仮定です。
+※ 「2万円送れてしまう」は、PostgreSQL の初期設定（Read Committed）で、アプリが読んだ残高から計算した値を書く作りの場合の話です。どの製品・どの作りでも同じとは限りません。
+```
