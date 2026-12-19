@@ -1,11 +1,11 @@
-"""サムネイル案（a/b/c.html）を PNG に書き出し、幅320pxの縮小版を並べた一覧（small.png）と、原寸を縦に並べた一覧（all.png）も作る。"""
+"""サムネイル案（a〜e.html）を PNG に書き出し、幅320pxの縮小版を並べた一覧（small.png）と、原寸を縦に並べた一覧（all.png）も作る。"""
 from pathlib import Path
 from PIL import Image
 from playwright.sync_api import sync_playwright
 
 HERE = Path(__file__).resolve().parent
 import sys
-names = sys.argv[1:] or ["a", "b", "c"]
+names = sys.argv[1:] or ["a", "b", "c", "d", "e"]
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path="/usr/bin/google-chrome")
     page = b.new_page(viewport={"width": 1280, "height": 720})
