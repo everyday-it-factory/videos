@@ -124,7 +124,7 @@ const p3tag = (type, k, name, sub = "") => `<div class="p3tag" data-k="${k}"><i 
 // 3Dの上に重ねるラベル。pos は toPanel() の結果（パネル内の座標）
 function tagAt(e, pos, dx = 0, dy = 0) { e.style.left = (pos.x + dx) + "px"; e.style.top = (pos.y + dy) + "px"; }
 
-// ===== この回の画面 =====
+// ===== この回の画面（APIとは？） =====
 // 小道具: 出す時刻の書き方 at(spec) … 数 n → L(n)+.15、"n@f" → P(n,f)、"e n" → E(n)
 const at = spec => typeof spec === "number" ? L(spec) + .15 : spec.startsWith("e") ? E(+spec.slice(1)) : P(+spec.split("@")[0], +spec.split("@")[1]);
 // 部品を並べた画面: items = [[data-k, 出す時刻, "show"|"pop"], ...]、hls = [[data-k, 光り始め, 光り終わり(省略で最後まで)], ...]
