@@ -13,6 +13,7 @@ const pulse = (t, at, w = .5) => Math.max(0, 1 - Math.abs(t - at) / w);
 
 const rr = (() => {
   const S = isoStage({ center: [0, .8, 0], halfWidth: 8.6 });
+  S.scene.add(new THREE.AmbientLight('#ffffff', 1.2));   // 床が暗く写るのを防ぐ（ほかの回の3Dと同じ明るさにそろえる）
   const X = { dev: new THREE.Vector3(-5.2, 0, 0), srv: new THREE.Vector3(0, 0, 0), db: new THREE.Vector3(5.2, 0, 0) };
   const P = { dev: part('device'), srv: part('server'), db: part('db') };
   for (const k in P) { P[k].g.position.copy(X[k]); S.scene.add(P[k].g); }
@@ -55,7 +56,8 @@ const rr = (() => {
       P.srv.flash(pulse(t, cur.srvIn + .1, .6));
       P.db.flash(cur.dbIn ? pulse(t, cur.dbIn + .1, .6) : 0);
       P.dev.flash(pulse(t, cur.devIn + .1, .6));
-      if (t > cur.backStart - .05) tag = { pos: S.toPanel(res.head().clone().setY(1.3)), code: cur.dbIn ? 200 : 404, k: seg(t, cur.backStart, cur.backStart + .3) };
+      // 返事の番号の札は、青い粒の真上について行き、使う側に届いたあとは次の往復までそこに残る
+      if (t > cur.backStart - .05) tag = { pos: S.toPanel(posRes(Math.min(t, cur.devIn), cur).setY(2.4)), code: cur.dbIn ? 200 : 404, k: seg(t, cur.backStart, cur.backStart + .3) };
     } else { req.place(() => go(w1, 0), false); res.place(() => back(w1, 0), false); w1.set(null); w2.set(null); }
     S.render();
     const lab = k => S.toPanel(X[k].clone().setY(P[k].top));
