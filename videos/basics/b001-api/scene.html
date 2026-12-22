@@ -359,8 +359,8 @@ V(69, v => {
   el(p, `<div class="p3cap" data-k="title" style="left:72px;top:120px;font-size:46px">頼みごと → 返事</div>`);
   el(p, p3tag("device", "t0", "使う側")); el(p, p3tag("server", "t1", "APIのサーバー")); el(p, p3tag("db", "t2", "データベース"));
   el(p, `<div class="abs" data-k="code" style="transform:translate(-50%,-100%);font-size:44px;font-weight:700;color:#fff;padding:6px 22px;border-radius:12px;white-space:nowrap"></div>`);
-  el(p, `<div class="p3cap" data-k="typo" style="left:72px;top:720px;font-size:40px;color:var(--acc)">/users/octocat<u>t</u>（1文字多い）</div>`);
-  el(p, `<div class="p3cap" data-k="kind" style="left:1060px;top:720px;font-size:40px;color:var(--blue)">お店の人なら、聞き返してくれる？</div>`);
+  el(p, `<div class="p3cap" data-k="typo" style="left:72px;top:660px;font-size:40px;color:var(--acc)">/users/octocat<u>t</u>（1文字多い）</div>`);
+  el(p, `<div class="p3cap" data-k="kind" style="left:72px;top:730px;font-size:40px;color:var(--blue)">お店の人なら、聞き返してくれる？</div>`);
   el(p, `<div class="abs center" data-k="no" style="left:260px;right:260px;top:820px;font-size:48px;font-weight:700;background:#fff;border:4px solid var(--acc);border-radius:18px;padding:18px">APIは察してくれない：1文字違えば、別のものを頼んだことになる</div>`);
 }, (v, t) => {
   use3d(v);
@@ -445,7 +445,7 @@ V(96, v => {
   el(v, card("menu", 560, 360, 420, 250, `<div>窓口の約束<br><span class="note">（メニューと注文票）</span><br>変わらない</div>`, "font-size:40px"));
   el(v, PARTS2D.partCard("db", "old", 1180, 300, { name: "前のデータベース", w: 400 }));
   el(v, PARTS2D.partCard("db", "new", 1180, 300, { name: "新しいデータベース", w: 400 }));
-  el(v, note("k", 1120, 700, 520, "冷蔵庫を買い替えても、注文の仕方は同じ"));
+  el(v, note("k", 1000, 700, 760, "冷蔵庫を買い替えても、注文の仕方は同じ"));
 }, (v, t) => {
   play(v, t, [["h", 96], ["u", 96], ["menu", "96@.3"], ["k", 97]], [["menu", 97]]);
   q(v, "old").style.opacity = seg(t, at(96), at(96) + .3) * (1 - seg(t, P(97, .2), P(97, .45)));
