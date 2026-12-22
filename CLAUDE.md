@@ -11,8 +11,9 @@ Claude Code はフォルダの中のファイルを開いたときにそのフ�
 - **note記事「IT身近な疑問」**: `articles/` → `articles/CLAUDE.md`
 - **動画「IT身近な疑問」**（マリオ、Suicaなど身近な題材。記事と同じテーマ）: `videos/everyday-it/` → `videos/CLAUDE.md` と `videos/everyday-it/CLAUDE.md`
 - **動画「システムデザイン」**（API、Redis、MapReduce、非同期処理など。面接・技術面接の対策をするエンジニア向け）: `videos/system-design/` → `videos/CLAUDE.md` と `videos/system-design/CLAUDE.md`
+- **動画「基礎」**（API、OS、Git、AIエージェントなど、仕事で触る道具や言葉の解説。エンジニア初心者〜5、6年目向け）: `videos/basics/` → `videos/CLAUDE.md` と `videos/basics/CLAUDE.md`
 
-どちらの動画シリーズか迷う題材は、作り始める前にユーザーに確認する。
+どの動画シリーズか迷う題材は、作り始める前にユーザーに確認する。
 
 ## フォルダの役割
 
