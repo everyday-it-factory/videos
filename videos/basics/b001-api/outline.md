@@ -45,7 +45,7 @@
 - K. Stripe Docs「API keys」: https://docs.stripe.com/keys
 - L. Stripe Docs「How API versioning works」: https://docs.stripe.com/api-versions
 - M. Stripe API Reference「Idempotent requests」: https://docs.stripe.com/api/idempotent_requests
-- N. Google Maps Platform「Google Maps Platform security guidance」: https://developers.google.com/maps/api-security-best-practices
+- N. Google Maps Platform「Google Maps Platform security guidance」: https://developers.google.com/maps/api-key-best-practices
 - O. OpenAPI Specification v3.1.1: https://spec.openapis.org/oas/v3.1.1
 - P. Roy T. Fielding「Architectural Styles and the Design of Network-based Software Architectures」第5章 REST（カリフォルニア大学アーバイン校 博士論文、2000年）: https://ics.uci.edu/~fielding/pubs/dissertation/rest_arch_style.htm
 
