@@ -53,9 +53,9 @@ function farm({ lb = true } = {}) {
   const mB = matOf(BLUE), mR = matOf(RED), mA = matOf(ACC);
   const NP = 90;
   const pool = [...Array(NP)].map(() => { const s = new THREE.Mesh(new THREE.SphereGeometry(.2, 16, 12), mB); s.castShadow = true; s.visible = false; S.scene.add(s); return s; });
-  // 台の上に積み上がる列（最大16個）
-  const NQ = 16;
-  const tower = R.map(p => [...Array(NQ)].map((_, j) => { const s = new THREE.Mesh(new THREE.SphereGeometry(.2, 16, 12), mB); s.castShadow = true; s.visible = false; s.position.set(p.x, 3.15 + j * .4, p.z); S.scene.add(s); return s; }));
+  // 台の上に積み上がる列（最大10個）
+  const NQ = 10, QS = .3;
+  const tower = R.map(p => [...Array(NQ)].map((_, j) => { const s = new THREE.Mesh(new THREE.SphereGeometry(.2, 16, 12), mB); s.castShadow = true; s.visible = false; s.position.set(p.x, 3.15 + j * QS, p.z); S.scene.add(s); return s; }));
   const Y = .75, T1 = lb ? .55 : 0, T2 = lb ? .7 : 1.1;   // スマホ→配る係、配る係→台 にかかる秒数
   const top = i => R[i].clone().setY(2.7);
   const pathAt = (k, d) => {   // 出てから d 秒後の位置（行き先 k の台へ）
@@ -77,8 +77,8 @@ function farm({ lb = true } = {}) {
       const a = d - T1 - T2;
       if (fate === 'ok') { const k2 = lin(a, 0, .25); s.position.copy(R[i]).setY(Y + 1.2 * k2); s.scale.setScalar(1 - .8 * k2); s.visible = k2 < 1; }
       else if (fate === 'bounce') { s.material = mR; const k2 = lin(a, 0, .7); s.position.copy(arc(R[i].clone().setY(Y), from.clone().lerp(R[i], .45).setY(Y), k2, 1.6)); s.scale.setScalar(1 - .6 * k2); s.visible = k2 < 1; }
-      else if (fate === 'queue') { const k2 = lin(a, 0, .45); s.position.copy(arc(R[i].clone().setY(Y), top(i).setY(3.15 + Math.min(NQ - 1, cfg.qlen(i, t)) * .4), k2, .8)); s.visible = k2 < 1; }
-      else if (fate === 'over') { s.material = mA; const k2 = lin(a, 0, 1.0); const p0 = top(i).setY(3.15 + NQ * .4); const p1 = R[i].clone().add(V3(.9 + (k % 3) * .3, 0, 1.0 + (k % 4) * .25)).setY(.2); s.position.copy(arc(R[i].clone().setY(Y), p0, Math.min(1, k2 * 2), .6)); if (k2 > .5) s.position.copy(p0.clone().lerp(p1, (k2 - .5) * 2)); s.visible = a < 1.6; }
+      else if (fate === 'queue') { const k2 = lin(a, 0, .45); s.position.copy(arc(R[i].clone().setY(Y), top(i).setY(3.15 + Math.min(NQ - 1, cfg.qlen(i, t)) * QS), k2, .8)); s.visible = k2 < 1; }
+      else if (fate === 'over') { s.material = mA; const k2 = lin(a, 0, 1.0); const p0 = top(i).setY(3.15 + NQ * QS); const p1 = R[i].clone().add(V3(.9 + (k % 3) * .3, 0, 1.0 + (k % 4) * .25)).setY(.2); s.position.copy(arc(R[i].clone().setY(Y), p0, Math.min(1, k2 * 2), .6)); if (k2 > .5) s.position.copy(p0.clone().lerp(p1, (k2 - .5) * 2)); s.visible = a < 1.6; }
       else s.visible = false;
     }
     for (; n < NP; n++) pool[n].visible = false;
@@ -90,7 +90,7 @@ function farm({ lb = true } = {}) {
     if (lbp) lbp.flash(cfg.lbFlash ? cfg.lbFlash(t) : 0);
     S.render();
     return { racks: R.map((p, i) => S.toPanel(p.clone().setY(racks[i].top))), dev: S.toPanel(DEV.clone().setY(dev.top)), lb: lb ? S.toPanel(LB.clone().setY(lbp.top)) : null,
-             towerTop: R.map((p, i) => S.toPanel(p.clone().setY(3.15 + (cfg.qlen ? Math.min(NQ, cfg.qlen(i, t)) : 0) * .4 + .3))) };
+             towerTop: R.map((p, i) => S.toPanel(p.clone().setY(3.15 + (cfg.qlen ? Math.min(NQ, cfg.qlen(i, t)) : 0) * QS + .3))) };
   }
   return { canvas: S.canvas, draw };
 }
@@ -104,7 +104,7 @@ const one = (() => {
   const F = farm({ lb: false });
   function draw(t, { L, E, P }) {
     const t0 = L(30) + .4, tq = L(31), tFull = P(33, .5), tDown = P(36, .5);
-    const qlen = (i, tt) => i !== 0 ? 0 : tt < tDown ? Math.floor(16 * lin(tt, tq, tFull)) : Math.max(0, Math.floor(16 * (1 - lin(tt, tDown, tDown + 1.2))));
+    const qlen = (i, tt) => i !== 0 ? 0 : tt < tDown ? Math.floor(10 * lin(tt, tq, tFull)) : Math.max(0, Math.floor(10 * (1 - lin(tt, tDown, tDown + 1.2))));
     return F.draw(t, {
       t0, dt: .09, until: E(37) + 2,
       dest: () => 0,
@@ -125,7 +125,7 @@ const rr = (() => {
   const F = farm({ lb: true });
   function draw(t, { L, E, P }) {
     const t0 = L(77) + .3, tSlow = P(80, .55), tEnd = E(85) + 2;
-    const qlen = (i, tt) => i !== 3 ? 0 : Math.floor(15 * lin(tt, tSlow + .8, E(85)));
+    const qlen = (i, tt) => i !== 3 ? 0 : Math.floor(10 * lin(tt, tSlow + .8, E(85)));
     return F.draw(t, {
       t0, dt: .11, until: tEnd,
       dest: k => k % 10,

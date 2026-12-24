@@ -557,7 +557,7 @@ A(72, 3,
   ARCH({ at: 72, lb: 72, lb2: "72@.3" }) +
   `<div class="frame" data-at="72@.5" style="left:360px;top:410px;width:340px;height:260px;border-color:var(--blue)"></div>` +
   `<div class="frame" data-at="72@.6" style="left:360px;top:675px;width:340px;height:220px;border-color:var(--blue)"></div>` +
-  TAG(160, 110, "離れた区画（ゾーン）に1つずつ", { at: "72@.5", bg: "var(--blue)", fs: 34 }) +
+  TAG(760, 120, "離れた区画（ゾーン）に1つずつ", { at: "72@.5", bg: "var(--blue)", fs: 34 }) +
   CL(160, 920, 1600, 110, "B を使う場面: ゲームのようなHTTP以外の通信、桁違いの量。B の後ろに C を並べることも", { at: 74, fs: 32 }) +
   SRC(1040, "出典: AWS「How Elastic Load Balancing works」", { at: "72@.4" }));
 
@@ -597,7 +597,7 @@ V(77, v => {
 }, 4);
 
 V(86, v => {
-  const seq = [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+  const seq = [0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0];
   v.innerHTML =
     T(160, 120, 1600, "台が遅くならなくても、偏る", { at: 86, fs: 48 }) +
     `<div class="abs" data-at="87" style="left:160px;top:230px;display:flex;gap:40px;align-items:center;font-size:36px;font-weight:700"><span style="display:inline-block;width:70px;height:70px;border-radius:50%;background:var(--acc)"></span>店を探す（重い）<span style="display:inline-block;width:34px;height:34px;border-radius:50%;background:var(--blue);margin-left:40px"></span>様子を見る（軽い）</div>` +
@@ -606,7 +606,7 @@ V(86, v => {
     T(160, 880, 1600, "数はそろっても、重い1件がたまたま同じ台に重なる", { at: 88, fs: 40, c: "var(--acc)" });
 }, (v, t) => {
   auto(v, t);
-  const seq = [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+  const seq = [0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0];
   const stack = Array(10).fill(0);
   seq.forEach((b, j) => {
     const e = q(v, "ball" + j), i = j % 10, s = b ? 76 : 40;
@@ -614,7 +614,7 @@ V(86, v => {
     const y = 400 - stack[i] - s; stack[i] += s + 6;
     e.style.top = (lerp(-60, y, k)) + "px"; e.style.opacity = k;
   });
-  q(v, "col1").classList.toggle("bad", t > L(88));
+  q(v, "col3").classList.toggle("bad", t > L(88));
 }, 4);
 
 // ================= 6 2台選んで空いている方へ =================
@@ -696,9 +696,9 @@ A(107, 5,
 A(112, 5,
   TABLE(T2, { all: 112, pre: 3, live: 4 }) +
   `<div class="abs" data-at="112@.4" style="left:160px;top:640px">${PARTS2D.partCard("server", "", 0, 0, { name: "エラーをすぐ返す台", sub: "処理中 いつも0", w: 420, h: 190, icon: 70, fs: 30 })}</div>` +
-  SV([0, 1, 2, 3, 4].map(i => AR(`M ${1500 - i * 30} ${650 + i * 40} L 600 ${720 + i * 6}`, { at: `114@${(.1 + i * .08).toFixed(2)}`, col: "a", w: 5 })).join("")) +
-  T(1180, 640, 600, "速い台を好む配り方が<br>仕事を集める ＝ <span class='acc'>ブラックホール</span>", { at: 114, fs: 34, al: "left" }) +
-  SRC(870, "出典: D. Yanacek「Implementing health checks」（Amazon Builders' Library）", { at: "114@.3" }));
+  SV([0, 1, 2, 3, 4].map(i => AR(`M ${1760 - i * 40} ${650 + i * 35} L 600 ${720 + i * 6}`, { at: `114@${(.1 + i * .08).toFixed(2)}`, col: "a", w: 5 })).join("")) +
+  T(640, 860, 1120, "速い台を好む配り方が仕事を集める ＝ <span class='acc'>ブラックホール</span>", { at: 114, fs: 36, al: "left" }) +
+  SRC(940, "出典: D. Yanacek「Implementing health checks」（Amazon Builders' Library）", { at: "114@.3" }));
 
 A(117, 5,
   TABLE(T2, { all: 117, pre: 4 }) +
@@ -926,13 +926,11 @@ A(198, -1,
   CL(160, 870, 1600, 120, "1台壊れても気づかない: 見張って外す。外すまでの失敗も、やり直してよいものは隣の台で", { at: 201, fs: 32, cls: "good" }));
 
 A(202, -1,
-  TABLE(T1, { all: 202, pre: 4, s: .3, dx: 60, dy: 140, quiet: true, rows: [[undefined], [undefined], ["202-999", "hlG"]] }) +
-  TABLE(T2, { all: 202, pre: 4, s: .3, dx: 660, dy: 140, quiet: true, rows: [[undefined], [undefined], ["202-999", "hlG"]] }) +
-  TABLE(T3t, { all: 202, pre: 4, s: .3, dx: 1260, dy: 140, quiet: true, rows: [["202-999", "hlG"], ["202-999", "hlG"], [undefined]] }) +
-  T(60, 110, 1800, "どこで配る　／　どの台に配る　／　壊れた台の外し方", { at: 202, fs: 34, c: "var(--gray)" }) +
-  C(160, 520, 1600, 160, "配るだけでなく、見張りまでが配る係の仕事", { at: 202, fs: 48 }) +
+  T(160, 110, 1600, "3つの結論", { at: 202, fs: 44 }) +
+  [["どこで配る", "入り口に7層の配る係<br>2か所以上"], ["どの台に配る", "でたらめに2台選んで<br>空いているほう"], ["壊れた台の外し方", "浅いチェック ＋<br>本物の失敗で外す"]].map(([h, b], i) =>
+    C(160 + i * 545, 210, 510, 250, `<div style="font-size:32px;color:var(--gray)">${h}</div><div style="font-size:38px;margin-top:8px">${b}</div>`, { at: `202@${(.05 + i * .15).toFixed(2)}`, cls: "good" })).join("") +
+  C(160, 520, 1600, 160, "配るだけでなく、見張りまでが配る係の仕事", { at: "202@.5", fs: 48 }) +
   C(160, 730, 1600, 180, `配る係が何か所あるかで、配り方も変わる<div class="blue" style="font-size:36px;margin-top:10px">→ 構成図にロードバランサーを描いたら、そこまで話す</div>`, { at: 203, fs: 44, cls: "good" }));
-
 
 // ---------- 初期化 ----------
 function init(data) {
