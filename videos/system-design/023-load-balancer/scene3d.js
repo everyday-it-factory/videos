@@ -38,7 +38,7 @@ const hash = n => { let x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x -
 //   返り値の draw(t, cfg) に cfg = { t0, dt, until, dest(k) → 行き先の台, fate(k, t) → 'ok' / 'bounce' / 'queue', ... } を渡す
 // =====================================================================
 function farm({ lb = true } = {}) {
-  const S = isoStage({ center: [-.8, 1.4, 0], halfWidth: 12.6 });
+  const S = isoStage({ center: [-.8, 2.3, 0], halfWidth: 12.6 });
   S.scene.add(new THREE.AmbientLight('#ffffff', 1.3));
   const DEV = V3(-11.2, 0, 0), LB = V3(-5.8, 0, 0);
   const dev = part('device'); dev.g.position.copy(DEV); S.scene.add(dev.g);
