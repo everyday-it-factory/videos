@@ -2621,12 +2621,12 @@
  },
  {
   "who": "解",
-  "text": "XADDで仕事を足すと、時刻をもとにしたIDが付きます。記録は書き足す一方です。",
+  "text": "XADDで仕事を足すと、時刻をもとにしたIDが自動で付きます。記録は書き足す一方です。",
   "face": "normal",
   "scene": "5 キャッシュから回数制限まで",
   "screen": "巻物にXADDで仕事が足される。IDは「時刻のミリ秒-連番」",
-  "start": 1507.29,
-  "end": 1513.12,
+  "start": 1507.26,
+  "end": 1513.96,
   "file": "lines/262.wav"
  },
  {
@@ -2635,8 +2635,8 @@
   "face": "normal",
   "scene": "5 キャッシュから回数制限まで",
   "screen": "",
-  "start": 1513.72,
-  "end": 1519.18,
+  "start": 1514.53,
+  "end": 1519.99,
   "file": "lines/263.wav"
  },
  {
@@ -2645,8 +2645,8 @@
   "face": "normal",
   "scene": "5 キャッシュから回数制限まで",
   "screen": "",
-  "start": 1519.65,
-  "end": 1523.57,
+  "start": 1520.46,
+  "end": 1524.38,
   "file": "lines/264.wav"
  },
  {
@@ -2655,8 +2655,8 @@
   "face": "normal",
   "scene": "5 キャッシュから回数制限まで",
   "screen": "巻物から仕事が1つずつ、A・B・Cの作業担当に配られる（同じ仕事は1人だけ）",
-  "start": 1524.1,
-  "end": 1528.01,
+  "start": 1524.91,
+  "end": 1528.82,
   "file": "lines/265.wav"
  },
  {
@@ -2665,8 +2665,8 @@
   "face": "normal",
   "scene": "5 キャッシュから回数制限まで",
   "screen": "",
-  "start": 1528.41,
-  "end": 1533.73,
+  "start": 1529.22,
+  "end": 1534.54,
   "file": "lines/266.wav"
  },
  {
@@ -2675,8 +2675,8 @@
   "face": "normal",
   "scene": "5 キャッシュから回数制限まで",
   "screen": "Aが落ちる。Aの保留中の仕事が残り、しばらくしてBが引き取る（XCLAIM）",
-  "start": 1534.23,
-  "end": 1539.33,
+  "start": 1535.04,
+  "end": 1540.14,
   "file": "lines/267.wav"
  },
  {
@@ -2685,8 +2685,8 @@
   "face": "normal",
   "scene": "5 キャッシュから回数制限まで",
   "screen": "",
-  "start": 1539.84,
-  "end": 1543.37,
+  "start": 1540.65,
+  "end": 1544.18,
   "file": "lines/268.wav"
  },
  {
@@ -2695,8 +2695,8 @@
   "face": "normal",
   "scene": "5 キャッシュから回数制限まで",
   "screen": "",
-  "start": 1543.81,
-  "end": 1550.92,
+  "start": 1544.62,
+  "end": 1551.73,
   "file": "lines/269.wav"
  },
  {
@@ -2705,8 +2705,8 @@
   "face": "normal",
   "scene": "5 キャッシュから回数制限まで",
   "screen": "",
-  "start": 1551.47,
-  "end": 1560.39,
+  "start": 1552.28,
+  "end": 1561.2,
   "file": "lines/270.wav"
  },
  {
@@ -2715,8 +2715,8 @@
   "face": "normal",
   "scene": "5 キャッシュから回数制限まで",
   "screen": "",
-  "start": 1560.91,
-  "end": 1564.1,
+  "start": 1561.72,
+  "end": 1564.91,
   "file": "lines/271.wav"
  },
  {
@@ -2725,8 +2725,8 @@
   "face": "normal",
   "scene": "5 キャッシュから回数制限まで",
   "screen": "放送塔から電波が広がり、つながっている受信者にだけ届く。切れていた受信者には届かない",
-  "start": 1564.6,
-  "end": 1569.35,
+  "start": 1565.41,
+  "end": 1570.16,
   "file": "lines/272.wav"
  },
  {
@@ -2735,8 +2735,8 @@
   "face": "normal",
   "scene": "5 キャッシュから回数制限まで",
   "screen": "",
-  "start": 1569.82,
-  "end": 1576.35,
+  "start": 1570.63,
+  "end": 1577.16,
   "file": "lines/273.wav"
  },
  {
@@ -2745,8 +2745,8 @@
   "face": "normal",
   "scene": "5 キャッシュから回数制限まで",
   "screen": "",
-  "start": 1576.87,
-  "end": 1579.49,
+  "start": 1577.68,
+  "end": 1580.3,
   "file": "lines/274.wav"
  },
  {
@@ -2755,8 +2755,8 @@
   "face": "normal",
   "scene": "5 キャッシュから回数制限まで",
   "screen": "",
-  "start": 1579.81,
-  "end": 1583.84,
+  "start": 1580.62,
+  "end": 1584.65,
   "file": "lines/275.wav"
  },
  {
@@ -2765,8 +2765,8 @@
   "face": "normal",
   "scene": "5 キャッシュから回数制限まで",
   "screen": "",
-  "start": 1584.29,
-  "end": 1589.05,
+  "start": 1585.1,
+  "end": 1589.86,
   "file": "lines/276.wav"
  },
  {
@@ -2775,8 +2775,8 @@
   "face": "normal",
   "scene": "6 重い命令と消えるデータ",
   "screen": "道しるべ「弱点」。クラスタの箱が並ぶ中、1つの箱だけに矢印が殺到してオレンジに光る",
-  "start": 1589.85,
-  "end": 1596.14,
+  "start": 1590.66,
+  "end": 1596.95,
   "file": "lines/277.wav"
  },
  {
@@ -2785,8 +2785,8 @@
   "face": "normal",
   "scene": "6 重い命令と消えるデータ",
   "screen": "",
-  "start": 1596.94,
-  "end": 1603.62,
+  "start": 1597.75,
+  "end": 1604.43,
   "file": "lines/278.wav"
  },
  {
@@ -2795,8 +2795,8 @@
   "face": "normal",
   "scene": "6 重い命令と消えるデータ",
   "screen": "",
-  "start": 1604.23,
-  "end": 1607.53,
+  "start": 1605.04,
+  "end": 1608.34,
   "file": "lines/279.wav"
  },
  {
@@ -2805,8 +2805,8 @@
   "face": "normal",
   "scene": "6 重い命令と消えるデータ",
   "screen": "",
-  "start": 1608.41,
-  "end": 1616.73,
+  "start": 1609.22,
+  "end": 1617.54,
   "file": "lines/280.wav"
  },
  {
@@ -2815,8 +2815,8 @@
   "face": "normal",
   "scene": "6 重い命令と消えるデータ",
   "screen": "",
-  "start": 1617.43,
-  "end": 1624.82,
+  "start": 1618.24,
+  "end": 1625.63,
   "file": "lines/281.wav"
  },
  {
@@ -2825,8 +2825,8 @@
   "face": "normal",
   "scene": "6 重い命令と消えるデータ",
   "screen": "",
-  "start": 1625.52,
-  "end": 1627.74,
+  "start": 1626.33,
+  "end": 1628.55,
   "file": "lines/282.wav"
  },
  {
@@ -2835,8 +2835,8 @@
   "face": "normal",
   "scene": "6 重い命令と消えるデータ",
   "screen": "構成図: APIサーバーの中に小さなキャッシュの箱。Redisへの矢印が細くなる",
-  "start": 1628.27,
-  "end": 1634.14,
+  "start": 1629.08,
+  "end": 1634.95,
   "file": "lines/283.wav"
  },
  {
@@ -2845,8 +2845,8 @@
   "face": "normal",
   "scene": "6 重い命令と消えるデータ",
   "screen": "",
-  "start": 1634.81,
-  "end": 1637.94,
+  "start": 1635.62,
+  "end": 1638.75,
   "file": "lines/284.wav"
  },
  {
@@ -2855,8 +2855,8 @@
   "face": "normal",
   "scene": "6 重い命令と消えるデータ",
   "screen": "",
-  "start": 1638.59,
-  "end": 1644.94,
+  "start": 1639.4,
+  "end": 1645.75,
   "file": "lines/285.wav"
  },
  {
@@ -2865,8 +2865,8 @@
   "face": "normal",
   "scene": "6 重い命令と消えるデータ",
   "screen": "",
-  "start": 1645.52,
-  "end": 1651.66,
+  "start": 1646.33,
+  "end": 1652.47,
   "file": "lines/286.wav"
  },
  {
@@ -2875,8 +2875,8 @@
   "face": "normal",
   "scene": "6 重い命令と消えるデータ",
   "screen": "",
-  "start": 1652.48,
-  "end": 1653.66,
+  "start": 1653.29,
+  "end": 1654.47,
   "file": "lines/287.wav"
  },
  {
@@ -2885,8 +2885,8 @@
   "face": "normal",
   "scene": "6 重い命令と消えるデータ",
   "screen": "「hot:0」〜「hot:3」のコピーが4台の箱に散らばり、矢印も4方向に分かれる",
-  "start": 1654.17,
-  "end": 1661.29,
+  "start": 1654.98,
+  "end": 1662.1,
   "file": "lines/288.wav"
  },
  {
@@ -2895,8 +2895,8 @@
   "face": "normal",
   "scene": "6 重い命令と消えるデータ",
   "screen": "",
-  "start": 1661.79,
-  "end": 1668.38,
+  "start": 1662.6,
+  "end": 1669.19,
   "file": "lines/289.wav"
  },
  {
@@ -2905,8 +2905,8 @@
   "face": "normal",
   "scene": "6 重い命令と消えるデータ",
   "screen": "",
-  "start": 1669.11,
-  "end": 1669.88,
+  "start": 1669.92,
+  "end": 1670.69,
   "file": "lines/290.wav"
  },
  {
@@ -2915,8 +2915,8 @@
   "face": "normal",
   "scene": "6 重い命令と消えるデータ",
   "screen": "",
-  "start": 1670.41,
-  "end": 1677.18,
+  "start": 1671.22,
+  "end": 1677.99,
   "file": "lines/291.wav"
  },
  {
@@ -2925,8 +2925,8 @@
   "face": "normal",
   "scene": "6 重い命令と消えるデータ",
   "screen": "",
-  "start": 1677.7,
-  "end": 1683.97,
+  "start": 1678.51,
+  "end": 1684.78,
   "file": "lines/292.wav"
  },
  {
@@ -2935,8 +2935,8 @@
   "face": "normal",
   "scene": "6 重い命令と消えるデータ",
   "screen": "",
-  "start": 1684.65,
-  "end": 1687.62,
+  "start": 1685.46,
+  "end": 1688.43,
   "file": "lines/293.wav"
  },
  {
@@ -2945,8 +2945,8 @@
   "face": "normal",
   "scene": "6 重い命令と消えるデータ",
   "screen": "巨大な粒が1台の箱を占領し、レーンを詰まらせる",
-  "start": 1688.15,
-  "end": 1695.62,
+  "start": 1688.96,
+  "end": 1696.43,
   "file": "lines/294.wav"
  },
  {
@@ -2955,8 +2955,8 @@
   "face": "normal",
   "scene": "6 重い命令と消えるデータ",
   "screen": "",
-  "start": 1696.48,
-  "end": 1703.91,
+  "start": 1697.29,
+  "end": 1704.72,
   "file": "lines/295.wav"
  },
  {
@@ -2965,8 +2965,8 @@
   "face": "normal",
   "scene": "6 重い命令と消えるデータ",
   "screen": "",
-  "start": 1704.35,
-  "end": 1706.99,
+  "start": 1705.16,
+  "end": 1707.8,
   "file": "lines/296.wav"
  },
  {
@@ -2975,8 +2975,8 @@
   "face": "normal",
   "scene": "6 重い命令と消えるデータ",
   "screen": "",
-  "start": 1707.44,
-  "end": 1714.21,
+  "start": 1708.25,
+  "end": 1715.02,
   "file": "lines/297.wav"
  },
  {
@@ -2985,8 +2985,8 @@
   "face": "normal",
   "scene": "6 重い命令と消えるデータ",
   "screen": "",
-  "start": 1714.69,
-  "end": 1719.71,
+  "start": 1715.5,
+  "end": 1720.52,
   "file": "lines/298.wav"
  },
  {
@@ -2995,8 +2995,8 @@
   "face": "normal",
   "scene": "6 重い命令と消えるデータ",
   "screen": "",
-  "start": 1720.72,
-  "end": 1725.31,
+  "start": 1721.53,
+  "end": 1726.12,
   "file": "lines/299.wav"
  },
  {
@@ -3005,8 +3005,8 @@
   "face": "normal",
   "scene": "6 重い命令と消えるデータ",
   "screen": "",
-  "start": 1725.72,
-  "end": 1729.06,
+  "start": 1726.53,
+  "end": 1729.87,
   "file": "lines/300.wav"
  },
  {
@@ -3015,8 +3015,8 @@
   "face": "normal",
   "scene": "6 重い命令と消えるデータ",
   "screen": "3枚の札: 「消えたら困る正本」「メモリに収まらない量」「条件を組み合わせた複雑な検索」",
-  "start": 1729.46,
-  "end": 1738.06,
+  "start": 1730.27,
+  "end": 1738.87,
   "file": "lines/301.wav"
  },
  {
@@ -3025,8 +3025,8 @@
   "face": "normal",
   "scene": "6 重い命令と消えるデータ",
   "screen": "",
-  "start": 1738.69,
-  "end": 1745.05,
+  "start": 1739.5,
+  "end": 1745.86,
   "file": "lines/302.wav"
  },
  {
@@ -3035,8 +3035,8 @@
   "face": "normal",
   "scene": "6 重い命令と消えるデータ",
   "screen": "",
-  "start": 1745.57,
-  "end": 1753.32,
+  "start": 1746.38,
+  "end": 1754.13,
   "file": "lines/303.wav"
  },
  {
@@ -3045,8 +3045,8 @@
   "face": "normal",
   "scene": "7 Redisの速さを答える",
   "screen": "道しるべ「面接」。画面中央に「模擬面接」の札",
-  "start": 1754.12,
-  "end": 1760.2,
+  "start": 1754.93,
+  "end": 1761.01,
   "file": "lines/304.wav"
  },
  {
@@ -3055,8 +3055,8 @@
   "face": "normal",
   "scene": "7 Redisの速さを答える",
   "screen": "",
-  "start": 1760.63,
-  "end": 1765.67,
+  "start": 1761.44,
+  "end": 1766.48,
   "file": "lines/305.wav"
  },
  {
@@ -3065,8 +3065,8 @@
   "face": "normal",
   "scene": "7 Redisの速さを答える",
   "screen": "",
-  "start": 1766.32,
-  "end": 1774.35,
+  "start": 1767.13,
+  "end": 1775.16,
   "file": "lines/306.wav"
  },
  {
@@ -3075,8 +3075,8 @@
   "face": "normal",
   "scene": "7 Redisの速さを答える",
   "screen": "1スレッドの章の1本のレーンが小さく再登場",
-  "start": 1774.84,
-  "end": 1777.52,
+  "start": 1775.65,
+  "end": 1778.33,
   "file": "lines/307.wav"
  },
  {
@@ -3085,8 +3085,8 @@
   "face": "normal",
   "scene": "7 Redisの速さを答える",
   "screen": "",
-  "start": 1777.92,
-  "end": 1785.34,
+  "start": 1778.73,
+  "end": 1786.15,
   "file": "lines/308.wav"
  },
  {
@@ -3095,8 +3095,8 @@
   "face": "normal",
   "scene": "7 Redisの速さを答える",
   "screen": "",
-  "start": 1786.12,
-  "end": 1793.43,
+  "start": 1786.93,
+  "end": 1794.24,
   "file": "lines/309.wav"
  },
  {
@@ -3105,8 +3105,8 @@
   "face": "normal",
   "scene": "7 Redisの速さを答える",
   "screen": "台数の章のスロットの帯が小さく再登場",
-  "start": 1794.03,
-  "end": 1796.94,
+  "start": 1794.84,
+  "end": 1797.75,
   "file": "lines/310.wav"
  },
  {
@@ -3115,8 +3115,8 @@
   "face": "normal",
   "scene": "7 Redisの速さを答える",
   "screen": "",
-  "start": 1797.5,
-  "end": 1804.8,
+  "start": 1798.31,
+  "end": 1805.61,
   "file": "lines/311.wav"
  },
  {
@@ -3125,8 +3125,8 @@
   "face": "normal",
   "scene": "7 Redisの速さを答える",
   "screen": "",
-  "start": 1805.47,
-  "end": 1810.93,
+  "start": 1806.28,
+  "end": 1811.74,
   "file": "lines/312.wav"
  },
  {
@@ -3135,8 +3135,8 @@
   "face": "normal",
   "scene": "7 Redisの速さを答える",
   "screen": "",
-  "start": 1811.63,
-  "end": 1815.11,
+  "start": 1812.44,
+  "end": 1815.92,
   "file": "lines/313.wav"
  },
  {
@@ -3145,8 +3145,8 @@
   "face": "normal",
   "scene": "7 Redisの速さを答える",
   "screen": "型の章のスキップリストが小さく再登場",
-  "start": 1815.6,
-  "end": 1819.99,
+  "start": 1816.41,
+  "end": 1820.8,
   "file": "lines/314.wav"
  },
  {
@@ -3155,8 +3155,8 @@
   "face": "normal",
   "scene": "7 Redisの速さを答える",
   "screen": "",
-  "start": 1820.59,
-  "end": 1826.31,
+  "start": 1821.4,
+  "end": 1827.12,
   "file": "lines/315.wav"
  },
  {
@@ -3165,8 +3165,8 @@
   "face": "normal",
   "scene": "7 Redisの速さを答える",
   "screen": "最初の問い「1スレッドなのに、なぜ速い？」の「なのに」が消えて「だから」に書き換わる",
-  "start": 1826.96,
-  "end": 1831.76,
+  "start": 1827.77,
+  "end": 1832.57,
   "file": "lines/316.wav"
  },
  {
@@ -3175,8 +3175,8 @@
   "face": "normal",
   "scene": "7 Redisの速さを答える",
   "screen": "",
-  "start": 1832.33,
-  "end": 1839.77,
+  "start": 1833.14,
+  "end": 1840.58,
   "file": "lines/317.wav"
  }
 ]
