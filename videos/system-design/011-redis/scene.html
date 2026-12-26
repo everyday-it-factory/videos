@@ -87,7 +87,7 @@
   <path d="M0,0 L10,5 L0,10 z" fill="#2E8B57"/></marker></defs></svg>
 <div id="views"></div>
 <div id="chapter">Redisはなぜ速い？</div>
-<div id="crumb"><span>Redisとは</span><span>なぜ速い</span><span>データ構造</span><span>台数を増やす</span><span>使いどころ</span><span>弱点</span><span>面接で答える</span></div>
+<div id="crumb"><span>メモリ</span><span>1スレッド</span><span>型</span><span>台数</span><span>使いどころ</span><span>弱点</span><span>面接</span></div>
 <div id="sub"><span class="name"></span><span class="text"></span></div>
 
 <script>
@@ -201,7 +201,7 @@ function AR(d, o = {}) {
 const XMARK = (x, y, o = {}) => `<div class="abs acc"${attrs(o)} style="left:${x}px;top:${y}px;font-size:${o.fs || 120}px;font-weight:700;line-height:1">×</div>`;
 const OMARK = (x, y, o = {}) => `<div class="abs green"${attrs(o)} style="left:${x}px;top:${y}px;font-size:${o.fs || 120}px;font-weight:700;line-height:1">○</div>`;
 
-// 構成図（第5章の地図）。左から 利用者 → APIサーバー → Redis → データベース
+// 構成図（使いどころの章の地図）。左から 利用者 → APIサーバー → Redis → データベース
 // o.at: 出す時刻（4つの箱と矢印）、o.hi: Redis を光らせるセリフの範囲、o.y: 上下の位置、o.s: 縮小
 function ARCH(o = {}) {
   const y = o.y || 380, at = o.at, names = ["利用者", "APIサーバー", "Redis", "データベース"], X = [150, 560, 1000, 1420];
@@ -266,7 +266,7 @@ A(3, -1,
   T(160, 700, 1600, `<span class="blue">速さの理由</span> ＋ <span class="acc">弱点</span>`, { at: 4, fs: 52 }) +
   T(160, 790, 1600, "見終わったら、両方を自分の言葉で説明できる", { at: 5, fs: 40, c: "var(--gray)" }));
 
-// ---------------- 1 Redisとは ----------------
+// ---------------- 1 メモリに置くデータベース ----------------
 A(6, 0,
   H("Redisって、何？", { at: 6 }) +
   `<div class="card"${attrs({ at: 7, k: "box" })} style="left:360px;top:250px;width:1200px;height:560px;border-color:var(--blue)"></div>` +
@@ -394,9 +394,9 @@ A(35, 0,
     C(220, 240 + i * 150, 680, 116, a, { at: w, fs: 40, bc: "var(--line)" }) + T(920, 266 + i * 150, 120, "→", { at: w, fs: 52 }) +
     C(1060, 240 + i * 150, 640, 116, b, { at: w, fs: 42, bc: c, c })).join("") +
   C(260, 840, 1400, 110, "どれを選んでも、最後の少しは<span class='acc'>消えうる</span>", { at: 39, fs: 44, hl: 39, hc: "bad" }) +
-  TAG(1380, 980, "次：なぜ速いのか →", { at: "40@.6", bg: "var(--blue)" }));
+  TAG(1380, 980, "次：1スレッドでも速い理由 →", { at: "40@.6", bg: "var(--blue)" }));
 
-// ---------------- 2 なぜ速いのか ----------------
+// ---------------- 2 1スレッドでも速い理由 ----------------
 V(41, v => {
   const p = panel3d(v, "lane");
   el(p, `<div class="p3cap" data-k="q" style="left:0;right:0;top:140px;text-align:center;font-size:72px">なぜ速い？</div>`);
@@ -573,14 +573,14 @@ V(76, v => {
 }, 1);
 
 A(79, 1,
-  H("第2章のまとめ", { at: 79 }) +
+  H("1スレッドの速さのまとめ", { at: 79 }) +
   [["メモリにある", 79], ["多重化とイベントループ", "79@.2"], ["ロックが要らない", "79@.4"]].map(([s, a], i) => C(170 + i * 540, 270, 500, 170, s, { at: a, fs: 42, bc: "var(--blue)", c: "var(--blue)" })).join("") +
   T(170, 220, 300, "速い理由", { at: 79, fs: 32, c: "var(--gray)", al: "left" }) +
   C(170, 520, 1580, 140, "弱点：重い命令がひとつ来ると、全員が待つ", { at: "79@.6", fs: 42, bc: "var(--acc)", c: "var(--acc)" }) +
-  T(160, 740, 1600, "足りなくなったら、台数を増やす（第4章）　その前に、データの形", { at: 80, fs: 38, c: "var(--gray)" }));
+  T(160, 740, 1600, "足りなくなったら、台数を増やす（あとで）　その前に、データの形", { at: 80, fs: 38, c: "var(--gray)" }));
 </script>
 <script>
-// ---------------- 3 データ構造 ----------------
+// ---------------- 3 用途に合わせた型 ----------------
 const SHAPES = ["String", "Hash", "List", "Set", "Sorted Set", "Stream", "Geo"];
 A(81, 2,
   H("値には、どんな形を入れられる？", { at: 81 }) +
@@ -783,7 +783,7 @@ A(127, 2,
   C(360, 300, 1200, 180, "1台の中の工夫：メモリ・1本のレーン・データの形", { at: 127, fs: 44, bc: "var(--blue)" }) +
   T(160, 560, 1600, "データがもっと増えたら？ → <span class='acc'>台数を増やす</span>", { at: 128, fs: 52 }));
 
-// ---------------- 4 台数を増やす ----------------
+// ---------------- 4 コピーと分割で台数を増やす ----------------
 V(129, v => {
   v.innerHTML = Qbig("1台で足りなくなったら？", { at: 129, y: 110, fs: 60 }) +
     `<div class="card"${attrs({ at: 129, k: "box" })} style="left:660px;top:290px;width:600px;height:440px;display:flex;flex-wrap:wrap;align-content:flex-end;gap:10px;padding:20px;overflow:hidden"></div>` +
@@ -991,11 +991,11 @@ V(173, v => {
   for (let i = 0; i < 4; i++) h += C(200 + i * 400, 380, 320, 200, `サーバー${i + 1}`, { at: 173, fs: 38, k: "s" + i });
   h += SV([...Array(9).keys()].map(i => `<path${attrs({ at: "174+0.2", k: "a" + i })} d="M ${160 + i * 190} 860 L 1000 600" stroke="var(--acc)" stroke-width="5" fill="none" marker-end="url(#ahA)"/>`).join(""));
   h += T(160, 260, 1600, "1つのキー ＝ 1つのスロット ＝ 1台", { at: 174, fs: 44, c: "var(--acc)" });
-  h += TAG(1440, 640, "→ 第6章", { at: "174@.7" });
+  h += TAG(1440, 640, "→ 弱点のところで", { at: "174@.7" });
   v.innerHTML = h;
 }, (v, t) => { auto(v, t); q(v, "s2").classList.toggle("bad", t > L(174) + .4); }, 3);
 
-// ---------------- 5 使いどころ ----------------
+// ---------------- 5 キャッシュから回数制限まで ----------------
 const USES = ["キャッシュ", "分散ロック", "レートリミット", "ランキング", "近くを探す", "仕事を渡す・知らせる"];
 const useChips = (on, at = 0) => USES.map((s, i) => TAG(150 + i * 280, 880, `${i + 1} ${s}`, { at, bg: i === on ? "var(--acc)" : "#9CA3AF", fs: 26 })).join("");
 
@@ -1362,7 +1362,7 @@ A(274, 4,
   [0, 1, 2].map(i => C(220 + i * 520, 460, 440, 240, `シャード${i + 1}`, { at: `275@${(.3 + i * .1).toFixed(2)}`, fs: 40, bc: SLOTC[i], hl: i === 1 ? 276 : undefined, hc: "hlB" })).join("") +
   T(160, 760, 1600, "メッセージはそのシャードの中だけ → 台数を増やせば広げられる", { at: 276, fs: 38 }));
 
-// ---------------- 6 弱点と使わない場面 ----------------
+// ---------------- 6 重い命令と消えるデータ ----------------
 V(277, v => {
   let h = Qbig("1つのキーに集中したら", { at: 277, y: 100, fs: 56 });
   for (let i = 0; i < 4; i++) h += C(200 + i * 400, 300, 320, 200, `サーバー${i + 1}`, { at: 277, fs: 38, k: "s" + i });
@@ -1410,7 +1410,7 @@ V(293, v => {
     `<div class="abs"${attrs({ at: 294 })} style="left:200px;top:430px;width:1300px;height:100px;border-radius:50px;background:#E5E7EB"></div>` +
     `<div class="abs"${attrs({ at: 294, k: "big", m: "fade" })} style="top:380px;width:200px;height:200px;border-radius:50%;background:var(--acc)"></div>` +
     T(160, 250, 1600, "1つのキーに大量の要素 → それを扱う命令が重い", { at: "294@.3", fs: 40 }) +
-    T(160, 650, 1600, "第2章と同じ：重い命令は全員を待たせる。消すだけでも時間がかかる", { at: 295, fs: 36, c: "var(--acc)" });
+    T(160, 650, 1600, "1つずつ実行するので、重い命令は全員を待たせる。消すだけでも時間がかかる", { at: 295, fs: 36, c: "var(--acc)" });
   laneDots(v, 8);
 }, (v, t) => {
   auto(v, t);
@@ -1431,7 +1431,7 @@ A(300, 5,
   C(710, 300, 500, 360, "メモリに<br>収まらない量<div style='font-size:30px;margin-top:16px;color:var(--gray)'>メモリに置くのが前提</div>", { at: 302, fs: 44, bc: "var(--acc)", hl: 302, hc: "bad" }) +
   C(1250, 300, 500, 360, "条件を組み合わせる<br>複雑な検索<div style='font-size:30px;margin-top:16px;color:var(--gray)'>キーで引く作り</div>", { at: 303, fs: 40, bc: "var(--acc)", hl: 303, hc: "bad" }));
 
-// ---------------- 7 面接で答える ----------------
+// ---------------- 7 Redisの速さを答える ----------------
 const MOCK = (from, qtext, pts, mini) => A(from, 6,
   TAG(160, 110, "模擬面接", { at: from, bg: "var(--ink)", fs: 36 }) +
   C(160, 190, 1600, 150, `<span class="acc">Q.</span> ${qtext}`, { at: from, fs: 42, bc: "var(--acc)" }) +
