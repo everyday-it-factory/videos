@@ -8,6 +8,7 @@
 //     外のサービス（カード会社など、自分たちの外にあるシステム） = 雲
 //     レートリミッター（数えて、超えた分を止める係） = 門（2本の柱・上の梁に回数のランプ・横に渡した縞の遮断棒）。動画016で追加
 //     ブルームフィルタ（「ない」を安く確かめる、0と1の列） = 台の上に小さなマスが横一列（0は灰色、1は青く点る）。上に3本の短い矢印。動画020で追加
+//     DNS（名前から住所を引く、インターネットの電話帳） = 閉じた本（背表紙と、ページの行）に、見出しの耳。動画023で追加
 // - 色で役割（種類ごとに固定）、文字で名前。名札には役割と製品名の両方を書いてよい（例: 「キャッシュ」＋「Redis」）
 // 新しい種類が要るときは、ここと parts3d.js の両方に足してから使う
 (function () {
@@ -23,6 +24,7 @@
     ext:    { name: '外のサービス', c: '#A0527A', t: '#F6E9F0' },
     limiter:{ name: 'レートリミッター', c: '#8B5E3C', t: '#F3EBE3' },
     bloom:  { name: 'ブルームフィルタ', c: '#4B4FA8', t: '#ECEDF8' },
+    dns:    { name: 'DNS', c: '#475569', t: '#EEF1F5' },
   };
   // アイコンの中身（64x64 の座標）
   const DRAW = {
@@ -59,6 +61,12 @@
       ${[0, 1, 2, 3, 4, 5].map(i => `<rect x="${7 + i * 8.6}" y="34" width="7" height="14" rx="1.5" fill="${[1, 3, 4].includes(i) ? '#2F6FB0' : '#E5E7EB'}" stroke="${INK}" stroke-width="1.4"/>`).join('')}
       ${[19.6, 36.8, 45.4].map((x, i) => `<path d="M${32 + (i - 1) * 6} 8 L${x} 28" stroke="${c}" stroke-width="3" stroke-linecap="round"/><path d="M${x - 3.5} 24 L${x} 30 L${x + 3.5} 24" fill="none" stroke="${c}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>`).join('')}
       <circle cx="32" cy="8" r="4.5" fill="${c}" stroke="${INK}" stroke-width="1.6"/>`,
+    // 電話帳：閉じた本。左に濃い背表紙、表紙に名前と住所の行（短い線と長い線の組）、右の小口に見出しの耳
+    dns: (c, t) => `<rect x="12" y="6" width="40" height="52" rx="4" fill="${t}" stroke="${INK}" stroke-width="2.5"/>
+      <rect x="12" y="6" width="9" height="52" rx="3" fill="${c}" stroke="${INK}" stroke-width="2.5"/>
+      ${[18, 29, 40].map(y => `<line x1="26" y1="${y}" x2="32" y2="${y}" stroke="${INK}" stroke-width="2.4" stroke-linecap="round"/><line x1="35" y1="${y}" x2="46" y2="${y}" stroke="${c}" stroke-width="2.4" stroke-linecap="round"/>`).join('')}
+      <rect x="52" y="14" width="6" height="10" rx="2" fill="#F5B700" stroke="${INK}" stroke-width="1.6"/>
+      <rect x="52" y="30" width="6" height="10" rx="2" fill="#93C5FD" stroke="${INK}" stroke-width="1.6"/>`,
   };
 
   // アイコンだけ（SVGの文字列）。size はピクセル

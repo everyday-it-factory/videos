@@ -38,6 +38,7 @@ export const TYPE = {
   ext:    { name: '外のサービス', c: '#A0527A' },
   limiter:{ name: 'レートリミッター', c: '#8B5E3C' },
   bloom:  { name: 'ブルームフィルタ', c: '#4B4FA8' },
+  dns:    { name: 'DNS', c: '#475569' },
 };
 
 // ---------- 小道具 ----------
@@ -202,6 +203,15 @@ export function part(type, opts = {}) {
     bits(i => lit0.includes(i) ? 1 : 0);
     var cellX = i => cells[i].x, cellTop = .55;
     top = .9;
+  } else if (type === 'dns') {
+    // 電話帳（名前から住所を引く DNS）：立てた本。濃い背表紙、白いページの小口、表紙に行の線、右に見出しの耳
+    add(box(1.5, 1.9, .5, mat(bodyC), 0, .95, 0));
+    add(box(.22, 1.92, .54, acc(), -.76, .96, 0));
+    g.add(box(.06, 1.7, .42, mat('#ffffff'), .77, .95, 0));
+    const ln = mat(tone(c, .4));
+    for (let i = 0; i < 3; i++) { g.add(box(.3, .07, .02, ln, -.3, 1.45 - i * .42, .26)); g.add(box(.55, .07, .02, mat(tone(c, .55)), .2, 1.45 - i * .42, .26)); }
+    g.add(box(.12, .28, .3, mat('#F5B700'), .82, 1.5, 0)); g.add(box(.12, .28, .3, mat('#93C5FD'), .82, 1.0, 0));
+    top = 2.3;
   }
 
   g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
