@@ -660,7 +660,8 @@ V(104, v => {
 A(107, 4,
   T(160, 110, 1600, "配分は、会社ごとに少しずつ違う", { at: 107, fs: 44 }) +
   T(160, 220, 400, "Snowflake", { at: 107, fs: 34, al: "left" }) + BITS(500, 220, { at: 107, cw: 19, h: 50, fs: 26 }) +
-  T(160, 380, 400, "Discord", { at: 108, fs: 34, al: "left" }) + BITS(500, 380, { at: 108, cw: 19, h: 50, fs: 26, parts: [[42, "var(--blue)", "時刻 42", "t"], [5, "var(--pur)", "台5", "m"], [5, "#A855F7", "プロセス5", "p"], [12, "var(--green)", "連番 12", "s"]] }) +
+  T(160, 380, 400, "Discord", { at: 108, fs: 34, al: "left" }) + BITS(500, 380, { at: 108, cw: 19, h: 50, fs: 26, parts: [[42, "var(--blue)", "時刻 42", "t"], [5, "var(--pur)", "台5・プロセス5", "m"], [5, "#A855F7", "", "p"], [12, "var(--green)", "", "s"]] }) +
+  T(1540, 440, 220, "連番 12", { at: 108, fs: 26, c: "var(--green)", al: "left" }) +
   T(160, 540, 400, "Instagram", { at: 109, fs: 34, al: "left" }) + BITS(500, 540, { at: 109, cw: 19, h: 50, fs: 26, parts: [[41, "var(--blue)", "時刻 41", "t"], [13, "#B45309", "分け先の番号 13", "m"], [10, "var(--green)", "連番 10", "s"]] }) +
   C(500, 700, 1260, 140, `13ビット → 8,192個まで分けられる ／ 連番10ビット → 1ミリ秒に1,024件`, { at: 111, fs: 34, bc: "#B45309" }) +
   SRC(880, "出典: Discord Developer Docs、Instagram Engineering「Sharding & IDs at Instagram」", { at: "109@.3" }));
@@ -722,9 +723,9 @@ V(122, v => {
   const b = q(v, "back"); tagAt(b, r.clock, 60, -80); b.style.opacity = seg(t, tb, tb + .4) * (1 - seg(t, L(126), L(126) + .3));
   const i1 = q(v, "id1"), i2 = q(v, "id2");
   const k1 = seg(t, P(122, .5), P(122, .8)), k2 = seg(t, P(125, .3), P(125, .6)), meet = seg(t, L(126), L(126) + .6);
-  const ox = r.out.x + 120, oy = r.out.y;
-  i1.style.left = (ox + 160 * k1) + "px"; i1.style.top = (oy - 240 * k1 + 60 * meet) + "px"; i1.style.opacity = k1;
-  i2.style.left = (ox + 160 * k2) + "px"; i2.style.top = (oy + 120 - 120 * k2 * 0 - 0) + "px"; i2.style.top = (oy + 60 * (1 - k2) + (-180 + 0) * k2 - 0 * meet) + "px"; i2.style.opacity = k2;
+  // 札は画面の右側に出す（時計の名札と重ならないように）。1枚目は上、2枚目は下から出て、真ん中で重なる
+  i1.style.left = (1180 + 40 * (1 - k1)) + "px"; i1.style.top = (430 + 90 * meet) + "px"; i1.style.opacity = k1;
+  i2.style.left = (1180 + 40 * (1 - k2)) + "px"; i2.style.top = (640 - 120 * meet) + "px"; i2.style.opacity = k2;
   i1.classList.toggle("dupe", meet > .5); i2.classList.toggle("dupe", meet > .5);
   q(v, "msg").style.opacity = seg(t, P(127, .2), P(127, .5)) * (1 - seg(t, L(128), L(128) + .3));
   q(v, "leap").style.opacity = seg(t, P(129, .1), P(129, .4));
