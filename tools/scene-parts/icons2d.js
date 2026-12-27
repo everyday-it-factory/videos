@@ -9,6 +9,7 @@
 //     レートリミッター（数えて、超えた分を止める係） = 門（2本の柱・上の梁に回数のランプ・横に渡した縞の遮断棒）。動画016で追加
 //     ブルームフィルタ（「ない」を安く確かめる、0と1の列） = 台の上に小さなマスが横一列（0は灰色、1は青く点る）。上に3本の短い矢印。動画020で追加
 //     DNS（名前から住所を引く、インターネットの電話帳） = 閉じた本（背表紙と、ページの行）に、見出しの耳。動画023で追加
+//     時計（サーバーの時刻） = 丸い文字盤に12の目盛りと2本の針、下に小さな台。動画024で追加
 // - 色で役割（種類ごとに固定）、文字で名前。名札には役割と製品名の両方を書いてよい（例: 「キャッシュ」＋「Redis」）
 // 新しい種類が要るときは、ここと parts3d.js の両方に足してから使う
 (function () {
@@ -25,6 +26,7 @@
     limiter:{ name: 'レートリミッター', c: '#8B5E3C', t: '#F3EBE3' },
     bloom:  { name: 'ブルームフィルタ', c: '#4B4FA8', t: '#ECEDF8' },
     dns:    { name: 'DNS', c: '#475569', t: '#EEF1F5' },
+    clock:  { name: '時計', c: '#B45309', t: '#FDF0E1' },
   };
   // アイコンの中身（64x64 の座標）
   const DRAW = {
@@ -67,6 +69,12 @@
       ${[18, 29, 40].map(y => `<line x1="26" y1="${y}" x2="32" y2="${y}" stroke="${INK}" stroke-width="2.4" stroke-linecap="round"/><line x1="35" y1="${y}" x2="46" y2="${y}" stroke="${c}" stroke-width="2.4" stroke-linecap="round"/>`).join('')}
       <rect x="52" y="14" width="6" height="10" rx="2" fill="#F5B700" stroke="${INK}" stroke-width="1.6"/>
       <rect x="52" y="30" width="6" height="10" rx="2" fill="#93C5FD" stroke="${INK}" stroke-width="1.6"/>`,
+    // 時計：丸い文字盤（種類の色の縁）、12の目盛りのうち4つを太く、長針と短針、下に小さな台
+    clock: (c, t) => `<rect x="24" y="54" width="16" height="6" rx="2" fill="${t}" stroke="${INK}" stroke-width="2"/>
+      <circle cx="32" cy="30" r="24" fill="${t}" stroke="${INK}" stroke-width="2.5"/><circle cx="32" cy="30" r="19" fill="#fff" stroke="${c}" stroke-width="3"/>
+      ${[0, 90, 180, 270].map(a => `<line x1="32" y1="14" x2="32" y2="18" stroke="${INK}" stroke-width="2.4" stroke-linecap="round" transform="rotate(${a} 32 30)"/>`).join('')}
+      <line x1="32" y1="30" x2="32" y2="17" stroke="${c}" stroke-width="3" stroke-linecap="round"/><line x1="32" y1="30" x2="41" y2="34" stroke="${c}" stroke-width="3.4" stroke-linecap="round"/>
+      <circle cx="32" cy="30" r="2.5" fill="${INK}"/>`,
   };
 
   // アイコンだけ（SVGの文字列）。size はピクセル
