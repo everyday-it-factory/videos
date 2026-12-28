@@ -11,6 +11,8 @@
 //   外のサービス（カード会社など、自分たちの外にあるシステム） = 雲
 //   レートリミッター（数えて、超えた分を止める係） = 門（2本の柱・上の梁に回数のランプ・柱の間の縞の遮断棒）。動画016で追加
 //   ブルームフィルタ（「ない」を安く確かめる、0と1の列） = 低い台の上に小さなマスが横一列（0は灰色、1は青く点る）。動画020で追加
+//   AIのモデル（LLM。文章を作るAI） = 角を落とした台の上に立てた板。板の前面に文字の行3本、上に4つの角の光の印。動画b002で追加
+//   道具（AIに渡すツール） = 取っ手つきの道具箱と、上に載せたスパナ。動画b002で追加
 // 新しい種類が要るときは、ここと icons2d.js の両方に足してから使う（同じ物を回ごとに違う形で描かない）
 //
 // 使い方（各回の scene3d.js から）:
@@ -40,6 +42,8 @@ export const TYPE = {
   bloom:  { name: 'ブルームフィルタ', c: '#4B4FA8' },
   dns:    { name: 'DNS', c: '#475569' },
   clock:  { name: '時計', c: '#B45309' },
+  model:  { name: 'AIのモデル', c: '#B5179E' },
+  tool:   { name: '道具', c: '#5B6B2F' },
 };
 
 // ---------- 小道具 ----------
@@ -230,6 +234,25 @@ export function part(type, opts = {}) {
     var hands = ms => { long.rotation.z = -ms / 1000 * Math.PI * 2; short.rotation.z = -ms / 12000 * Math.PI * 2; };
     hands(0);
     top = cy + R + .3;
+  } else if (type === 'model') {
+    // AIのモデル：低い台の上に立てた板（文章を書く頭）。前面に長さ違いの文字の行3本、板の上に4つの角の光の印（種類の色）
+    add(box(2.0, .3, 1.2, mat(bodyC), 0, .15, 0));
+    add(box(1.8, 1.7, .5, mat(faceC), 0, 1.15, 0));
+    [[1.55, 1.2], [1.2, .95], [.85, .6]].forEach(([y, w]) => g.add(box(w, .12, .04, acc(), -.6 + w / 2, y, .27)));
+    const star = new THREE.Group(); star.position.set(.65, 2.35, 0);
+    [0, Math.PI / 2].forEach(r => { const b = box(.14, .7, .14, acc(), 0, 0, 0); b.rotation.z = r; star.add(b); });
+    const d = box(.3, .3, .14, acc(), 0, 0, 0); d.rotation.z = Math.PI / 4; star.add(d);
+    g.add(star);
+    top = 2.9;
+  } else if (type === 'tool') {
+    // 道具：取っ手つきの道具箱（ふたの帯は種類の色、前に白い留め金）。上にスパナを斜めに載せる
+    add(box(1.9, .9, 1.0, mat(bodyC), 0, .45, 0));
+    add(box(1.94, .26, 1.04, acc(), 0, .9, 0));
+    g.add(box(.26, .26, .04, mat('#ffffff'), 0, .62, .52));
+    [-.4, .4].forEach(x => add(box(.1, .4, .1, mat(tone(c, .4)), x, 1.2, 0)));
+    add(box(.9, .1, .1, mat(tone(c, .4)), 0, 1.4, 0));
+    const wr = box(1.2, .14, .14, mat('#9CA3AF'), .15, 1.15, .3); wr.rotation.z = .5; add(wr);
+    top = 1.9;
   }
 
   g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });

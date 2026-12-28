@@ -10,6 +10,8 @@
 //     ブルームフィルタ（「ない」を安く確かめる、0と1の列） = 台の上に小さなマスが横一列（0は灰色、1は青く点る）。上に3本の短い矢印。動画020で追加
 //     DNS（名前から住所を引く、インターネットの電話帳） = 閉じた本（背表紙と、ページの行）に、見出しの耳。動画023で追加
 //     時計（サーバーの時刻） = 丸い文字盤に12の目盛りと2本の針、下に小さな台。動画024で追加
+//     AIのモデル（LLM。文章を作るAI） = 角の丸い板に文字の行3本、右上に4つの角の光の印。動画b002で追加
+//     道具（AIに渡すツール） = 取っ手つきの道具箱に、スパナ。動画b002で追加
 // - 色で役割（種類ごとに固定）、文字で名前。名札には役割と製品名の両方を書いてよい（例: 「キャッシュ」＋「Redis」）
 // 新しい種類が要るときは、ここと parts3d.js の両方に足してから使う
 (function () {
@@ -27,6 +29,8 @@
     bloom:  { name: 'ブルームフィルタ', c: '#4B4FA8', t: '#ECEDF8' },
     dns:    { name: 'DNS', c: '#475569', t: '#EEF1F5' },
     clock:  { name: '時計', c: '#B45309', t: '#FDF0E1' },
+    model:  { name: 'AIのモデル', c: '#B5179E', t: '#FBE7F6' },
+    tool:   { name: '道具', c: '#5B6B2F', t: '#EEF2E1' },
   };
   // アイコンの中身（64x64 の座標）
   const DRAW = {
@@ -75,6 +79,16 @@
       ${[0, 90, 180, 270].map(a => `<line x1="32" y1="14" x2="32" y2="18" stroke="${INK}" stroke-width="2.4" stroke-linecap="round" transform="rotate(${a} 32 30)"/>`).join('')}
       <line x1="32" y1="30" x2="32" y2="17" stroke="${c}" stroke-width="3" stroke-linecap="round"/><line x1="32" y1="30" x2="41" y2="34" stroke="${c}" stroke-width="3.4" stroke-linecap="round"/>
       <circle cx="32" cy="30" r="2.5" fill="${INK}"/>`,
+    // AIのモデル：角の丸い板（文章を書く頭）に文字の行3本（長さ違い）。右上に4つの角の光の印
+    model: (c, t) => `<rect x="6" y="14" width="44" height="42" rx="10" fill="${t}" stroke="${INK}" stroke-width="2.5"/>
+      ${[[26, 30], [35, 24], [44, 16]].map(([y, w]) => `<line x1="14" y1="${y}" x2="${14 + w}" y2="${y}" stroke="${c}" stroke-width="3.4" stroke-linecap="round"/>`).join('')}
+      <path d="M50 2 Q51.5 10.5 60 12 Q51.5 13.5 50 22 Q48.5 13.5 40 12 Q48.5 10.5 50 2 Z" fill="${c}" stroke="${INK}" stroke-width="1.8" stroke-linejoin="round"/>`,
+    // 道具：取っ手つきの道具箱。前に留め金、上にスパナが斜めに顔を出す
+    tool: (c, t) => `<path d="M40 28 L54 6 M50 4 a6 6 0 1 0 8 8" fill="none" stroke="${INK}" stroke-width="4" stroke-linecap="round"/>
+      <path d="M24 26 v-8 h16 v8" fill="none" stroke="${INK}" stroke-width="3"/>
+      <rect x="6" y="26" width="52" height="30" rx="4" fill="${t}" stroke="${INK}" stroke-width="2.5"/>
+      <rect x="6" y="26" width="52" height="9" rx="3" fill="${c}" stroke="${INK}" stroke-width="2.5"/>
+      <rect x="28" y="32" width="8" height="8" rx="1.5" fill="#fff" stroke="${INK}" stroke-width="1.8"/>`,
   };
 
   // アイコンだけ（SVGの文字列）。size はピクセル
