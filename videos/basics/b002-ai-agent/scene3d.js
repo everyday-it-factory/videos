@@ -16,7 +16,7 @@ const pulse = (t, at, w = .5) => Math.max(0, 1 - Math.abs(t - at) / w);
 const loop = (() => {
   const S = isoStage({ center: [0, .9, .6], halfWidth: 8.6 });
   S.scene.add(new THREE.AmbientLight('#ffffff', 1.2));
-  const X = { p: new THREE.Vector3(-4.4, 0, 0), m: new THREE.Vector3(4.4, 0, 0), tl: new THREE.Vector3(-4.4, 0, 3.2) };
+  const X = { p: new THREE.Vector3(-4.4, 0, 0), m: new THREE.Vector3(4.4, 0, 0), tl: new THREE.Vector3(-6.2, 0, 2.6) };
   const P = { p: part('server'), m: part('model'), tl: part('tool') };
   for (const k in P) { P[k].g.position.copy(X[k]); S.scene.add(P[k].g); }
   const w = wire(S.scene, X.p, X.m, { gap: 1.4 });
@@ -56,7 +56,7 @@ const loop = (() => {
     P.m.flash(mFlash); P.tl.flash(tFlash); P.p.flash(pFlash);
     S.render();
     const lab = k => S.toPanel(X[k].clone().setY(P[k].top));
-    return { p: lab('p'), m: lab('m'), tl: lab('tl'), stack: S.toPanel(pos.clone().setY(.2 + n * .13 + .5)), n };
+    return { p: lab('p'), m: lab('m'), tl: S.toPanel(X.tl.clone().setZ(X.tl.z + 1.1)), stack: S.toPanel(pos.clone().setY(.2 + n * .13 + .5)), n };
   }
   return { canvas: S.canvas, draw };
 })();

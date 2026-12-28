@@ -240,8 +240,8 @@ export function part(type, opts = {}) {
     add(box(1.8, 1.7, .5, mat(faceC), 0, 1.15, 0));
     [[1.55, 1.2], [1.2, .95], [.85, .6]].forEach(([y, w]) => g.add(box(w, .12, .04, acc(), -.6 + w / 2, y, .27)));
     const star = new THREE.Group(); star.position.set(.65, 2.35, 0);
-    [0, Math.PI / 2].forEach(r => { const b = box(.14, .7, .14, acc(), 0, 0, 0); b.rotation.z = r; star.add(b); });
-    const d = box(.3, .3, .14, acc(), 0, 0, 0); d.rotation.z = Math.PI / 4; star.add(d);
+    // 4つの角の光の印（十字に見えないよう、細長いひし形を縦と横に重ねる）
+    [[.16, .46], [.46, .16]].forEach(([sx, sy]) => { const o = new THREE.Mesh(new THREE.OctahedronGeometry(1, 0), acc()); o.scale.set(sx, sy, .12); outline(o); star.add(o); });
     g.add(star);
     top = 2.9;
   } else if (type === 'tool') {
