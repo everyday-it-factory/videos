@@ -282,17 +282,21 @@ V(29, v => {
   el(v, CODE("code", 160, 170, `{ <span data-k="kn">"name": "get_weather",</span>
   <span data-k="kd">"description": "Get the current weather in a given location",</span>
   <span data-k="ki">"input_schema": { "type": "object",
-    "properties": { "location": { "type": "string" },
-                    "unit": { "enum": ["celsius", "fahrenheit"] } },
-    "required": ["location"] }</span> }`, "font-size:34px"));
+    "properties": { <span data-k="kl">"location": { "type": "string" }</span>,
+                    <span data-k="ku">"unit": { "enum": ["celsius", "fahrenheit"] }</span> },
+    <span data-k="kr">"required": ["location"]</span> }</span> }`, "font-size:34px"));
   el(v, src("ds", 160, 560, 1600, "Anthropic のドキュメントの例（一部を省略。2026年12月に確認）"));
   el(v, tag("tn", 160, 640, "① 名前"));
   el(v, tag("td", 400, 640, "② 説明: 場所の今の天気を調べる"));
-  el(v, tag("ti", 160, 730, "③ 引数の形: 場所は必ず渡す／単位は摂氏か華氏"));
+  el(v, tag("ti", 160, 730, "③ 引数の形: 場所は必ず渡す"));
+  el(v, tag("ti2", 780, 730, "単位は、摂氏か華氏のどちらか"));
+  el(v, tag("ex", 1180, 560, "天気を調べる道具の例", "#1F2937"));
   el(v, tag("js", 160, 820, "形の書き方 ＝ JSON Schema（データの形を書く決まった書き方）", "#1F2937"));
 }, (v, t) => {
-  play(v, t, [["code", 29, "pop"], ["ds", "29@.4"], ["tn", "31@.2", "pop"], ["td", "31@.55", "pop"], ["ti", 32, "pop"], ["js", 34, "pop"]]);
-  mark(v, "kn", t > P(31, .15) && t < P(31, .5)); mark(v, "kd", t > P(31, .5) && t < at(32)); mark(v, "ki", t > at(32) && t < at(34));
+  play(v, t, [["code", 29, "pop"], ["ds", "29@.3"], ["ex", "29@.55", "pop"], ["tn", "31@.2", "pop"], ["td", "31@.55", "pop"], ["ti", 32, "pop"], ["ti2", "32@.5", "pop"], ["js", 34, "pop"]]);
+  mark(v, "kn", t > P(31, .15) && t < P(31, .5)); mark(v, "kd", t > P(31, .5) && t < at(32)); mark(v, "ki", t > at(32) && t < P(32, .2));
+  const blue = (k, on) => { const e = q(v, k); e.style.background = on ? "#2F6FB0" : "transparent"; e.style.borderRadius = "8px"; };
+  blue("kl", t > P(32, .2) && t < P(32, .5)); blue("kr", t > P(32, .2) && t < P(32, .5)); blue("ku", t > P(32, .5) && t < at(34));
 }, 1);
 V(35, v => {
   el(v, `<div class="abs" data-k="pbox" style="left:140px;top:200px;width:760px;height:620px;border:4px dashed var(--line);border-radius:28px"></div>`);
@@ -333,8 +337,8 @@ V(44, v => {
 "content": [
   { "type": "text", "text": "I'll check the current weather in San Francisco for you." },
   <span data-k="tu">{ "type": "tool_use", "id": "toolu_01A09q90qw90lq917835lq9",
-    "name": "get_weather",
-    "input": { "location": "San Francisco, CA", "unit": "celsius" } }</span> ]`, "font-size:30px"));
+    <span data-k="tn2">"name": "get_weather"</span>,
+    "input": { <span data-k="tl2">"location": "San Francisco, CA"</span>, <span data-k="tu2">"unit": "celsius"</span> } }</span> ]`, "font-size:30px"));
   el(v, src("ds", 120, 520, 1600, "Anthropic のドキュメントの例（返事の一部。2026年12月に確認）"));
   el(v, tag("t1", 120, 600, "tool_use ＝「道具を使いたいので、いったん止まります」"));
   el(v, card("jp", 120, 690, 1600, 120, "「get_weather を、場所はサンフランシスコ、単位は摂氏で使って」", "font-size:40px;border-color:var(--acc)"));
@@ -342,6 +346,8 @@ V(44, v => {
 }, (v, t) => {
   play(v, t, [["code", 44, "pop"], ["ds", "44@.4"], ["t1", 45, "pop"], ["jp", 47, "pop"], ["nw", 49]]);
   mark(v, "sr", t > P(44, .3) && t < at(46)); mark(v, "tu", t > at(46) && t < at(49));
+  // セリフ47の間、頼みごとの中を「名前 → 場所 → 単位」の順に青く光らせる
+  [["tn2", .15, .45], ["tl2", .45, .75], ["tu2", .75, 1]].forEach(([k, a, b]) => { const e = q(v, k), on = t > P(47, a) && t < P(47, b); e.style.background = on ? "#2F6FB0" : "transparent"; e.style.borderRadius = "8px"; });
 }, 2);
 V(50, v => {
   el(v, PARTS2D.partCard("server", "p", 180, 300, { name: "プログラム", w: 340 }));
@@ -406,8 +412,9 @@ V(60, v => {
     el(v, text("bn" + i, 460 + n * 150, 430 + i * 110, 300, `${n}枚`, "font-size:38px;justify-content:flex-start"));
   });
   el(v, card("money", 1380, 600, 420, 160, "→ あとで<br>お金の話に", "font-size:40px;border-color:var(--acc)"));
+  el(v, tag("redo", 1100, 120, "毎回、最初の質問から全部", "var(--blue)"));
 }, (v, t) => {
-  play(v, t, [["doc", 60, "pop"], ["ds", "61@.2"], ["money", "62@.6", "pop"]]);
+  play(v, t, [["doc", 60, "pop"], ["redo", "60@.5", "pop"], ["ds", "61@.2"], ["money", "62@.6", "pop"]], [["doc", 61, "62@.1"]]);
   for (let i = 0; i < 4; i++) { const k = seg(t, P(62, .05 + i * .12), P(62, .15 + i * .12)); for (const kk of ["bl", "bn"]) q(v, kk + i).style.opacity = k; const b = q(v, "bb" + i); b.style.opacity = k; b.style.transform = `scaleX(${k})`; }
 }, 2);
 
@@ -428,7 +435,7 @@ V(63, v => {
 }, (v, t) => {
   play(v, t, [["code", 63, "pop"], ["ds", "64@.3"]]);
   show(q(v, "doc"), seg(t, at(65), at(65) + .4) * (1 - seg(t, at(70), at(70) + .3))); pop(q(v, "wise"), seg(t, at(70), at(70) + .4));
-  const hl = [["k1", "67@0", "67@.3"], ["k2", "67@.3", "67@.55"], ["k3", "67@.55", 68], ["k4", 68, "68@.45"], ["k5", "68@.45", "68@.75"], ["k1", "68@.75", 69]];
+  const hl = [["k3", "65@.45", "65@.95"], ["k4", "70@.55", "70@.8"], ["k5", "70@.8", "e70"], ["k1", "67@0", "67@.3"], ["k2", "67@.3", "67@.55"], ["k3", "67@.55", 68], ["k4", 68, "68@.45"], ["k5", "68@.45", "68@.75"], ["k1", "68@.75", 69]];
   ["k1", "k2", "k3", "k4", "k5"].forEach(k => mark(v, k, hl.some(([kk, a, b]) => kk === k && t > at(a) && t < at(b))));
 }, 3);
 V(71, v => {
@@ -495,8 +502,8 @@ V(83, v => {
   svg(v, 1920, 1080, [0, 1, 2].map(i => A(`M 1410 540 L ${1170 + i * 260} 590`, "aa" + i, i === 1)).join(""));
   el(v, src("ds", 140, 800, 1640, "Anthropic「Building effective agents」（2024年12月）: まず一番単純な作りから始める"));
 }, (v, t) => {
-  play(v, t, [["wt", 83], ["wd", "83@.2"], ["ws0", "83@.4"], ["ws1", "83@.45"], ["ws2", "83@.5"], ["ws3", "83@.55"], ["wn", "83@.75"], ["at", 84], ["ad", "84@.3"], ["am", "84@.4"], ["at0", "84@.6"], ["at1", "84@.65"], ["at2", "84@.7"], ["ds", "85@.4"]]);
-  for (let i = 0; i < 3; i++) { q(v, "wa" + i).style.opacity = seg(t, P(83, .5), P(83, .7)); q(v, "aa" + i).style.opacity = seg(t, P(84, .7), P(84, .9)) * (i === 1 ? 1 : .4); }
+  play(v, t, [["wt", 83], ["wd", 83], ["ws0", 83], ["ws1", 83], ["ws2", 83], ["ws3", 83], ["wn", "83@.5"], ["at", 84], ["ad", "84@.3"], ["am", "84@.4"], ["at0", "84@.6"], ["at1", "84@.65"], ["at2", "84@.7"], ["ds", "85@.4"]]);
+  for (let i = 0; i < 3; i++) { q(v, "wa" + i).style.opacity = seg(t, L(83) + .2, L(83) + .6); q(v, "aa" + i).style.opacity = seg(t, P(84, .7), P(84, .9)) * (i === 1 ? 1 : .4); }
 }, 4);
 V(86, v => {
   el(v, H1("h", "エージェントは、払って手に入れる作り", 130));
@@ -530,7 +537,7 @@ V(94, v => {
   svg(v, 1920, 1080, [0, 1, 2, 3].map(i => A(`M ${455 + i * 330} 620 L ${485 + i * 330} 620`, "sa" + i)).join(""));
   el(v, card("fb", 160, 760, 1600, 120, "テストの失敗のような道具の結果 ＝ 次の一手の手がかり", "font-size:40px;border-color:var(--acc)"));
 }, (v, t) => {
-  play(v, t, [["ds", 94], ["two", "94@.5", "pop"], ["t0", 96], ["t1", "96@.3"], ["s0", 97], ["s1", "97@.25"], ["s2", "97@.45"], ["s3", "97@.6"], ["s4", "97@.8"], ["fb", 99, "pop"]], [["s3", "99@0"]]);
+  play(v, t, [["ds", 94], ["two", "94@.5", "pop"], ["t0", 96], ["t1", "96@.3"], ["s0", 97], ["s1", "97@.25"], ["s2", "97@.45"], ["s3", "97@.6"], ["s4", "97@.8"], ["fb", 99, "pop"]], [["s3", "99@0", "99@.5"], ["s2", "99@.5", 100], ["fb", 100]]);
   for (let i = 0; i < 4; i++) q(v, "sa" + i).style.opacity = seg(t, P(97, .25 + i * .18), P(97, .35 + i * .18));
 }, 5);
 V(101, v => {
@@ -618,7 +625,7 @@ V(124, v => {
   el(v, note("absn", 1000, 660, 760, "全部書いた住所（絶対パス）だけを受け付ける", "font-size:30px;justify-content:flex-start"));
   el(v, text("ok", 1000, 740, 760, "○ 間違えずに使えた", "font-size:40px;color:#2E8B57;justify-content:flex-start"));
   el(v, src("ds", 240, 870, 1500, "Anthropic「Building effective agents」（2024年12月）の付録より"));
-}, (v, t) => play(v, t, [["h", 124], ["tr", "125@.3"], ["ds", 126], ["rel", "126@.6", "pop"], ["reln", "126@.7"], ["here", 128], ["ng", "128@.5"], ["abs", 129, "pop"], ["absn", "129@.3"], ["ok", "129@.7", "pop"]]), 6);
+}, (v, t) => play(v, t, [["h", 124], ["tr", "126@.2"], ["ds", 126], ["rel", "126@.55", "pop"], ["reln", "126@.7"], ["here", 128], ["ng", "128@.5"], ["abs", 129, "pop"], ["absn", "129@.3"], ["ok", "129@.7", "pop"]]), 6);
 V(130, v => {
   el(v, H1("h", "AIより先に、道具を間違えにくく", 130));
   el(v, card("bad", 160, 260, 760, 260, `<div><span style="color:var(--gray)">✕ 悪い例</span><br><span class="mono">"failed"</span></div>`, "font-size:44px;border-color:var(--gray)"));
@@ -671,13 +678,17 @@ V(149, v => {
 }, (v, t) => {
   play(v, t, [["log", 149, "pop"], ["a", 150], ["b", 151]]);
   for (let i = 0; i < 5; i++) pop(q(v, "t" + i), seg(t, P(150, .2 + i * .15), P(150, .3 + i * .15)));
+  // セリフ151の間、往復の順に1行ずつ光らせる（頼む → 実行して返す → … → 話し終える）
+  for (let i = 0; i < 5; i++) { const on = t > P(151, i * .18) && t < P(151, (i + 1) * .18); q(v, "l" + (i + 1)).style.outline = on ? "4px solid #E4572E" : "none"; q(v, "l" + (i + 1)).style.borderRadius = "8px"; }
+  q(v, "b").classList.toggle("hl", false);
 }, 7);
 V(153, v => {
   el(v, H1("h", "AIエージェント ＝ 頭のAIと、手のプログラムの往復", 140));
   el(v, card("c1", 200, 280, 1520, 140, "① AIは実行しない。頼みごとを書き、プログラムが実行して結果を返す", "font-size:38px;justify-content:flex-start;padding-left:50px"));
   el(v, card("c2", 200, 450, 1520, 140, "② 芯は短いループ。止まる条件と回数の上限を決める", "font-size:38px;justify-content:flex-start;padding-left:50px"));
   el(v, card("c3", 200, 620, 1520, 140, "③ 道具は説明と形が大事。強い操作は、人が確かめてから", "font-size:38px;justify-content:flex-start;padding-left:50px"));
-}, (v, t) => play(v, t, [["h", 153], ["c1", "153@.3"], ["c2", 154], ["c3", "154@.5"]], [["c2", "154@.2", "154@.5"], ["c3", "154@.5"]]), 7);
+  el(v, text("end", 200, 800, 1520, "道具の作り・止める条件・守り方で、出来が分かれる", "font-size:44px;color:var(--acc)"));
+}, (v, t) => play(v, t, [["h", 153], ["c1", "153@.3"], ["c2", 154], ["c3", "154@.4"], ["end", "154@.75", "pop"]], [["c1", "153@.3", 154], ["c2", "154@.2", "154@.4"], ["c3", "154@.4"]]), 7);
 
 // ---------- 初期化 ----------
 function init(data) {
