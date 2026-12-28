@@ -39,6 +39,7 @@ export const TYPE = {
   limiter:{ name: 'レートリミッター', c: '#8B5E3C' },
   bloom:  { name: 'ブルームフィルタ', c: '#4B4FA8' },
   dns:    { name: 'DNS', c: '#475569' },
+  clock:  { name: '時計', c: '#B45309' },
 };
 
 // ---------- 小道具 ----------
@@ -212,6 +213,23 @@ export function part(type, opts = {}) {
     for (let i = 0; i < 3; i++) { g.add(box(.3, .07, .02, ln, -.3, 1.45 - i * .42, .26)); g.add(box(.55, .07, .02, mat(tone(c, .55)), .2, 1.45 - i * .42, .26)); }
     g.add(box(.12, .28, .3, mat('#F5B700'), .82, 1.5, 0)); g.add(box(.12, .28, .3, mat('#93C5FD'), .82, 1.0, 0));
     top = 2.3;
+  } else if (type === 'clock') {
+    // 時計（サーバーの時刻）：小さな台の上に立てた丸い文字盤。12の目盛りと、長針・短針（種類の色）
+    //   返り値の hands(ms) で針を回す。ms = 時計が指しているミリ秒（長針は1秒で1周する見せ方。戻せば逆に回る）
+    add(box(.9, .2, .6, mat(bodyC), 0, .1, 0));
+    add(box(.16, .5, .16, mat(bodyC), 0, .45, 0));
+    const R = .95, cy = 1.55;
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(R, R, .2, 48), mat(tone(c, .55))); rim.rotation.x = Math.PI / 2; rim.position.set(0, cy, 0); add(rim);
+    const face = new THREE.Mesh(new THREE.CylinderGeometry(R * .86, R * .86, .05, 48), mat('#ffffff')); face.rotation.x = Math.PI / 2; face.position.set(0, cy, .1); g.add(face);
+    const tick = mat('#1F2937');
+    for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2, r0 = R * .7; const tk = box(i % 3 ? .05 : .09, i % 3 ? .12 : .2, .03, tick, Math.sin(a) * r0, cy + Math.cos(a) * r0, .14); tk.rotation.z = -a; g.add(tk); }
+    const hm = acc();
+    const mk = (len, wd) => { const pv = new THREE.Group(); pv.position.set(0, cy, .16); const h = box(wd, len, .04, hm, 0, len / 2 - .06, 0); pv.add(h); g.add(pv); return pv; };
+    const long = mk(R * .72, .07), short = mk(R * .45, .1);
+    g.add(box(.14, .14, .06, tick, 0, cy, .19));
+    var hands = ms => { long.rotation.z = -ms / 1000 * Math.PI * 2; short.rotation.z = -ms / 12000 * Math.PI * 2; };
+    hands(0);
+    top = cy + R + .3;
   }
 
   g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
@@ -222,6 +240,7 @@ export function part(type, opts = {}) {
   }
   const r = { g, top, flash };
   if (type === 'bloom') Object.assign(r, { bits, cellX, cellTop });
+  if (type === 'clock') Object.assign(r, { hands });
   return r;
 }
 
