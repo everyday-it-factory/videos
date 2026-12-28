@@ -291,12 +291,13 @@ V(29, v => {
   el(v, tag("ti", 160, 730, "③ 引数の形: 場所は必ず渡す"));
   el(v, tag("ti2", 780, 730, "単位は、摂氏か華氏のどちらか"));
   el(v, tag("ex", 1180, 560, "天気を調べる道具の例", "#1F2937"));
+  ["①", "②", "③"].forEach((n, i) => el(v, `<div class="abs center" data-k="bd${i}" style="left:84px;top:${186 + i * 46}px;width:56px;height:56px;border-radius:50%;background:var(--acc);color:#fff;font-size:30px;font-weight:700">${n}</div>`));
   el(v, tag("js", 160, 820, "形の書き方 ＝ JSON Schema（データの形を書く決まった書き方）", "#1F2937"));
 }, (v, t) => {
-  play(v, t, [["code", 29, "pop"], ["ds", "29@.3"], ["ex", "29@.55", "pop"], ["tn", "31@.2", "pop"], ["td", "31@.55", "pop"], ["ti", 32, "pop"], ["ti2", "32@.5", "pop"], ["js", 34, "pop"]]);
+  play(v, t, [["code", 29, "pop"], ["ds", "29@.3"], ["ex", "29@.55", "pop"], ["bd0", "30@.3", "pop"], ["bd1", "30@.45", "pop"], ["bd2", "30@.6", "pop"], ["tn", "31@.2", "pop"], ["td", "31@.55", "pop"], ["ti", 32, "pop"], ["ti2", "32@.5", "pop"], ["js", 34, "pop"]]);
   mark(v, "kn", t > P(31, .15) && t < P(31, .5)); mark(v, "kd", t > P(31, .5) && t < at(32)); mark(v, "ki", t > at(32) && t < P(32, .2));
   const blue = (k, on) => { const e = q(v, k); e.style.background = on ? "#2F6FB0" : "transparent"; e.style.borderRadius = "8px"; };
-  blue("kl", t > P(32, .2) && t < P(32, .5)); blue("kr", t > P(32, .2) && t < P(32, .5)); blue("ku", t > P(32, .5) && t < at(34));
+  blue("kl", t > P(32, .2) && t < P(32, .5)); blue("kr", t > P(32, .2) && t < P(32, .5)); blue("ku", t > P(32, .5) && t < at(33)); if (t > at(33) && t < at(34)) mark(v, "ki", true);
 }, 1);
 V(35, v => {
   el(v, `<div class="abs" data-k="pbox" style="left:140px;top:200px;width:760px;height:620px;border:4px dashed var(--line);border-radius:28px"></div>`);
@@ -569,7 +570,7 @@ V(107, v => {
   el(v, `<div class="abs" data-k="gl" style="left:1100px;top:400px">${PARTS2D.partCard("tool", "gc", 0, 0, { name: "search_contacts", sub: "連絡先を探す", w: 560, h: 260 }).replace("position:absolute", "")}</div>`);
   el(v, src("ds", 160, 750, 1600, "Anthropic「Writing effective tools for agents」（2025年9月）の例"));
   el(v, card("why", 160, 820, 1600, 120, "何百件もの一覧が結果に入ると、それだけで履歴が膨らむ。要るのは探した答え", "font-size:36px"));
-}, (v, t) => play(v, t, [["h", 107], ["bad", 108], ["bt", 108], ["bl", "108@.4"], ["good", 109], ["gt", 109], ["gl", "109@.4", "pop"], ["ds", "109@.5"], ["why", 111, "pop"]]), 5);
+}, (v, t) => play(v, t, [["h", 107], ["bad", 108], ["bt", 108], ["bl", "108@.4"], ["good", 109], ["gt", 109], ["gl", "109@.4", "pop"], ["ds", "109@.5"], ["why", 111, "pop"]], [["bad", "110@.15", 111], ["good", 111]]), 5);
 V(112, v => {
   el(v, PARTS2D.partCard("model", "a0", 160, 250, { name: "AIのアプリA", w: 360 }));
   el(v, PARTS2D.partCard("model", "a1", 160, 560, { name: "AIのアプリB", w: 360 }));
@@ -579,7 +580,7 @@ V(112, v => {
   el(v, src("ds", 160, 830, 1600, "公式サイト: AIのアプリと外の仕組みをつなぐ、オープンソースの共通の決まり。「AIのアプリのためのUSB-Cのようなもの」（2026年12月に確認）"));
   el(v, tag("no", 760, 640, "中身は、ここでは扱わない", "#1F2937"));
 }, (v, t) => {
-  play(v, t, [["a0", 112], ["a1", "112@.2"], ["t", "112@.4"], ["mcp", 113, "pop"], ["ds", "113@.5"], ["no", 114, "pop"]]);
+  play(v, t, [["a0", 112], ["a1", "112@.2"], ["t", "112@.4"], ["mcp", 113, "pop"], ["ds", "113@.5"], ["no", 114, "pop"]], [["mcp", "114@.45"]]);
   for (let i = 0; i < 3; i++) q(v, "x" + i).style.opacity = seg(t, P(113, .2), P(113, .4));
 }, 5);
 
@@ -625,7 +626,9 @@ V(124, v => {
   el(v, note("absn", 1000, 660, 760, "全部書いた住所（絶対パス）だけを受け付ける", "font-size:30px;justify-content:flex-start"));
   el(v, text("ok", 1000, 740, 760, "○ 間違えずに使えた", "font-size:40px;color:#2E8B57;justify-content:flex-start"));
   el(v, src("ds", 240, 870, 1500, "Anthropic「Building effective agents」（2024年12月）の付録より"));
-}, (v, t) => play(v, t, [["h", 124], ["tr", "126@.2"], ["ds", 126], ["rel", "126@.55", "pop"], ["reln", "126@.7"], ["here", 128], ["ng", "128@.5"], ["abs", 129, "pop"], ["absn", "129@.3"], ["ok", "129@.7", "pop"]]), 6);
+  el(v, tag("sym", 240, 200, "症状: 変な引数で呼ばれる", "#1F2937"));
+  el(v, tag("cause", 760, 200, "原因は、たいてい道具の作りのほう"));
+}, (v, t) => play(v, t, [["h", 124], ["sym", "124@.45", "pop"], ["cause", "125@.3", "pop"], ["tr", 126], ["ds", "126@.3"], ["rel", "126@.55", "pop"], ["reln", "126@.7"], ["here", 128], ["ng", "128@.5"], ["abs", 129, "pop"], ["absn", "129@.3"], ["ok", "129@.7", "pop"]]), 6);
 V(130, v => {
   el(v, H1("h", "AIより先に、道具を間違えにくく", 130));
   el(v, card("bad", 160, 260, 760, 260, `<div><span style="color:var(--gray)">✕ 悪い例</span><br><span class="mono">"failed"</span></div>`, "font-size:44px;border-color:var(--gray)"));
