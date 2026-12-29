@@ -23,6 +23,8 @@ const bits = (() => {
   const N = 64, C = 16, step = 1.3, rowGap = 1.9;
   const pos = i => new THREE.Vector3((i % C - (C - 1) / 2) * step, 0, (Math.floor(i / C) - 1.5) * rowGap);
   const S = isoStage({ center: [0, .6, 0], halfWidth: 15.5 });
+  // 舞台を広く取ると、影の地図の1マスが大きくなり、床全体が自分の影で暗くなる（影のにじみ）。光の側で少しずらして防ぐ
+  S.scene.traverse(o => { if (o.isDirectionalLight) { o.shadow.bias = -0.0008; o.shadow.normalBias = 0.04; } });
   const blocks = [];
   for (let i = 0; i < N; i++) {
     const one = BITS[i] === '1';
@@ -52,7 +54,7 @@ const bits = (() => {
     S.render();
     const top = (i, y = 2.4) => pos(i).setY(y);
     const midOf = (a, b, y) => top(a, y).add(top(b, y)).multiplyScalar(.5);
-    return { s: S.toPanel(top(0, 2.6)), e: S.toPanel(midOf(1, 11, 2.6)), m: S.toPanel(midOf(48, 63, 0)) };
+    return { s: S.toPanel(top(0, 2.6)), e: S.toPanel(midOf(1, 11, 2.6)), m: S.toPanel(midOf(48, 63, 0).add(new THREE.Vector3(0, 0, 1.4))) };
   }
   return { canvas: S.canvas, draw };
 })();
