@@ -245,7 +245,7 @@ V(15, v => {
 }, 0);
 // 0.1g は、のせても外しても終わらない
 const STEPS01 = [ // [時刻, のせる分銅, 状態]
-  ["18@0", [4], "まだ軽い"], ["18@.35", [4, 5], "まだ軽い"], ["19@0", [4, 5, 6], "重すぎ"], ["19@.3", [4, 5], "外す"], ["19@.45", [4, 5, 7], "重すぎ"], ["19@.65", [4, 5], "外す"]];
+  ["18@0", [4], "まだ軽い"], ["18@.35", [4, 5], "まだ軽い"], ["18@.75", [4, 5], "あとちょっと"], ["19@0", [4, 5, 6], "重すぎ"], ["19@.3", [4, 5], "外す"], ["19@.45", [4, 5, 7], "重すぎ"], ["19@.65", [4, 5], "外す"]];
 V(17, v => {
   balance(v, 960, 400, "0.1g");
   el(v, text("ttl", 160, 150, 1600, "では、0.1g は？", "font-size:52px"));
@@ -273,7 +273,7 @@ V(21, v => {
   el(v, card("r2", 1000, 560, 760, 220, `<div>ぴったり書けるのは<br>分母が<span style="color:var(--acc)">&nbsp;2だけ&nbsp;</span>でできている数</div>`, "font-size:40px;border-color:var(--acc)"));
   el(v, text("ten", 160, 830, 1600, "10分の1 ＝ 分母に<span style='color:var(--acc)'>5</span>が入る → 2進数では書き切れない", "font-size:44px"));
   el(v, text("ok", 160, 920, 1600, "ぴったり量れるのは 0.5（1/2）・0.25（1/4）・0.75（3/4）など", "font-size:38px;color:#2E8B57"));
-}, (v, t) => play(v, t, [["t10", 21], ["d3", 22], ["t2", "22@.5"], ["b1", "22@.6"], ["r10", 23], ["r2", "23@.6", "pop"], ["ten", 24, "pop"], ["ok", 25]], [["r2", 24, 25]]), 0);
+}, (v, t) => play(v, t, [["t10", 21], ["t2", "21@.1"], ["b1", "21@.3"], ["d3", 22], ["r10", 23], ["r2", "23@.6", "pop"], ["ten", 24, "pop"], ["ok", 25]], [["r2", 24, 25], ["r10", "25@.5"]]), 0);
 V(26, v => {
   el(v, H1("h", "分銅のたとえを、本物に置き換えると", 130));
   const rows = [["分銅を使う／使わない", "2進数の 1 と 0"], ["分銅の数", "有効な桁（53ビット）"], ["一番近い組み合わせを選ぶ", "丸め"]];
@@ -357,7 +357,10 @@ V(49, v => {
   el(v, card("why", 1000, 200, 760, 260, `<div>表示が<span style="color:var(--acc)">気を利かせている</span><br><span style="font-size:34px;color:var(--gray)">元の数に戻せる、一番短い書き方<br>（Python 3.1から）</span></div>`, "font-size:44px"));
   el(v, src("ds", 160, 560, 1600, "出典: Python ドキュメント「Floating-Point Arithmetic: Issues and Limitations」（2026年12月に確認）"));
   el(v, card("short", 160, 660, 1600, 220, `<div><span class="mono" style="color:var(--acc)">0.30000000000000004</span> は、一番短く書いてもこれ<br><span style="font-size:36px;color:var(--gray)">「0.3」と書くと、別の目盛りを指してしまう</span></div>`, "font-size:44px"));
-}, (v, t) => play(v, t, [["con", 49], ["ai", "49@.2"], ["ao", "49@.4", "pop"], ["why", 50, "pop"], ["ds", "50@.5"], ["bi", 51], ["bo", "51@.4", "pop"], ["short", 53, "pop"]]), 1);
+}, (v, t) => {
+  play(v, t, [["con", 49], ["ai", "49@.2"], ["ao", "49@.4", "pop"], ["why", 50, "pop"], ["ds", "50@.5"], ["bi", 51], ["bo", "51@.4", "pop"], ["short", 53, "pop"]]);
+  mark(v, "ao", t > P(49, .75) && t < at(50)); mark(v, "bo", t > P(51, .7) && t < at(52));
+}, 1);
 V(54, v => {
   el(v, text("q", 160, 170, 1600, "小数は、全部ずれている？", "font-size:56px"));
   el(v, consoleBox("con", 360, 300, 1200, "JavaScript（Node.js 22）", [["a", "0.5 + 0.25 === 0.75", "true", "#86EFAC"]], 52));
@@ -400,7 +403,7 @@ V(65, v => {
   el(v, tag("om", 160, 640, "先頭はいつも 1 → 書かずに省く"));
   el(v, text("n", 160, 760, 1600, "書くのは52ビット、持っているのは<span style='color:var(--acc)'>53桁</span>ぶん", "font-size:54px"));
 }, (v, t) => {
-  play(v, t, [["doc", 65, "pop"], ["ds", "65@.4"], ["row", 66], ["om", "66@.6", "pop"], ["n", 67, "pop"]]);
+  play(v, t, [["doc", 65, "pop"], ["ds", "65@.4"], ["row", 66], ["om", "66@.6", "pop"], ["n", 67, "pop"]], [["doc", "67@.55", 68]]);
   mark(v, "one", t > P(66, .4));
   const c0 = q(v, "c0"); c0.style.opacity = t > P(67, .2) ? .3 : 1; c0.style.textDecoration = t > P(67, .2) ? "line-through" : "none";
 }, 2);
@@ -511,7 +514,7 @@ V(111, v => {
   el(v, card("str", 160, 700, 780, 200, `<div>IDは<span style="color:#2E8B57">文字列</span>で扱う<br><span style="font-size:30px;color:var(--gray)">X の開発者ドキュメント</span></div>`, "font-size:42px"));
   el(v, card("big", 980, 700, 780, 200, `<div>文字列で受けるか、<span class="mono" style="color:#2E8B57">BigInt</span><br><span style="font-size:30px;color:var(--gray)">MDN（JSONの大きな整数）</span></div>`, "font-size:42px"));
 }, (v, t) => {
-  play(v, t, [["q", 111, "pop"], ["sv", 112], ["js", "112@.5"], ["ds", 113], ["str", 114, "pop"], ["big", 115, "pop"]], [["js", 113, 114]]);
+  play(v, t, [["q", 111, "pop"], ["sv", 112], ["js", "112@.5"], ["ds", 113], ["str", 114, "pop"], ["big", 115, "pop"]], [["js", 113, 114], ["big", "115@.5"], ["str", "115@.5", 116]]);
   mark(v, "tl", t > P(112, .7));
 }, 3);
 V(117, v => {
@@ -566,7 +569,7 @@ V(129, v => {
   el(v, card("safe", 1180, 820, 580, 120, "これで安心……？", "font-size:40px;border-color:var(--gray)"));
 }, (v, t) => {
   play(v, t, [["safe", 129, "pop"], ["h", 130], ["bad", "130@.5", "pop"], ["bq", 132, "pop"], ["good", 134, "pop"], ["gq", "134@.4", "pop"], ["ds", 135]]);
-  q(v, "bad").style.borderColor = t > at(132) ? "var(--acc)" : "transparent"; mark(v, "b1", t > P(130, .6) && t < at(132)); mark(v, "g1", t > P(134, .2), "#2E8B57");
+  q(v, "bad").style.borderColor = t > at(132) ? "var(--acc)" : "transparent"; mark(v, "b1", (t > P(130, .6) && t < at(132)) || t > P(132, .5) && t < at(133)); mark(v, "g1", t > P(134, .2), "#2E8B57");
   q(v, "safe").style.opacity = 1 - seg(t, at(130), at(130) + .4);
 }, 4);
 V(136, v => {
@@ -608,7 +611,7 @@ V(146, v => {
   el(v, card("fix", 260, 470, 1400, 130, "直したソフトウェアが届いたのは、翌日（2月26日）", "font-size:40px"));
   el(v, src("ds", 260, 620, 1400, "出典: 米国会計検査院（GAO）IMTEC-92-26"));
   el(v, card("fsum", 260, 720, 1400, 200, `<div>足し算を重ねる計算には、<span class="mono" style="color:#2E8B57">math.fsum</span><br><span style="font-size:32px;color:var(--gray)">足すたびに失った桁を追いかけ、丸めを1回だけにする（Python ドキュメント）</span></div>`, "font-size:42px;border-color:#2E8B57"));
-}, (v, t) => play(v, t, [["res", 146, "pop"], ["fix", 148], ["ds", "148@.3"], ["fsum", 149, "pop"]]), 4);
+}, (v, t) => play(v, t, [["res", 146, "pop"], ["fix", 148], ["ds", "148@.3"], ["fsum", 149, "pop"]], [["res", "146@.5", 148]]), 4);
 
 // ---------- 6 近い数どうしの足し算 ----------
 V(150, v => {
@@ -616,7 +619,7 @@ V(150, v => {
   el(v, `<div class="abs" data-k="r1" style="left:160px;top:470px;width:1600px;display:flex;justify-content:center;gap:30px">${[["0.1", "少し上"], ["0.2", "少し上"]].map(([a, b]) => `<span style="font-size:44px;font-weight:700;background:#fff;border:4px solid #1F2937;border-radius:16px;padding:10px 28px"><span class="mono">${a}</span> <span style="color:var(--acc);font-size:34px">${b}</span></span>`).join("")}</div>`);
   el(v, text("r2", 160, 600, 1600, "足した答え → 0.3 の目盛りではなく、<span style='color:var(--acc)'>1つ上の目盛り</span>", "font-size:46px"));
   el(v, text("r3", 160, 720, 1600, "計算を間違えたのではなく、<span style='color:var(--blue)'>最初から近い数どうし</span>で計算していた", "font-size:44px"));
-}, (v, t) => play(v, t, [["con", 150], ["ai", 150], ["ao", "150@.1", "pop"], ["r1", "150@.4"], ["r2", 152, "pop"], ["r3", 154, "pop"]], [["con", 153, 154]]), 5);
+}, (v, t) => play(v, t, [["con", 150], ["ai", 150], ["ao", "150@.1", "pop"], ["r1", "150@.4"], ["r2", 152, "pop"], ["r3", 154, "pop"]], [["con", "150@.75", "151@0"], ["con", 153, 154]]), 5);
 V(155, v => {
   el(v, text("ttl", 160, 150, 1600, "今日の要点", "font-size:56px"));
   [["① 小数は、2進数の一番近い数で入っている", "（0.5 や 0.25 はぴったり）"], ["② イコールで比べず、近さで比べる", "（どこまで近いかは、数の大きさで決める）"], ["③ お金は、整数か10進数の型で持つ", "（Decimal は文字列から作る）"]].forEach(([a, b], i) =>

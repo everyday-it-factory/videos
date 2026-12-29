@@ -49,7 +49,9 @@ const bits = (() => {
       // 持ち上がる: いま話している部分だけ少し浮く（次の部分の番が来たら戻る）
       const end = o.s < 2 ? P(59, START[o.s + 1]) : E(59);
       const up = t > P(59, START[o.s]) && t < end ? seg(t, P(59, START[o.s]), P(59, START[o.s]) + .4) : 0;
-      o.b.position.y = .7 * k + up * .8;
+      // セリフ58の間、左上から右下へ波が1回通る（64個を1つずつ数えるように）
+      const wave = t > L(58) && t < E(58) ? Math.max(0, 1 - Math.abs(i - (t - L(58)) / Math.max(.1, E(58) - L(58)) * 70) / 3) : 0;
+      o.b.position.y = .7 * k + up * .8 + wave * .5;
     });
     S.render();
     const top = (i, y = 2.4) => pos(i).setY(y);
