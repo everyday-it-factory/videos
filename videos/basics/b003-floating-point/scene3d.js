@@ -1,44 +1,57 @@
-// 3D場面（three.js）の見本。作り方の決まりは docs/3d-scenes.md
+// 3D場面（three.js）。作り方の決まりは docs/3d-scenes.md
 //
-// - 見た目は「明るい背景の立体」。部品は共通の部品 tools/scene-parts/parts3d.js を使う（形の辞書: サーバー = ラック、
-//   データベース = 円柱、キャッシュ = メモリと稲妻、利用者の端末 = ノートPC など）。回ごとに部品を作り直さない
-// - 場面ごとに自分の <canvas> を持ち、window.G3D = { demo, ..., ready: true } として出す
-// - scene.html の画面（VIEWS）が canvas をパネル（.panel3d）に入れ、setT から G3D.<場面>.draw(t, ctx) を呼ぶ
-//   ctx = { L, E, P }（セリフの開始・終了・途中の時刻）。動きはすべて t から計算する（毎回同じ絵になる）
-// - 文字は3Dの中に描かず、scene.html 側のHTMLで重ねる。3Dの点の画面上の位置は toPanel() で求めて返す
-// - 見本の demo: 端末 → サーバー → データベースと、依頼の粒（オレンジ）が流れ、届いた部品が目立つ
+// bits: 0.1 が入っている64ビットを、床の上にブロックとして1列に並べる。
+//   左から 符号1ビット（灰）・指数11ビット（青）・仮数52ビット（オレンジ）。1のビットは濃い色、0のビットはうすい色
+//   セリフ58で64個が左から順に現れ、セリフ59で「符号 → 指数 → 仮数」の順に、その部分だけが持ち上がって光る
+//   ビットは部品の辞書の「部品」（サーバーなど）ではなく、メモリの中の0と1そのものなので、四角いブロックで描く
 import * as THREE from 'three';
-import { W, H, ACC, isoStage, part, wire, packet } from '../../../tools/scene-parts/parts3d.js';
+import { W, H, isoStage, tone } from '../../../tools/scene-parts/parts3d.js';
 
-// ---------- 小道具 ----------
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const ease = x => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
 const seg = (t, a, b) => ease((t - a) / (b - a));
-const pulse = (t, at, w = .5) => Math.max(0, 1 - Math.abs(t - at) / w);   // at 秒の前後 w 秒だけ 0→1→0
+const INK = '#1F2937';
 
-// =====================================================================
-// demo: 端末 → サーバー → データベースへ、依頼の粒が流れる（セリフ3の開始から動き出す）
-// =====================================================================
-const demo = (() => {
-  // 構成図と同じく左から右へ並べる。center はカメラが見る点（部品の並びの中央）、halfWidth は画面の半分の幅
-  const S = isoStage({ center: [0, .8, 0], halfWidth: 8 });
-  const X = { dev: new THREE.Vector3(-5, 0, 0), srv: new THREE.Vector3(0, 0, 0), db: new THREE.Vector3(5, 0, 0) };
-  const P = { dev: part('device'), srv: part('server'), db: part('db') };
-  for (const k in P) { P[k].g.position.copy(X[k]); S.scene.add(P[k].g); }
-  const w1 = wire(S.scene, X.dev, X.srv), w2 = wire(S.scene, X.srv, X.db);
-  const dot = packet(S.scene, ACC);
+// Python 3.13 で struct.pack('>d', 0.1) から取り出した並び（符号・指数・仮数）
+const BITS = '0' + '01111111011' + '1001100110011001100110011001100110011001100110011010';
+const SEG = i => i === 0 ? 0 : i <= 11 ? 1 : 2;
+const COL = ['#6B7280', '#2F6FB0', '#E4572E'];
 
-  function draw(t, { L }) {
-    const a = L(3) + .3, m = a + 1.6, b = m + 1.6;   // 端末を出る → サーバーに届く → データベースに届く
-    const at = tt => tt < m ? w1.at(seg(tt, a, m)) : w2.at(seg(tt, m + .2, b));
-    dot.place(i => at(t - i * .07).setY(.75), t > a - .05 && t < b + .3);
-    w1.set(t > a && t < m + .1 ? ACC : null); w2.set(t > m + .1 && t < b + .1 ? ACC : null);   // いま粒が通る線に色を付ける
-    P.srv.flash(pulse(t, m + .15, .6)); P.db.flash(pulse(t, b + .15, .6));
+const bits = (() => {
+  const N = 64, step = 1.18;
+  const X0 = -(N - 1) * step / 2 - 1.2;   // 区切りのすき間（符号と指数の間、指数と仮数の間）の分だけ左へ
+  const xOf = i => X0 + i * step + (i >= 1 ? 1.2 : 0) + (i >= 12 ? 1.2 : 0);
+  const S = isoStage({ center: [0, 1.2, 0], halfWidth: 42, dir: [2, 6, 12] });
+  const blocks = [];
+  for (let i = 0; i < N; i++) {
+    const one = BITS[i] === '1';
+    const m = new THREE.MeshStandardMaterial({ color: '#E5E7EB', roughness: .9, metalness: 0 });
+    const b = new THREE.Mesh(new THREE.BoxGeometry(1, 1.6, 1.6), m);
+    b.castShadow = true; b.position.set(xOf(i), .8, 0);
+    b.add(new THREE.LineSegments(new THREE.EdgesGeometry(b.geometry), new THREE.LineBasicMaterial({ color: INK, transparent: true, opacity: .6 })));
+    S.scene.add(b);
+    blocks.push({ b, m, one, s: SEG(i), lit: tone(COL[SEG(i)], one ? .5 : .86) });
+  }
+  const gray = new THREE.Color('#E5E7EB');
+
+  function draw(t, { L, P }) {
+    const lift = [seg(t, P(59, 0), P(59, .12)), seg(t, P(59, .35), P(59, .47)), seg(t, P(59, .65), P(59, .77))];
+    blocks.forEach((o, i) => {
+      // 現れる: セリフ58の前半で、左から順に
+      const k = seg(t, L(57) + .2 + i * .02, L(57) + .5 + i * .02);
+      o.b.scale.set(1, Math.max(.001, k), 1);
+      // 色が付く: 自分の部分の番が来たら
+      o.m.color.copy(gray).lerp(o.lit, lift[o.s]);
+      // 持ち上がる: いま話している部分だけ少し浮く（話し終わったら戻る）
+      const now = o.s === 0 ? (t > P(59, 0) && t < P(59, .35)) : o.s === 1 ? (t > P(59, .35) && t < P(59, .65)) : (t > P(59, .65) && t < P(59, 1));
+      const up = now ? seg(t, P(59, [0, .35, .65][o.s]), P(59, [0, .35, .65][o.s]) + .4) : 0;
+      o.b.position.y = .8 * k + up * .9;
+    });
     S.render();
-    const lab = k => S.toPanel(X[k].clone().setY(P[k].top));
-    return { dev: lab('dev'), srv: lab('srv'), db: lab('db') };
+    const mid = (a, b) => new THREE.Vector3((xOf(a) + xOf(b)) / 2, 2.4, 0);
+    return { s: S.toPanel(mid(0, 0)), e: S.toPanel(mid(1, 11)), m: S.toPanel(mid(12, 63)) };
   }
   return { canvas: S.canvas, draw };
 })();
 
-window.G3D = { W, H, demo, ready: true };
+window.G3D = { W, H, bits, ready: true };
