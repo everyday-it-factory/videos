@@ -373,7 +373,7 @@ V(57, v => {
   el(v, `<div class="p3tag" data-k="t1"><i style="background:#2F6FB0"></i>指数 11ビット<small>小数点をいくつずらすか</small></div>`);
   el(v, `<div class="p3tag" data-k="t2" style="transform:translate(-50%,14px)"><i style="background:#E4572E"></i>仮数 52ビット<small>数字の並び</small></div>`);
   el(v, `<div class="abs mono" data-k="bitstr" style="left:72px;top:900px;font-size:30px;font-weight:700"><span style="color:#6B7280">0</span> <span style="color:#2F6FB0">01111111011</span> <span style="color:#E4572E">1001100110011001100110011001100110011001100110011010</span></div>`);
-  el(v, `<div class="note abs" data-k="bitn" style="left:72px;top:950px;font-size:26px">（明るいブロック＝1、うすいブロック＝0。Python 3.13 で 0.1 のビットを取り出した並び）</div>`);
+  el(v, `<div class="note abs" data-k="bitn" style="left:72px;top:950px;font-size:26px">（色の濃いブロック＝1、うすいブロック＝0。Python 3.13 で 0.1 のビットを取り出した並び）</div>`);
 }, (v, t) => {
   use3d(v); const r = G3D.bits.draw(t, T3());
   q(v, "title").style.opacity = seg(t, L(57), L(57) + .5);
