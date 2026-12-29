@@ -237,7 +237,7 @@ V(15, v => {
   balance(v, 960, 400, "0.75g");
   el(v, text("ttl", 160, 150, 1600, "0.75g を量る", "font-size:52px"));
   el(v, text("sum", 1300, 700, 520, "0.5 ＋ 0.25", "font-size:48px"));
-  el(v, tag("ok", 820, 210, "ぴったり！", OK));
+  el(v, tag("ok", 1300, 610, "ぴったり！", OK));
 }, (v, t) => {
   play(v, t, [["bal", 15], ["lab", 15], ["ttl", 15], ["sum", "16@.4"], ["ok", "16@.7", "pop"]]);
   const on = t < P(16, .2) ? [] : t < P(16, .5) ? [1] : [1, 2];
@@ -332,24 +332,24 @@ V(39, v => {
     ${[-1, 0, 1, 2].map(u => `<line data-k="tk${u + 1}" x1="${NX(u)}" y1="510" x2="${NX(u)}" y2="610" stroke="#1F2937" stroke-width="8"/>`).join("")}
     <g data-k="true3"><line x1="${NX(.2)}" y1="420" x2="${NX(.2)}" y2="560" stroke="var(--blue)" stroke-width="5" stroke-dasharray="10 8"/><circle cx="${NX(.2)}" cy="560" r="12" fill="var(--blue)"/></g>
     <g data-k="sum"><circle data-k="sumc" cx="${NX(.5)}" cy="560" r="18" fill="var(--acc)" stroke="#1F2937" stroke-width="4"/></g>
-    <path data-k="mid" d="M ${NX(0)} 680 L ${NX(1)} 680" stroke="var(--gray)" stroke-width="4" stroke-dasharray="8 8"/>`);
-  el(v, note("t3l", NX(.2) - 200, 360, 400, "本物の 0.3", "font-size:34px;color:var(--blue)"));
-  el(v, `<div class="abs mono" data-k="l0" style="left:${NX(0) - 260}px;top:630px;width:520px;text-align:center;font-size:30px;font-weight:700"><span style="color:var(--blue)">0.3 と打つと入る数</span><br>0.29999999999999998889…</div>`);
-  el(v, `<div class="abs mono" data-k="l1" style="left:${NX(1) - 260}px;top:630px;width:520px;text-align:center;font-size:30px;font-weight:700">1つ上の目盛り<br><span data-k="l1v">0.30000000000000004440…</span></div>`);
-  el(v, note("dots", 160, 760, 1600, "コンピュータが持てる数は、飛び飛びの目盛り（説明のため、0.3のまわりを大きく拡大）", "font-size:30px"));
+    <path data-k="mid" d="M ${NX(0)} 622 L ${NX(1)} 622" stroke="var(--gray)" stroke-width="4" stroke-dasharray="8 8"/>`);
+  el(v, note("t3l", NX(.2) - 430, 440, 400, "本物の 0.3", "font-size:34px;color:var(--blue);justify-content:flex-end"));
+  el(v, `<div class="abs mono" data-k="l0" style="left:${NX(0) - 260}px;top:640px;width:520px;text-align:center;font-size:30px;font-weight:700"><span style="color:var(--blue)">0.3 と打つと入る数</span><br>0.29999999999999998889…</div>`);
+  el(v, `<div class="abs mono" data-k="l1" style="left:${NX(1) - 260}px;top:640px;width:520px;text-align:center;font-size:30px;font-weight:700">1つ上の目盛り<br><span data-k="l1v">0.30000000000000004440…</span></div>`);
+  el(v, note("dots", 160, 860, 1600, "コンピュータが持てる数は、飛び飛びの目盛り（説明のため、0.3のまわりを大きく拡大）", "font-size:30px"));
   el(v, `<div class="abs" data-k="sumtag" style="font-size:32px;font-weight:700;color:#fff;background:var(--acc);padding:8px 20px;border-radius:999px;white-space:nowrap;transform:translate(-50%,0)">0.1と0.2を足した本当の値<br><span class="mono" style="font-size:28px">0.30000000000000001665…</span></div>`);
-  el(v, tag("half", NX(.5) - 130, 700, "ちょうど真ん中", "#1F2937"));
+  el(v, tag("half", NX(.5) - 130, 760, "ちょうど真ん中", "#1F2937"));
   el(v, tag("up", 160, 230, "0.1・0.2 は少し上、0.3 は少し下", "var(--blue)"));
   el(v, tag("rule", 1180, 230, "決まりで、上の目盛りへ"));
   el(v, `<div class="abs mono" data-k="res" style="left:${NX(1) - 330}px;top:420px;width:660px;text-align:center;font-size:44px;font-weight:700;color:var(--acc)">0.30000000000000004</div>`);
-  el(v, text("neq", 160, 880, 1600, "0.3 の目盛りとは<span style='color:var(--acc)'>別の目盛り</span> → イコールで比べると false", "font-size:42px"));
+  el(v, text("neq", 160, 940, 1600, "0.3 の目盛りとは<span style='color:var(--acc)'>別の目盛り</span> → イコールで比べると false", "font-size:42px"));
 }, (v, t) => {
   play(v, t, [["q", 39, "pop"], ["axis", 41], ["tk0", "41@.2"], ["tk1", "41@.25"], ["tk2", "41@.3"], ["tk3", "41@.35"], ["dots", "41@.5"], ["true3", 42], ["t3l", 42], ["l0", "42@.3"], ["up", 43, "pop"], ["l1", 44], ["half", 45, "pop"], ["mid", 45], ["rule", 47, "pop"], ["res", "47@.6", "pop"], ["neq", 48, "pop"]], [["tk1", "42@.3", 44]]);
   // 足した値の点: セリフ44で右から入ってきて真ん中に止まり、セリフ47で上の目盛りへ吸い寄せられる
   const k1 = seg(t, at(44), P(44, .8)), k2 = seg(t, P(47, .1), P(47, .5));
   const u = lerp(2.2, .5, k1) + .5 * k2, c = q(v, "sumc"); c.setAttribute("cx", NX(u));
   q(v, "sum").style.opacity = seg(t, at(44) - .1, at(44) + .3);
-  const st = q(v, "sumtag"); st.style.left = NX(u) + "px"; st.style.top = "430px"; st.style.opacity = seg(t, P(44, .3), P(44, .5)) * (1 - seg(t, P(47, .4), P(47, .6)));
+  const st = q(v, "sumtag"); st.style.left = NX(u) + "px"; st.style.top = "320px"; st.style.opacity = seg(t, P(44, .3), P(44, .5)) * (1 - seg(t, P(47, .4), P(47, .6)));
   q(v, "l1v").style.color = t > P(47, .5) ? "var(--acc)" : "";
 }, 1);
 V(49, v => {
@@ -371,13 +371,13 @@ V(57, v => {
   el(v, `<div class="p3cap" data-k="title" style="left:72px;top:120px;font-size:48px">0.1 が入っている 64ビット</div>`);
   el(v, `<div class="p3tag" data-k="t0"><i style="background:#6B7280"></i>符号 1ビット<small>プラスかマイナスか</small></div>`);
   el(v, `<div class="p3tag" data-k="t1"><i style="background:#2F6FB0"></i>指数 11ビット<small>小数点をいくつずらすか</small></div>`);
-  el(v, `<div class="p3tag" data-k="t2"><i style="background:#E4572E"></i>仮数 52ビット<small>数字の並び</small></div>`);
+  el(v, `<div class="p3tag" data-k="t2" style="transform:translate(-50%,14px)"><i style="background:#E4572E"></i>仮数 52ビット<small>数字の並び</small></div>`);
   el(v, `<div class="abs mono" data-k="bitstr" style="left:72px;top:900px;font-size:30px;font-weight:700"><span style="color:#6B7280">0</span> <span style="color:#2F6FB0">01111111011</span> <span style="color:#E4572E">1001100110011001100110011001100110011001100110011010</span></div>`);
   el(v, `<div class="note abs" data-k="bitn" style="left:72px;top:950px;font-size:26px">（明るいブロック＝1、うすいブロック＝0。Python 3.13 で 0.1 のビットを取り出した並び）</div>`);
 }, (v, t) => {
   use3d(v); const r = G3D.bits.draw(t, T3());
   q(v, "title").style.opacity = seg(t, L(57), L(57) + .5);
-  [r.s, r.e, r.m].forEach((pos, i) => { tagAt(q(v, "t" + i), pos, i === 0 ? 150 : 0, i === 0 ? -130 : 0); q(v, "t" + i).style.opacity = seg(t, at(["59@0", "59@.35", "59@.65"][i]), at(["59@0", "59@.35", "59@.65"][i]) + .4); });
+  [r.s, r.e, r.m].forEach((pos, i) => { tagAt(q(v, "t" + i), pos); q(v, "t" + i).style.opacity = seg(t, at(["59@0", "59@.35", "59@.65"][i]), at(["59@0", "59@.35", "59@.65"][i]) + .4); });
   show(q(v, "bitstr"), seg(t, at(60), at(60) + .5)); show(q(v, "bitn"), seg(t, P(60, .3), P(60, .6)));
 }, 2);
 V(61, v => {
