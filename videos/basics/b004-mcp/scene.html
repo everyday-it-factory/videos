@@ -297,14 +297,14 @@ V(29, v => {
   el(v, text("qq", 260, 700, 1400, "道具を持っている、別のプログラム？", "font-size:44px;color:var(--blue)"));
 }, (v, t) => play(v, t, [["p", 29], ["s", "29@.3", "pop"], ["ln", "29@.5"], ["mcp", "29@.6", "pop"], ["qq", 30, "pop"]], [["s", 30]]), 1);
 V(31, v => {
-  el(v, H1("h", "MCPの3つの役", 120));
+  el(v, H1("hd", "MCPの3つの役", 120));
   const rows = [["s", "server", "MCPサーバー", "道具やデータを出すプログラム", "店"], ["h", "device", "MCPホスト", "AIのアプリ", "客の一行"], ["c", "device", "MCPクライアント", "アプリの中の、サーバー1つごとの係", "店ごとに並ぶ人"]];
   rows.forEach(([k, ic, n, d, f], i) => el(v, `<div class="card" data-k="${k}" style="left:160px;top:${230 + i * 210}px;width:1600px;height:180px;display:flex;align-items:center;gap:30px;padding:0 40px;border-color:var(--line)">
     ${PARTS2D.icon(ic, 110)}<div style="flex:1"><div style="font-size:48px">${n}</div><div style="font-size:32px;color:var(--gray)">${d}</div></div>
     <div style="font-size:40px;color:var(--acc)">＝ ${f}</div></div>`));
   el(v, src("ds", 160, 870, 1600, "出典: Model Context Protocol「Architecture overview」（2026-07-28版、2026年12月に確認）"));
   el(v, note("mis", 1000, 900, 760, "よくある勘違い: クライアント＝アプリそのもの", "font-size:30px;color:var(--acc)"));
-}, (v, t) => play(v, t, [["h", 31], ["s", 31], ["ds", "31@.2"], ["h", 32], ["c", 33], ["mis", "33@.6", "pop"]], [["s", "31@.1", 32], ["h", 32, 33], ["c", 34]]), 1);
+}, (v, t) => play(v, t, [["hd", 31], ["s", "31@.1"], ["ds", "31@.2"], ["h", 32], ["c", 33], ["mis", "33@.6", "pop"]], [["s", "31@.1", 32], ["h", 32, 33], ["c", 34]]), 1);
 V(35, v => {
   svg(v, 1920, 1080, SHOPS.slice(0, 3).map(([n, c], i) => shop("sh" + i, 160 + i * 580, 150, n, c)).join("")
     + [0, 1, 2].map(i => mini("p" + i, 310 + i * 580, 540, ["#FDECE7", "#FDF3DC", "#E8F0FA"][i])).join("")
