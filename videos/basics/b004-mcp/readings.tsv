@@ -1,0 +1,50 @@
+# 台本の語 → 音声で読ませたい読み（タブ区切り）。字幕は台本のまま、音声だけこの読みに置き換える
+# 長い語から先に置き換わる（「Azure OpenAI」が「OpenAI」より先）。よく使う語を最初から入れてある。動画ごとに足す
+AI	エーアイ
+API	エーピーアイ
+CPU	シーピーユー
+GPU	ジーピーユー
+LLM	エルエルエム
+HTTP	エイチティーティーピー
+Web	ウェブ
+Cookie	クッキー
+Anthropic	アンソロピック
+Claude	クロード
+OpenAI	オープンエーアイ
+ChatGPT	チャットジーピーティー
+Microsoft	マイクロソフト
+Azure OpenAI	アジュール、オープンエーアイ
+重み	おもみ
+日本	にほん
+JSON-RPC	ジェイソン、アールピーシー
+jsonrpc	ジェイソンアールピーシー
+JSON	ジェイソン
+MCP	エムシーピー
+Linux Foundation	リナックス・ファウンデーション
+Block	ブロック
+Streamable HTTP	ストリーマブル、エイチティーティーピー
+stdio	スタンダード・アイオー
+tools/list	ツールズ・リスト
+tools/call	ツールズ・コール
+inputSchema	インプットスキーマ
+_meta	メタ
+location	ロケーション
+units	ユニッツ
+method	メソッド
+npx	エヌピーエックス
+command	コマンド
+args	アーグス
+print	プリント
+logging	ロギング
+OAuth	オーオース
+SDK	エスディーケー
+POST	ポスト
+id	アイディー
+2.0	にーてんぜろ
+客の一行	きゃくのいっこう
+一行の中	いっこうのなか
+華氏	かし
+合鍵	あいかぎ
+屋台	やたい
+辛さ	からさ
+辛く	からく
