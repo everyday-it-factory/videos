@@ -18,10 +18,10 @@ const D1 = [["天気", .62], ["日", .15], ["感じ", .08], ["天候", .05], ["�
 const D2 = [["です", .45], ["ね", .30], ["だ", .12], ["でした", .08], ["ラーメン", .0001]];
 
 const bars = (() => {
-  const S = isoStage({ center: [-.6, 1.6, .2], halfWidth: 9.2 });
+  const S = isoStage({ center: [-.6, 2.6, .2], halfWidth: 9.6 });
   S.scene.add(new THREE.AmbientLight('#ffffff', 1.0));
   const model = part('model'); model.g.position.set(-7.2, 0, 1.2); S.scene.add(model.g);
-  const MAXH = 7, X0 = -3.2, DX = 2.1, Z = 0;
+  const MAXH = 5.2, X0 = -3.2, DX = 2.1, Z = 0;
   const cols = D1.map((_, i) => {
     const m = new THREE.MeshStandardMaterial({ color: tone(BLUE, .62), roughness: .8 });
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1, 1.2), m);

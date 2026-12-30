@@ -188,7 +188,7 @@ const bars = (k, x, y, rows, o = {}) => `<div class="abs" data-k="${k}" style="l
   ${rows.map(([n, p, c], i) => `<div data-k="${k}r${i}" style="display:flex;align-items:center;gap:20px;margin-bottom:${o.gap ?? 18}px">
     <div style="width:${o.lw || 200}px;text-align:right;font-size:${o.fs || 42}px;font-weight:700">${n}</div>
     <div style="flex:1;height:${o.h || 52}px;background:#EEF1F5;border-radius:10px;overflow:hidden"><div data-k="${k}b${i}" style="height:100%;width:${p * 100}%;background:${c || "var(--blue)"};border-radius:10px"></div></div>
-    <div data-k="${k}n${i}" style="width:150px;font-size:${o.fs || 42}px;font-weight:700;font-family:'DejaVu Sans Mono',monospace">${o.nofmt ? p : p.toFixed(2)}</div></div>`).join("")}</div>`;
+    <div data-k="${k}n${i}" style="width:150px;font-size:${o.fs || 42}px;font-weight:700;font-family:'DejaVu Sans Mono',monospace">${o.nofmt ? p : (p > 0 && p < .01 ? String(p) : p.toFixed(2))}</div></div>`).join("")}</div>`;
 function setBar(v, k, i, p, digits = 2) { const b = q(v, k + "b" + i), n = q(v, k + "n" + i); if (b) b.style.width = (p * 100) + "%"; if (n) n.textContent = p.toFixed(digits); }
 // 温度で確率を変える（ロジットを温度で割ってソフトマックス＝各確率を 1/温度 乗して足して1に直す）
 const temper = (ps, T) => { const w = ps.map(p => Math.pow(p, 1 / T)); const s = w.reduce((a, b) => a + b, 0); return w.map(x => x / s); };
@@ -219,7 +219,7 @@ V(6, v => {
   el(v, PARTS2D.partCard("tool", "p", 1240, 300, { name: "隣のプログラム", sub: "道具を動かす", w: 380, h: 300 }));
   svg(v, 1920, 1080, A("M 700 450 L 1220 450", "ar", true));
   el(v, note("ar1", 760, 390, 420, "「このテストを流して」", "font-size:30px;color:var(--ink)"));
-  el(v, card("mg", 290, 650, 400, 130, `書くって、${ACCS("どうやって")}？`, "font-size:42px;border-color:var(--acc)"));
+  el(v, card("mg", 210, 650, 560, 130, `書くって、${ACCS("どうやって")}？`, "font-size:42px;border-color:var(--acc)"));
   el(v, text("ans", 160, 830, 1600, `ひとことで: ${ACCS("次に来るかけらを当てる")}`, "font-size:52px"));
 }, (v, t) => play(v, t, [["m", 6], ["p", "6@.2"], ["ar", 7], ["ar1", "7@.3"], ["mg", 8, "pop"], ["ans", 9, "pop"]], [["m", 8]]), 0);
 V(10, v => {
@@ -269,8 +269,8 @@ const PIECES = [["今日", "#E4572E"], ["は", "#2F6FB0"], ["いい", "#D99A1E"]
 V(28, v => {
   el(v, text("h", 160, 150, 1600, `玉に書いてあるのは「${ACCS("トークン")}」というかけら`, "font-size:56px"));
   svg(v, 1920, 1080, PIECES.map(([w, c], i) => outBall("b" + i, 300 + (i % 4) * 440, 380 + Math.floor(i / 4) * 230, 90, c, w)).join(""));
-  el(v, src("ex", 160, 640, 1600, "分け方は例として作ったもの（実際の分け方はモデルごとに違う）"));
-  el(v, quote("gl", 160, 720, 1600, "Anthropicの用語集（Tokens）より、2026年12月に確認", "モデルが扱う一番小さい単位。単語、単語の一部、文字、バイトにあたることがある", 38));
+  el(v, src("ex", 160, 715, 1600, "分け方は例として作ったもの（実際の分け方はモデルごとに違う）"));
+  el(v, quote("gl", 160, 790, 1600, "Anthropicの用語集（Tokens）より、2026年12月に確認", "モデルが扱う一番小さい単位。単語、単語の一部、文字、バイトにあたることがある", 38));
 }, (v, t) => play(v, t, [["h", 28, "pop"], ["b0", "28@.2"], ["b1", "28@.3"], ["b2", "28@.4"], ["b3", "28@.5"], ["b4", 29], ["b5", "29@.1"], ["b6", "29@.2"], ["b7", "29@.3"], ["ex", "29@.4"], ["gl", "29@.6"]]), 1);
 V(30, v => {
   el(v, text("q", 160, 140, 1600, "どうして単語でも、1文字でもない？", "font-size:52px;color:var(--blue)"));
@@ -288,9 +288,9 @@ V(36, v => {
     `珍しい言葉や知らない言葉を、${ACCS("単語より小さい単位の並び")}で表す`, 46));
   el(v, card("bpe", 200, 520, 1520, 150, `BPE（バイト・ペア・エンコーディング）: よく一緒に出る組を、${ACCS("つないで")}かけらにしていく`, "font-size:40px"));
   el(v, strip("s", 440, 760, ["て", "ん", "き"], { fs: 52 }));
-  el(v, strip("s2", 1040, 760, ["天気"], { fs: 52, bg: "#FDECE7" }));
+  el(v, strip("t", 1040, 760, ["天気"], { fs: 52, bg: "#FDECE7" }));
   svg(v, 1920, 1080, A("M 760 795 L 1010 795", "ar", true));
-}, (v, t) => play(v, t, [["p", 36, "pop"], ["bpe", "36@.4"], ["s", "36@.6"], ["ar", "36@.75"], ["s2", "36@.85", "pop"]]), 1);
+}, (v, t) => play(v, t, [["p", 36, "pop"], ["bpe", "36@.4"], ["s", "36@.6"], ["ar", "36@.75"], ["t", "36@.85", "pop"]]), 1);
 V(37, v => {
   el(v, text("q", 160, 160, 1600, "玉は、全部で何種類？", "font-size:52px;color:var(--blue)"));
   el(v, text("n", 160, 330, 1600, `<span data-k="num">128,000</span>種類`, "font-size:150px;color:var(--acc)"));
@@ -500,8 +500,8 @@ V(103, v => {
     <div data-k="wt" style="font-size:44px;margin-top:30px"></div></div>`);
   el(v, `<div class="card" data-k="s" style="left:1000px;top:280px;width:760px;height:300px;padding:26px 32px;border-color:var(--acc)"><div style="font-size:34px;color:var(--gray)">書けた分から見せる</div>
     <div data-k="st" style="font-size:44px;margin-top:30px;line-height:1.4"></div></div>`);
-  el(v, card("f", 160, 660, 760, 150, "最初の文字が早く出る → 待たされている感じが減る", "font-size:38px"));
-  el(v, card("to", 1000, 660, 760, 150, "上限を大きくした長い答え → 通信の時間切れを避ける", "font-size:38px"));
+  el(v, card("f", 160, 660, 760, 150, "最初の文字が早く出る → 待たされている感じが減る", "font-size:34px"));
+  el(v, card("to", 1000, 660, 760, 150, "上限を大きくした長い答え → 通信の時間切れを避ける", "font-size:34px"));
   el(v, src("ds", 160, 840, 1600, "出典: Anthropic「Streaming messages」「Glossary」（最初のトークンまでの時間、TTFT）、2026年12月に確認"));
 }, (v, t) => {
   play(v, t, [["q", 103, "pop"], ["w", 104], ["s", "104@.2"], ["f", 105, "pop"], ["to", 106, "pop"], ["ds", "106@.3"]]);
@@ -529,11 +529,11 @@ V(114, v => {
   el(v, text("q", 160, 130, 1600, "つまずき1: 文の途中で切れて返ってくる", "font-size:50px;color:var(--blue)"));
   el(v, `<div class="card" data-k="cut" style="left:160px;top:240px;width:1000px;padding:28px 36px;border-color:var(--line);font-size:40px;line-height:1.5">キャッシュを使うと、同じ問い合わせに速く答えられます。ただし、古いデータを返さないように、有効期限を決めて<span style="color:var(--acc)">…</span></div>`);
   el(v, CODE("sr", 1220, 270, JS(`"stop_reason": "max_tokens"`), "font-size:34px"));
-  el(v, src("ex", 160, 470, 1000, "答えの文は例として作ったもの"));
-  el(v, card("f1", 160, 560, 760, 130, "max_tokens を上げる", "font-size:44px"));
-  el(v, card("f2", 1000, 560, 760, 130, "続きを書かせる", "font-size:44px"));
-  el(v, CODE("nt", 160, 740, `[Response truncated due to max_tokens limit]`, "font-size:36px"));
-  el(v, src("ds", 160, 860, 1600, "切れたことを読む人に知らせる印の例（Anthropic「Handling stop reasons」、2026年12月に確認）"));
+  el(v, src("ex", 160, 510, 1000, "答えの文は例として作ったもの"));
+  el(v, card("f1", 160, 600, 760, 130, "max_tokens を上げる", "font-size:44px"));
+  el(v, card("f2", 1000, 600, 760, 130, "続きを書かせる", "font-size:44px"));
+  el(v, CODE("nt", 160, 780, `[Response truncated due to max_tokens limit]`, "font-size:36px"));
+  el(v, src("ds", 160, 900, 1600, "切れたことを読む人に知らせる印の例（Anthropic「Handling stop reasons」、2026年12月に確認）"));
 }, (v, t) => play(v, t, [["q", 114, "pop"], ["cut", "114@.2"], ["ex", "114@.3"], ["sr", 115, "pop"], ["f1", 116], ["f2", "116@.5"], ["nt", 117], ["ds", "117@.3"]], [["sr", 115, 116]]), 6);
 V(118, v => {
   el(v, text("q", 160, 140, 1600, "エラーにならず、ふつうの答えとして届く", "font-size:50px;color:var(--blue)"));
@@ -590,10 +590,10 @@ V(135, v => {
    "選び方（一番を取る／くじで引く、温度、top-p）で答えの揺れ方が変わる。最新のモデルでは触れないことも多い",
    "料金はトークンで数える。止まった理由は stop_reason を見る"].forEach((s, i) =>
     el(v, card("p" + i, 200, 260 + i * 200, 1520, 170, s, "font-size:40px;justify-content:flex-start;text-align:left;padding:0 44px")));
-  svg(v, 1920, 1080, garagara("g", 1640, 900, .45, [["#E4572E", 8], ["#2F6FB0", 3], ["#D99A1E", 2]], 5));
+  svg(v, 1920, 1080, garagara("g", 1640, 980, .45, [["#E4572E", 8], ["#2F6FB0", 3], ["#D99A1E", 2]], 5));
 }, (v, t) => {
   play(v, t, [["h", 135, "pop"], ["p0", "135@.2"], ["p1", "135@.5"], ["p2", "135@.8"], ["g", 136]]);
-  q(v, "gd").setAttribute("transform", `rotate(${seg(t, L(136), E(137)) * 720} 1640 900)`);
+  q(v, "gd").setAttribute("transform", `rotate(${seg(t, L(136), E(137)) * 720} 1640 980)`);
 }, 7);
 
 // ---------- 初期化 ----------
@@ -604,7 +604,7 @@ function init(data) {
   VIEWS.forEach((w, i) => { w.el = el(root, `<div class="view"></div>`); w.build(w.el); w.next = VIEWS[i + 1] ? VIEWS[i + 1].from : null; });
   // .center（横並びのflex）の直下に<br>があると、行が横に並んでしまう。中身を1つのdivに包んで普通の改行にする
   document.querySelectorAll("#views .center").forEach(e => {
-    if ([...e.childNodes].some(n => n.nodeName === "BR")) { const w = document.createElement("div"); while (e.firstChild) w.appendChild(e.firstChild); e.appendChild(w); }
+    if (e.childNodes.length > 1) { const w = document.createElement("div"); while (e.firstChild) w.appendChild(e.firstChild); e.appendChild(w); }
   });
   return VIEWS.length;
 }
