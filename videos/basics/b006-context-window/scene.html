@@ -225,9 +225,9 @@ V(14, v => {
   <span data-k="m1">{"role": "assistant", "content": "Hello!"},</span>
   <span data-k="m2">{"role": "user", "content": "Can you describe LLMs to me?"}</span>
 ]`, "font-size:34px"));
-  el(v, tag("re", 1400, 520, "1通目と返事を送り直す"));
-  el(v, tag("nw", 1400, 650, "3通目（新しい分）", "var(--blue)"));
-  el(v, src("ds", 300, 830, 1320, "コードはドキュメントの例（messages の部分）"));
+  el(v, tag("re", 300, 760, "1通目と返事を送り直す"));
+  el(v, tag("nw", 900, 760, "3通目（新しい分）", "var(--blue)"));
+  el(v, src("ds", 300, 850, 1320, "コードはドキュメントの例（messages の部分）"));
 }, (v, t) => {
   play(v, t, [["q", 14, "pop"], ["d", "14@.4"], ["c", 15], ["ds", "15@.3"], ["nw", 16, "pop"], ["re", "16@.4", "pop"]]);
   mark(v, "m0", t > P(16, .4)); mark(v, "m1", t > P(16, .4));
@@ -324,13 +324,12 @@ V(43, v => {
 V(47, v => {
   el(v, text("q", 160, 110, 1600, "チャットでは、エラーを見たことがない", "font-size:50px;color:var(--blue)"));
   el(v, board("b", 260, 220, 1400, 470, stick("o1", 20, 20, 640, 90, "1通目「答えは3行以内で」") + stick("o2", 20, 130, 640, 90, "前のほうの会話") + stick("o3", 20, 240, 640, 90, "前のほうの会話")
-    + stick("sum", 20, 20, 640, 320, `<div>ここまでの要約<br><span style="font-size:28px;color:var(--gray)">話題: 旅行の計画、予算…</span></div>`, "var(--blue)", "font-size:38px")
+    + stick("sum", 20, 20, 640, 320, `<div>ここまでの要約<br><span style="font-size:28px;color:var(--gray)">話題: 旅行の計画、予算…（例）</span></div>`, "var(--blue)", "font-size:38px")
     + stick("n1", 700, 20, 630, 90, "最近の会話") + stick("n2", 700, 130, 630, 90, "最近の会話") + stick("n3", 700, 240, 630, 90, "今の質問", "var(--acc)")));
   el(v, quote("d", 160, 730, 1600, "Claudeのヘルプセンター（How do usage and length limits work?）より、2026年12月に確認", `会話がコンテキストウィンドウの上限に近づくと、Claudeは${ACCS("前のほうのメッセージを要約する")}`, 36));
-  el(v, tag("x", 330, 640, "「3行で」が要約に残らない"));
-  el(v, src("ex", 1060, 700, 600, "要約の中身は例として作ったもの"));
+  el(v, tag("x", 330, 600, "「3行で」が要約に残らない"));
 }, (v, t) => {
-  play(v, t, [["q", 47, "pop"], ["b", "47@.3"], ["o1", "47@.4"], ["o2", "47@.5"], ["o3", "47@.6"], ["n1", "47@.4"], ["n2", "47@.5"], ["n3", "47@.6"], ["d", 50], ["x", 52, "pop"], ["ex", "48@.7"]]);
+  play(v, t, [["q", 47, "pop"], ["b", "47@.3"], ["o1", "47@.4"], ["o2", "47@.5"], ["o3", "47@.6"], ["n1", "47@.4"], ["n2", "47@.5"], ["n3", "47@.6"], ["d", 50], ["x", 52, "pop"]]);
   const k = seg(t, P(48, .2), P(48, .6));
   ["o1", "o2", "o3"].forEach(s => { if (t > P(48, .2)) q(v, s).style.opacity = 1 - k; });
   pop(q(v, "sum"), seg(t, P(48, .55), P(48, .9)));
@@ -395,8 +394,8 @@ V(70, v => {
 }, 3);
 V(74, v => {
   el(v, text("h", 160, 120, 1600, `人の感覚ではなく、${ACCS("測った結果")}`, "font-size:54px"));
-  el(v, longChat("c", 360, 230, 1200, "これから先、答えは<b>3行以内</b>でお願いします", 7));
-  el(v, text("bury", 160, 900, 1600, `最初の頼みも、${ACCS("量に埋もれていく")}`, "font-size:50px"));
+  el(v, longChat("c", 360, 230, 1200, "これから先、答えは<b>3行以内</b>でお願いします", 5));
+  el(v, text("bury", 160, 960, 1600, `最初の頼みも、${ACCS("量に埋もれていく")}`, "font-size:50px"));
 }, (v, t) => {
   play(v, t, [["h", 74, "pop"], ["c", "74@.3"], ["bury", 76, "pop"]], [["cf", 76]]);
   qa(v, "cr").forEach((e, i) => show(e, seg(t, P(76, i * .08), P(76, i * .08 + .1))));
@@ -415,8 +414,8 @@ V(82, v => {
   el(v, text("q", 160, 110, 1600, "広さは、料金にも関係する？", "font-size:52px;color:var(--blue)"));
   [1, 2, 3, 4, 5, 6].forEach(i => el(v, `<div class="abs" data-k="r${i}" style="left:300px;top:${190 + i * 70}px;display:flex;align-items:center;gap:20px">
     <span style="width:150px;font-size:34px;font-weight:700">${i}回目</span><span data-k="w${i}" style="display:block;height:46px;width:${i * 180}px;background:${i === 6 ? "var(--acc)" : "var(--blue)"};border-radius:8px"></span></div>`));
-  el(v, note("ex", 300, 640, 1200, "1回ごとに送る量（形のイメージ）", "justify-content:flex-start"));
-  el(v, quote("d", 160, 700, 1600, "Claudeのヘルプセンターより、2026年12月に確認", "自動で文脈の整理が走るような長い会話は、使える量を多く使う", 38));
+  el(v, note("ex", 300, 680, 1200, "1回ごとに送る量（形のイメージ）", "justify-content:flex-start"));
+  el(v, quote("d", 160, 750, 1600, "Claudeのヘルプセンターより、2026年12月に確認", "自動で文脈の整理が走るような長い会話は、使える量を多く使う", 38));
   el(v, CODE("ct", 1240, 230, `送る前に数える
 POST /v1/messages/count_tokens`, "font-size:30px"));
 }, (v, t) => {
@@ -446,8 +445,8 @@ V(92, v => {
 // つまずきの3枚（症状 → 原因 → 対策）
 const trouble = (n, sym, cause, fix) => v => {
   el(v, text("h", 160, 110, 1600, `つまずき${n}`, "font-size:46px;color:var(--gray)"));
-  el(v, card("s", 160, 200, 1600, 140, `症状: ${sym}`, "font-size:44px;justify-content:flex-start;padding:0 40px;border-color:var(--acc)"));
-  el(v, card("c", 160, 380, 1600, 140, `原因: ${cause}`, "font-size:42px;justify-content:flex-start;padding:0 40px"));
+  el(v, card("s", 160, 200, 1600, 140, `症状: ${sym}`, "font-size:44px;justify-content:flex-start;text-align:left;padding:0 40px;border-color:var(--acc)"));
+  el(v, card("c", 160, 380, 1600, 140, `原因: ${cause}`, "font-size:42px;justify-content:flex-start;text-align:left;padding:0 40px"));
   el(v, card("f", 160, 560, 1600, 200, `対策: ${fix}`, "font-size:42px;justify-content:flex-start;text-align:left;padding:0 40px;border-color:var(--blue)"));
 };
 V(95, v => {
@@ -477,7 +476,7 @@ V(113, v => {
    "載っていても、量が増えるほど読み取りは落ちる。必要なものを、少なく、良い位置に"].forEach((s, i) =>
     el(v, card("p" + i, 160, 220 + i * 200, 1600, 170, s, "font-size:40px;justify-content:flex-start;text-align:left;padding:0 44px")));
   el(v, text("you", 160, 850, 1600, `何を書いて、何を消すか。${ACCS("書記をやるのは、使う側")}`, "font-size:48px"));
-}, (v, t) => play(v, t, [["h", 113, "pop"], ["p0", "113@.2"], ["p1", "113@.5"], ["p2", "113@.8"], ["you", 114, "pop"]], [["you", 115]]), 6);
+}, (v, t) => play(v, t, [["h", 113, "pop"], ["p0", "113@.2"], ["p1", "113@.5"], ["p2", "113@.8"], ["you", 114, "pop"]]), 6);
 
 // ---------- 初期化 ----------
 function init(data) {

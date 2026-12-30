@@ -17,10 +17,10 @@ const N = 9;
 const SHAPE = [1, .8, .64, .55, .52, .56, .66, .8, .95];   // 形のイメージ（端で高く、真ん中で低い）
 
 const middle = (() => {
-  const S = isoStage({ center: [-.4, 2.2, .3], halfWidth: 9.8 });
+  const S = isoStage({ center: [-.4, 2.9, .3], halfWidth: 9.8 });
   S.scene.add(new THREE.AmbientLight('#ffffff', 1.0));
   const model = part('model'); model.g.position.set(-7.6, 0, 1.4); S.scene.add(model.g);
-  const X0 = -4.2, DX = 1.15, Z = 1.2, MAXH = 4.2;
+  const X0 = -4.2, DX = 1.15, Z = 1.2, MAXH = 3.2;
   const base = new THREE.Mesh(new THREE.BoxGeometry(DX * N + .6, .2, 1.4), new THREE.MeshStandardMaterial({ color: '#F8FAFC', roughness: 1 }));
   base.position.set(X0 + DX * (N - 1) / 2, .1, Z); base.receiveShadow = true; S.scene.add(base);
   const docM = new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: .9 });
