@@ -304,7 +304,7 @@ V(31, v => {
     <div style="font-size:40px;color:var(--acc)">＝ ${f}</div></div>`));
   el(v, src("ds", 160, 870, 1600, "出典: Model Context Protocol「Architecture overview」（2026-07-28版、2026年12月に確認）"));
   el(v, note("mis", 1000, 900, 760, "よくある勘違い: クライアント＝アプリそのもの", "font-size:30px;color:var(--acc)"));
-}, (v, t) => play(v, t, [["h", 31], ["s", "31@.1"], ["ds", "31@.2"], ["h", 32], ["c", 33], ["mis", "33@.6", "pop"]], [["s", "31@.1", 32], ["h", 32, 33], ["c", 34]]), 1);
+}, (v, t) => play(v, t, [["h", 31], ["s", 31], ["ds", "31@.2"], ["h", 32], ["c", 33], ["mis", "33@.6", "pop"]], [["s", "31@.1", 32], ["h", 32, 33], ["c", 34]]), 1);
 V(35, v => {
   svg(v, 1920, 1080, SHOPS.slice(0, 3).map(([n, c], i) => shop("sh" + i, 160 + i * 580, 150, n, c)).join("")
     + [0, 1, 2].map(i => mini("p" + i, 310 + i * 580, 540, ["#FDECE7", "#FDF3DC", "#E8F0FA"][i])).join("")
@@ -541,10 +541,11 @@ V(104, v => {
   el(v, card("fd", 1000, 700, 760, 180, `<div>最後の2行<br><span style="font-size:32px;color:var(--gray)">サーバーが触ってよいフォルダ</span></div>`, "font-size:42px"));
 }, (v, t) => play(v, t, [["cd", 104, "pop"], ["ds", "104@.3"], ["cm", 105], ["fd", 107]], [["cm", 106, 107], ["fd", 107]]), 5);
 V(108, v => {
-  el(v, card("q", 200, 230, 1520, 300, `<div>「サーバーは、あなたのアカウントの権限で動く。<br>あなたが手でできるファイル操作は、<span style="color:var(--acc)">何でもできる</span>」</div>`, "font-size:48px;border-color:var(--acc)"));
-  el(v, src("ds", 200, 550, 1520, "出典: 公式の手順書「Connect to local MCP servers」の注意（要約、2026年12月に確認）"));
-  el(v, card("only", 460, 680, 1000, 160, "渡すのは、<span style='color:var(--acc)'>必要なフォルダだけ</span>", "font-size:52px"));
-}, (v, t) => play(v, t, [["q", 109, "pop"], ["ds", "109@.3"], ["only", 110, "pop"]]), 5);
+  el(v, H1("h", "フォルダを絞るのは、なぜ？", 110));
+  el(v, card("q", 200, 250, 1520, 300, `<div>「サーバーは、あなたのアカウントの権限で動く。<br>あなたが手でできるファイル操作は、<span style="color:var(--acc)">何でもできる</span>」</div>`, "font-size:48px;border-color:var(--acc)"));
+  el(v, src("ds", 200, 570, 1520, "出典: 公式の手順書「Connect to local MCP servers」の注意（要約、2026年12月に確認）"));
+  el(v, card("only", 460, 700, 1000, 160, "渡すのは、<span style='color:var(--acc)'>必要なフォルダだけ</span>", "font-size:52px"));
+}, (v, t) => play(v, t, [["h", 108], ["q", 109, "pop"], ["ds", "109@.3"], ["only", 110, "pop"]]), 5);
 V(111, v => {
   el(v, PARTS2D.partCard("db", "in", 160, 330, { name: "社内の在庫を<br>調べる仕組み", w: 380, h: 300 }));
   el(v, PARTS2D.partCard("server", "sv", 760, 330, { name: "MCPサーバー", sub: "店にする", w: 380, h: 300 }));
