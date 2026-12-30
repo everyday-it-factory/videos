@@ -16,10 +16,10 @@ const court = (() => {
   const S = isoStage({ center: [.6, .9, -.4], halfWidth: 9.4 });
   S.scene.add(new THREE.AmbientLight('#ffffff', 1.0));
   const XH = new THREE.Vector3(-5.6, 0, .6);
-  const XS = [new THREE.Vector3(2.4, 0, 3.6), new THREE.Vector3(3.2, 0, -.6), new THREE.Vector3(6.6, 0, -5.4)];
+  const XS = [new THREE.Vector3(1.6, 0, 3.8), new THREE.Vector3(4.2, 0, .8), new THREE.Vector3(1.2, 0, -5.2)];
   const host = part('device'); host.g.position.copy(XH); S.scene.add(host.g);
   const srv = XS.map(p => { const s = part('server'); s.g.position.copy(p); S.scene.add(s.g); return s; });
-  const cloud = part('ext'); cloud.g.position.set(1.6, 0, -3.2); cloud.g.scale.setScalar(.8); S.scene.add(cloud.g);
+  const cloud = part('ext'); cloud.g.position.set(-2.2, 0, -3.6); cloud.g.scale.setScalar(.7); S.scene.add(cloud.g);
   const ws = XS.map(p => wire(S.scene, XH, p, { gap: 1.3 }));
   const dotA = packet(S.scene, ACC), dotB = packet(S.scene, BLUE);
 

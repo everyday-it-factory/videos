@@ -349,7 +349,7 @@ V(43, v => {
   el(v, card("safe", 200, 700, 1520, 140, "この「オーナーが選ぶ」が、あとで<span style='color:var(--acc)'>安全</span>の話につながる", "font-size:44px"));
 }, (v, t) => play(v, t, [["h", 43, "pop"], ["ow", 44], ["cf", "44@.3"], ["add", "44@.6", "pop"], ["safe", 45, "pop"]], [["ow", 44]]), 1);
 V(46, v => {
-  svg(v, 1920, 1080, `<g data-k="tb"><rect x="260" y="640" width="560" height="50" rx="12" fill="#FDE68A" stroke="#1F2937" stroke-width="4"/></g>` + person("dc", 540, 330, "#FBE7F6")
+  svg(v, 1920, 1080, `<g data-k="tb"><rect x="300" y="470" width="480" height="44" rx="12" fill="#FDE68A" stroke="#1F2937" stroke-width="4"/></g>` + person("dc", 540, 330, "#FBE7F6")
     + mini("cl", 1180, 440, "#E8F0FA") + shop("sh", 1420, 200, "ラーメン", "#E4572E"));
   el(v, bubble("say", 120, 170, 420, "ラーメンがいい", "s"));
   el(v, `<div class="abs" data-k="mi" style="left:400px;top:740px">${PARTS2D.icon("model", 110)}</div>`);
@@ -377,10 +377,10 @@ V(53, v => {
   el(v, CODE("cd", 460, 200, JS(`{ "jsonrpc": "2.0",
   "id": 2,
   "method": "tools/list" }`), "font-size:56px"));
-  el(v, src("ds", 460, 470, 1000, "公式ドキュメントの例（_meta は省略、2026年12月に確認）"));
-  el(v, card("m", 300, 580, 620, 180, `<div>method<br><span style="font-size:34px;color:var(--gray)">道具の一覧をください</span></div>`, "font-size:46px"));
-  el(v, card("j", 980, 580, 640, 180, `<div>JSON-RPC 2.0<br><span style="font-size:34px;color:var(--gray)">処理を呼んで、と頼む書き方</span></div>`, "font-size:46px"));
-  el(v, card("i", 640, 800, 640, 150, `<div>id<br><span style="font-size:32px;color:var(--gray)">答えとひもづける番号</span></div>`, "font-size:44px"));
+  el(v, src("ds", 460, 510, 1000, "公式ドキュメントの例（_meta は省略、2026年12月に確認）"));
+  el(v, card("m", 300, 610, 620, 180, `<div>method<br><span style="font-size:34px;color:var(--gray)">道具の一覧をください</span></div>`, "font-size:46px"));
+  el(v, card("j", 980, 610, 640, 180, `<div>JSON-RPC 2.0<br><span style="font-size:34px;color:var(--gray)">処理を呼んで、と頼む書き方</span></div>`, "font-size:46px"));
+  el(v, card("i", 640, 830, 640, 150, `<div>id<br><span style="font-size:32px;color:var(--gray)">答えとひもづける番号</span></div>`, "font-size:44px"));
 }, (v, t) => play(v, t, [["cd", 53, "pop"], ["ds", "53@.2"], ["m", "53@.5"], ["j", 55], ["i", "56@.4"]], [["m", "53@.5", 54], ["j", 54, 56], ["i", "56@.4"]]), 2);
 V(57, v => {
   el(v, CODE("cd", 100, 170, JS(`"tools": [ {
@@ -536,9 +536,9 @@ V(104, v => {
       "args": [ "-y", "@modelcontextprotocol/server-filesystem",
         "/Users/username/Desktop",
         "/Users/username/Downloads" ] } } }`), "font-size:38px"));
-  el(v, src("ds", 160, 540, 1600, "出典: 公式の手順書「Connect to local MCP servers」の例。アプリは一例（2026年12月に確認）"));
-  el(v, card("cm", 160, 630, 760, 180, `<div>command と args<br><span style="font-size:32px;color:var(--gray)">アプリがサーバーを起動 → stdio でつなぐ</span></div>`, "font-size:42px"));
-  el(v, card("fd", 1000, 630, 760, 180, `<div>最後の2行<br><span style="font-size:32px;color:var(--gray)">サーバーが触ってよいフォルダ</span></div>`, "font-size:42px"));
+  el(v, src("ds", 160, 620, 1600, "出典: 公式の手順書「Connect to local MCP servers」の例。アプリは一例（2026年12月に確認）"));
+  el(v, card("cm", 160, 700, 760, 180, `<div>command と args<br><span style="font-size:32px;color:var(--gray)">アプリがサーバーを起動 → stdio でつなぐ</span></div>`, "font-size:42px"));
+  el(v, card("fd", 1000, 700, 760, 180, `<div>最後の2行<br><span style="font-size:32px;color:var(--gray)">サーバーが触ってよいフォルダ</span></div>`, "font-size:42px"));
 }, (v, t) => play(v, t, [["cd", 104, "pop"], ["ds", "104@.3"], ["cm", 105], ["fd", 107]], [["cm", 106, 107], ["fd", 107]]), 5);
 V(108, v => {
   el(v, card("q", 200, 230, 1520, 300, `<div>「サーバーは、あなたのアカウントの権限で動く。<br>あなたが手でできるファイル操作は、<span style="color:var(--acc)">何でもできる</span>」</div>`, "font-size:48px;border-color:var(--acc)"));
@@ -565,9 +565,9 @@ def check_stock(<span data-k="arg">item_code: str</span>) -> str:
     ...
 
 mcp.run(transport="stdio")`, "font-size:40px"));
-  el(v, src("ds", 160, 690, 1600, "例として作ったコード（公式のPythonの手引きの書き方をもとに短くしたもの。動く完全なプログラムではない）"));
-  el(v, card("sdk", 160, 780, 760, 170, `<div>SDK ＝ 公式の部品集<br><span style="font-size:32px;color:var(--gray)">JSONのやりとりを肩代わり</span></div>`, "font-size:42px"));
-  el(v, card("menu", 1000, 780, 760, 170, `<div>型と説明の文 → <span style="color:var(--acc)">メニュー</span><br><span style="font-size:32px;color:var(--gray)">モデルは厨房の中を見られない</span></div>`, "font-size:42px"));
+  el(v, src("ds", 160, 800, 1600, "例として作ったコード（公式のPythonの手引きの書き方をもとに短くしたもの。動く完全なプログラムではない）"));
+  el(v, card("sdk", 160, 870, 760, 170, `<div>SDK ＝ 公式の部品集<br><span style="font-size:32px;color:var(--gray)">JSONのやりとりを肩代わり</span></div>`, "font-size:42px"));
+  el(v, card("menu", 1000, 870, 760, 170, `<div>型と説明の文 → <span style="color:var(--acc)">メニュー</span><br><span style="font-size:32px;color:var(--gray)">モデルは厨房の中を見られない</span></div>`, "font-size:42px"));
 }, (v, t) => {
   play(v, t, [["cd", 114, "pop"], ["ds", "114@.3"], ["sdk", 115], ["menu", 116]], [["menu", 117]]);
   mark(v, "dec", t > at(116) && t < P(116, .4)); mark(v, "arg", t > P(116, .4) && t < at(117)); mark(v, "doc", t > at(117));
