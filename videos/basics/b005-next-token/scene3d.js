@@ -1,44 +1,62 @@
-// 3D場面（three.js）の見本。作り方の決まりは docs/3d-scenes.md
+// 動画b005 AIはどうやって次の言葉を選ぶ？ の3D場面（three.js）。作り方の決まりは docs/3d-scenes.md
 //
-// - 見た目は「明るい背景の立体」。部品は共通の部品 tools/scene-parts/parts3d.js を使う（形の辞書: サーバー = ラック、
-//   データベース = 円柱、キャッシュ = メモリと稲妻、利用者の端末 = ノートPC など）。回ごとに部品を作り直さない
-// - 場面ごとに自分の <canvas> を持ち、window.G3D = { demo, ..., ready: true } として出す
-// - scene.html の画面（VIEWS）が canvas をパネル（.panel3d）に入れ、setT から G3D.<場面>.draw(t, ctx) を呼ぶ
-//   ctx = { L, E, P }（セリフの開始・終了・途中の時刻）。動きはすべて t から計算する（毎回同じ絵になる）
-// - 文字は3Dの中に描かず、scene.html 側のHTMLで重ねる。3Dの点の画面上の位置は toPanel() で求めて返す
-// - 見本の demo: 端末 → サーバー → データベースと、依頼の粒（オレンジ）が流れ、届いた部品が目立つ
+// bars: 次のトークンの確率を、床の上に並ぶ柱の高さで見せる（第3章、セリフ55〜56）
+//   左にAIのモデル（部品の辞書の model）。右に5本の柱（候補のかけら）。
+//   セリフ55: 「今日はいい」のあとの確率（天気が一番高い）で柱が伸びる → 一番高い「天気」が光って選ばれる
+//   セリフ56: 文に「天気」が足されると、柱の高さがいっせいに変わる（「です」「ね」が高くなる）
+//   柱は部品の辞書の「部品」（サーバーなど）ではなく、確率という数そのものなので、四角い柱で描く（b003 のビットのブロックと同じ考え方）
+//   確率の数字は説明のために作った例（scene.html の画面に「例として作った数」と出す）
 import * as THREE from 'three';
-import { W, H, ACC, isoStage, part, wire, packet } from '../../../tools/scene-parts/parts3d.js';
+import { W, H, ACC, BLUE, isoStage, part, tone } from '../../../tools/scene-parts/parts3d.js';
 
-// ---------- 小道具 ----------
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const ease = x => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
 const seg = (t, a, b) => ease((t - a) / (b - a));
-const pulse = (t, at, w = .5) => Math.max(0, 1 - Math.abs(t - at) / w);   // at 秒の前後 w 秒だけ 0→1→0
+const pulse = (t, at, w = .5) => Math.max(0, 1 - Math.abs(t - at) / w);
 
-// =====================================================================
-// demo: 端末 → サーバー → データベースへ、依頼の粒が流れる（セリフ3の開始から動き出す）
-// =====================================================================
-const demo = (() => {
-  // 構成図と同じく左から右へ並べる。center はカメラが見る点（部品の並びの中央）、halfWidth は画面の半分の幅
-  const S = isoStage({ center: [0, .8, 0], halfWidth: 8 });
-  const X = { dev: new THREE.Vector3(-5, 0, 0), srv: new THREE.Vector3(0, 0, 0), db: new THREE.Vector3(5, 0, 0) };
-  const P = { dev: part('device'), srv: part('server'), db: part('db') };
-  for (const k in P) { P[k].g.position.copy(X[k]); S.scene.add(P[k].g); }
-  const w1 = wire(S.scene, X.dev, X.srv), w2 = wire(S.scene, X.srv, X.db);
-  const dot = packet(S.scene, ACC);
+const D1 = [["天気", .62], ["日", .15], ["感じ", .08], ["天候", .05], ["ラーメン", .0001]];
+const D2 = [["です", .45], ["ね", .30], ["だ", .12], ["でした", .08], ["ラーメン", .0001]];
 
-  function draw(t, { L }) {
-    const a = L(3) + .3, m = a + 1.6, b = m + 1.6;   // 端末を出る → サーバーに届く → データベースに届く
-    const at = tt => tt < m ? w1.at(seg(tt, a, m)) : w2.at(seg(tt, m + .2, b));
-    dot.place(i => at(t - i * .07).setY(.75), t > a - .05 && t < b + .3);
-    w1.set(t > a && t < m + .1 ? ACC : null); w2.set(t > m + .1 && t < b + .1 ? ACC : null);   // いま粒が通る線に色を付ける
-    P.srv.flash(pulse(t, m + .15, .6)); P.db.flash(pulse(t, b + .15, .6));
+const bars = (() => {
+  const S = isoStage({ center: [-.6, 1.6, .2], halfWidth: 9.2 });
+  S.scene.add(new THREE.AmbientLight('#ffffff', 1.0));
+  const model = part('model'); model.g.position.set(-7.2, 0, 1.2); S.scene.add(model.g);
+  const MAXH = 7, X0 = -3.2, DX = 2.1, Z = 0;
+  const cols = D1.map((_, i) => {
+    const m = new THREE.MeshStandardMaterial({ color: tone(BLUE, .62), roughness: .8 });
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1, 1.2), m);
+    mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), new THREE.LineBasicMaterial({ color: '#1F2937', transparent: true, opacity: .55 })));
+    mesh.castShadow = true; mesh.position.set(X0 + i * DX, .5, Z); S.scene.add(mesh);
+    return { mesh, m };
+  });
+  // 台（柱が立つ板）
+  const base = new THREE.Mesh(new THREE.BoxGeometry(DX * 5 + .6, .2, 2.2), new THREE.MeshStandardMaterial({ color: '#F8FAFC', roughness: 1 }));
+  base.position.set(X0 + DX * 2, .1, Z); base.receiveShadow = true; S.scene.add(base);
+  const accC = new THREE.Color(ACC), blueC = tone(BLUE, .62);
+
+  function draw(t, { L, E, P }) {
+    const grow = seg(t, L(55) + .2, P(55, .5));        // D1 の柱が伸びる
+    const hiAt = P(55, .6), pick = P(55, .85);          // 「天気」が光る → 選ばれる
+    const morph = seg(t, L(56) + .1, P(56, .45));       // D2 へ入れ替わる
+    const tags = [];
+    cols.forEach((c, i) => {
+      const p1 = D1[i][1], p2 = D2[i][1];
+      const p = (1 - morph) * p1 * grow + morph * p2;
+      const h = Math.max(.12, p * MAXH);
+      c.mesh.scale.y = h; c.mesh.position.y = .2 + h / 2;
+      const lit = i === 0 && t > hiAt && morph < .5;
+      c.m.color.copy(lit ? accC : blueC);
+      const top = new THREE.Vector3(c.mesh.position.x, .2 + h + .15, Z);
+      const label = morph < .5 ? D1[i][0] : D2[i][0];
+      const val = morph < .5 ? p1 : p2;
+      const op = morph > .35 && morph < .65 ? 0 : seg(t, L(55) + .3 + i * .12, L(55) + .7 + i * .12);
+      tags.push({ pos: S.toPanel(top), label: `${label} ${val < .01 ? "0.0001" : val.toFixed(2)}`, op, hl: lit });
+    });
+    model.flash(pulse(t, L(55) + .3, .5) + pulse(t, L(56) + .3, .6));
     S.render();
-    const lab = k => S.toPanel(X[k].clone().setY(P[k].top));
-    return { dev: lab('dev'), srv: lab('srv'), db: lab('db') };
+    return { pick, tags };
   }
   return { canvas: S.canvas, draw };
 })();
 
-window.G3D = { W, H, demo, ready: true };
+window.G3D = { W, H, bars, ready: true };
