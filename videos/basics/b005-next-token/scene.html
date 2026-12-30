@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<script type="importmap">{"imports":{
+  "three": "../../../node_modules/three/build/three.module.js",
+  "three/addons/": "../../../node_modules/three/examples/jsm/"}}</script>
+<script type="module" src="scene3d.js"></script>
+<!-- 2Dの構成図の部品（アイコン付きのカード）。3Dの部品 tools/scene-parts/parts3d.js と同じ「形の辞書」 -->
+<script src="../../../tools/scene-parts/icons2d.js"></script>
+<!--
+  動画の画面（雛形）。render.py が init(data) でデータを渡し、setT(秒) で1コマずつ描く。
+  画面の主役は映像。2人の会話は映像の説明に徹する。字幕は画面に出さない（audio/subtitles.srt をYouTubeの字幕として上げる）
+
+  - 画面（VIEWS）: 「何番目のセリフから表示するか(from)」と、組み立て(build)・描画(draw)の組。
+      V(from, build, draw, crumb) で足す。次の画面の from が来たら 0.35秒でクロスフェードして切り替わる。
+      時刻は L(i)=セリフiの開始, E(i)=終了, P(i,割合)=セリフiの途中 で書く。音声を作り直しても図が追従する。
+      セリフの番号は台本の「解:」「聞:」の行を上から 0, 1, 2… と数えたもの（audio/timeline.json の並び）
+  - 3Dの場面は scene3d.js。canvas をパネル（.panel3d）に入れて G3D.<場面>.draw(t, T3()) を呼ぶ
+  - 部品（サーバー・データベース・キャッシュ・端末など）は、形で種類が分かるように共通の部品を使う（docs/3d-scenes.md の「形の辞書」）
+      2D: PARTS2D.partCard('server', 'k', x, y, { name: 'アプリサーバー' })（tools/scene-parts/icons2d.js）
+      3D: part('server')（tools/scene-parts/parts3d.js）。ただの箱や文字だけのカードで部品を描かない
+  - 配置の決まり: 図は x120〜1800・y100〜860 に描けば、fitView() が場面ごとに画面いっぱい（FIT の枠）へ自動で拡大する。
+    3Dのパネルは画面全体（1920x1080）。3Dの上の文字は、上のヘッダーを避けて top:110px より下に置く
+  - 動きはすべて t（秒）から計算する（同じ t なら毎回同じ絵になる。1コマずつ撮影するため）
+
+  見ている人を離さないための決まり（書き出す前に python render.py check で確かめる）
+  - 画面を真っ白にしない: 画面は L(from) で切り替わるので、見出しか主役の部品を1つ、L(from)+0.1〜0.5秒で出す。
+      細かい部品はセリフの途中（P(i, 0.5) など）から足してよいが、「最初に出す物」を P(...) にしない。
+      悪い例: show(q(v,"title"), seg(t, P(5,.5), P(5,.6)))  → セリフ5の前半、画面が空っぽになる
+      よい例: show(q(v,"title"), seg(t, L(5)+.1, L(5)+.5)); show(q(v,"detail"), seg(t, P(5,.5), P(5,.6)))
+  - 止めたままにしない: 5〜8秒に1回は何かが変わるようにする。話している言葉に合わせて箱を光らせる（.hl）、
+      数字を数え上げる、矢印を伸ばす、など。長いセリフは台本の側で2つに分けて、その間に変化を入れてもよい
+  - 「今日の順番」（章の一覧）を長く出さない: 1画面・5秒前後まで。章の位置は右上の道しるべ（#crumb）が毎回示すので、
+      つかみのあとに全章を1つずつ出す必要はない
+  - 小さい文字を作らない: スマホで見られる。fitView() で拡大される前の大きさで、本文は36px以上、出典などの補足も26px以上
+-->
+<style>
+  :root { --ink:#1F2937; --gray:#6B7280; --line:#C9CED6; --acc:#E4572E; --acc-t:#FDECE7; --blue:#2F6FB0; --blue-t:#E8F0FA;
+          --green:#2E8B57; --green-t:#E6F4EC; --bg:#F7F8FA; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { width:1920px; height:1080px; overflow:hidden; background:var(--bg); font-family:"Noto Sans CJK JP","Noto Sans JP",sans-serif; color:var(--ink); }
+  .mono { font-family:"DejaVu Sans Mono","Noto Sans CJK JP",monospace; }
+  .view { position:absolute; inset:0; opacity:0; }
+  .abs { position:absolute; }
+  .center { display:flex; align-items:center; justify-content:center; text-align:center; }
+  .h1 { position:absolute; left:0; right:0; top:120px; text-align:center; font-size:58px; font-weight:700; }
+  .card { position:absolute; background:#fff; border:4px solid var(--ink); border-radius:24px; font-weight:700; }
+  .hl { border-color:var(--acc) !important; box-shadow:0 0 0 10px var(--acc-t); }
+  .note { font-size:28px; color:var(--gray); font-weight:700; }
+  .pill { display:inline-block; padding:4px 18px; border-radius:999px; font-size:24px; font-weight:700; color:#fff; }
+  /* 章タイトルと道しるべ（今どの章かを右上に出す。V の4つ目の引数 crumb で光らせる番号を指定） */
+  #chapter { position:absolute; left:56px; top:40px; font-size:30px; font-weight:700; color:var(--gray); letter-spacing:.04em; }
+  #crumb { position:absolute; right:48px; top:36px; display:flex; gap:10px; }
+  #crumb span { font-size:22px; font-weight:700; padding:6px 16px; border-radius:999px; background:#fff; border:2px solid var(--line); color:var(--gray); }
+  #crumb span.on { background:var(--acc); border-color:var(--acc); color:#fff; }
+  /* 字幕（画面には出さない。出したくなったら display:none を外す） */
+  #sub { display:none; position:absolute; left:240px; right:240px; bottom:44px; min-height:128px; background:#fff; border:3px solid var(--line);
+         border-radius:20px; padding:20px 34px 22px; font-size:38px; line-height:1.45; font-weight:700; }
+  #sub .name { position:absolute; top:-24px; left:26px; font-size:24px; color:#fff; padding:3px 18px; border-radius:999px; }
+  /* 3Dのパネル（画面全体。大きさは scene3d.js の W, H と同じ）。上のヘッダーは3Dの上に重なる */
+  /* 3Dは明るい背景（tools/scene-parts/parts3d.js の BG と同じ色）。2Dの図と同じく、文字は墨色 */
+  .panel3d { position:absolute; left:0; top:0; width:1920px; height:1080px; overflow:hidden; background:#EEF2F7; }
+  .panel3d.dark { background:#070d1c; }   /* 昔の暗い3D（001〜008）を作り直すときだけ使う */
+  body.dark #chapter { color:#9aa7bd; }
+  .panel3d canvas { display:block; }
+  .p3cap { position:absolute; font-weight:700; color:var(--ink); }
+  /* 3Dの部品に添える名札。transform で「点の真上」に置く。色の丸は部品の種類の色（PARTS2D.TYPE[種類].c） */
+  .p3tag { position:absolute; font-weight:700; font-size:32px; line-height:1.25; padding:6px 20px; border-radius:12px; background:#fff; color:var(--ink);
+           border:2px solid #CBD5E1; box-shadow:0 2px 8px rgba(15,23,42,.12); white-space:nowrap; text-align:center; transform:translate(-50%,calc(-100% - 10px)); }
+  .p3tag i { display:inline-block; width:18px; height:18px; border-radius:50%; margin-right:10px; vertical-align:1px; }
+  .p3tag small { display:block; font-size:26px; color:var(--gray); }
+  .code { position:absolute; background:#1F2937; color:#F3F4F6; border-radius:18px; padding:22px 34px; font-family:"DejaVu Sans Mono","Noto Sans CJK JP",monospace; font-size:38px; font-weight:700; white-space:pre; line-height:1.5; }
+  .p3tag.hl { border-color:var(--acc); box-shadow:0 0 0 8px var(--acc-t); }
+</style>
+</head>
+<body>
+<svg id="defs" width="0" height="0" style="position:absolute"><defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#6B7280"/></marker>
+  <marker id="ahA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#E4572E"/></marker>
+  <marker id="ahB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#2F6FB0"/></marker></defs></svg>
+<div id="views"></div>
+<div id="chapter">AIはどうやって次の言葉を選ぶ？</div>
+<div id="crumb"><span>しくみ</span><span>トークン</span><span>確率</span><span>選び方</span><span>止まり方</span><span>実務</span><span>つまずき</span><span>答え</span></div>  <!-- 道しるべの札は、台本の章名（その章で見せることの短い要約）を2〜6字に縮めたもの -->
+<div id="sub"><span class="name"></span><span class="text"></span></div>
+
+<script>
+const FPS = 30;
+let D = null;
+// 字幕の色（話者の記号ごと。voices.json の記号と合わせる）
+const SPEAKER_COLOR = { "解": "var(--blue)", "聞": "var(--acc)" };
+
+// ---------- 小道具 ----------
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ease = x => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const seg = (t, a, b) => ease((t - a) / (b - a));       // a秒〜b秒で 0→1 に変わる（なめらかに）
+const lerp = (a, b, k) => a + (b - a) * k;
+function rng(seed) { return () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; }; }
+const L = i => D.L[i], E = i => D.E[i], P = (i, f) => D.L[i] + (D.E[i] - D.L[i]) * f;
+// 出現: 不透明度と、下からふわっと / 拡大しながら
+function show(e, k, dy = 24) { e.style.opacity = k; e.style.transform = `translateY(${(1 - k) * dy}px)`; }
+function pop(e, k) { e.style.opacity = k; e.style.transform = `scale(${0.85 + 0.15 * k})`; }
+// 要素を作る
+function el(parent, html) { const w = document.createElement("div"); w.innerHTML = html.trim(); const e = w.firstChild; parent.appendChild(e); return e; }
+function svg(parent, w, h, inner) { return el(parent, `<svg class="abs" style="left:0;top:0" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${inner}</svg>`); }
+const q = (v, k) => v.querySelector(`[data-k="${k}"]`);
+const qa = (v, k) => [...v.querySelectorAll(`[data-k="${k}"]`)];
+// 矢印（先端の部品は <body> 直下の svg#defs に1つだけ置く。同じidが複数あると、非表示の画面の定義が使われて先端が消えるため）
+const arrowSvg = (d, key, acc = false, dash = false) =>
+  `<path data-k="${key}" d="${d}" stroke="${acc ? "var(--acc)" : "var(--gray)"}" stroke-width="6" fill="none" ${dash ? 'stroke-dasharray="14 10"' : ""} marker-end="url(#${acc ? "ahA" : "ah"})"/>`;
+
+// ---------- 画面の定義 ----------
+const VIEWS = [];
+function V(from, build, draw, crumb = -1) { VIEWS.push({ from, build, draw, crumb }); }
+
+// 3Dのパネル（canvas は scene3d.js が作ったものを入れる）
+function panel3d(v, key) { const p = el(v, `<div class="panel3d"></div>`); p.appendChild(G3D[key].canvas); v.p3 = { p, key }; return p; }
+function use3d(v) { const c = G3D[v.p3.key].canvas; if (c.parentNode !== v.p3.p) v.p3.p.insertBefore(c, v.p3.p.firstChild); }
+const T3 = () => ({ L, E, P });
+// 3Dの部品の名札（.p3tag）。種類の色の丸＋名前（＋小さな補足）
+const p3tag = (type, k, name, sub = "") => `<div class="p3tag" data-k="${k}"><i style="background:${PARTS2D.TYPE[type].c}"></i>${name}${sub ? `<small>${sub}</small>` : ""}</div>`;
+// 3Dの上に重ねるラベル。pos は toPanel() の結果（パネル内の座標）
+function tagAt(e, pos, dx = 0, dy = 0) { e.style.left = (pos.x + dx) + "px"; e.style.top = (pos.y + dy) + "px"; }
+
+// ===== 共通の小道具（基礎シリーズの回で使っているもの） =====
+// 小道具: 出す時刻の書き方 at(spec) … 数 n → L(n)+.15、"n@f" → P(n,f)、"e n" → E(n)
+const at = spec => typeof spec === "number" ? L(spec) + .15 : spec.startsWith("e") ? E(+spec.slice(1)) : P(+spec.split("@")[0], +spec.split("@")[1]);
+// 部品を並べた画面: items = [[data-k, 出す時刻, "show"|"pop"], ...]、hls = [[data-k, 光り始め, 光り終わり(省略で最後まで)], ...]
+function play(v, t, items, hls = []) {
+  for (const [k, s, how] of items) for (const e of qa(v, k)) (how === "pop" ? pop : show)(e, seg(t, at(s), at(s) + .45));
+  for (const [k, a, b] of hls) for (const e of qa(v, k)) e.classList.toggle("hl", t > at(a) && (b === undefined || t < at(b)));
+}
+const card = (k, x, y, w, h, html, st = "") => `<div class="card center" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;font-size:40px;line-height:1.35;${st}">${html}</div>`;
+const text = (k, x, y, w, html, st = "") => `<div class="abs center" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;font-size:42px;font-weight:700;line-height:1.4;${st}">${html}</div>`;
+const note = (k, x, y, w, html, st = "") => `<div class="note abs center" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;line-height:1.5;${st}">${html}</div>`;
+const CODE = (k, x, y, html, st = "") => `<div class="code" data-k="${k}" style="left:${x}px;top:${y}px;${st}">${html}</div>`;
+const H1 = (k, html, top = 140) => `<div class="h1" data-k="${k}" style="top:${top}px">${html}</div>`;
+const A = (d, k, acc = false, dash = false) => arrowSvg(d, k, acc, dash);
+const blueArrow = (d, k) => `<path data-k="${k}" d="${d}" stroke="var(--blue)" stroke-width="6" fill="none" marker-end="url(#ahB)"/>`;
+const tag = (k, x, y, html, bg = "var(--acc)") => `<div class="abs" data-k="${k}" style="left:${x}px;top:${y}px;background:${bg};color:#fff;font-size:32px;font-weight:700;padding:8px 22px;border-radius:999px;white-space:nowrap">${html}</div>`;
+// 出典の札（旬の題材なので、確かめた日付を必ず添える）
+const src = (k, x, y, w, html) => note(k, x, y, w, html, "justify-content:flex-start;font-size:26px");
+// 吹き出し（電話のたとえ）。side = "s"（サポートの人・右・オレンジ）/ "h"（手を動かす人・左・青）
+const bubble = (k, x, y, w, html, side) => `<div class="abs" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;background:#fff;border:4px solid ${side === "s" ? "var(--acc)" : "var(--blue)"};border-radius:28px;padding:16px 26px;font-size:36px;font-weight:700;line-height:1.35">${html}</div>`;
+// 光る文字（コードの一部を、話している間だけオレンジの地にする）
+function mark(v, k, on) { const e = q(v, k); if (!e) return; e.style.background = on ? "#E4572E" : "transparent"; e.style.borderRadius = "8px"; }
+// 人（抽象化した丸と胴）。名前もキャラクター付けもしない
+const person = (k, cx, cy, color, headset = false) => `<g data-k="${k}"><circle cx="${cx}" cy="${cy}" r="46" fill="#fff" stroke="#1F2937" stroke-width="5"/>
+  <path d="M${cx - 70} ${cy + 170} Q${cx - 70} ${cy + 60} ${cx} ${cy + 60} Q${cx + 70} ${cy + 60} ${cx + 70} ${cy + 170} Z" fill="${color}" stroke="#1F2937" stroke-width="5"/>
+  </g>`;
+
+
+// ===== この回の画面（AIはどうやって次の言葉を選ぶ？） =====
+// 軸のたとえは福引のガラガラ（八角形の抽選器）。商店街は架空のもの
+// 色: AIのモデル（赤紫）、選ばれた玉・依頼はオレンジ、2つ目は青。確率の数字は説明のために作った例（画面に「例として作った数」と出す）
+
+const BALLC = ["#E4572E", "#2F6FB0", "#D99A1E", "#2E8B57", "#7C5CBF", "#0E7C86", "#A0527A", "#6B7280"];
+// 福引のガラガラ。balls = [[色, 個数], ...]。中の玉は乱数で散らす（seed で毎回同じ位置）。rot は回転の角度を描画で入れる data-k=k+"d"
+function garagara(k, cx, cy, s, balls, seed = 7) {
+  const R = 150 * s, pts = [...Array(8)].map((_, i) => { const a = Math.PI / 8 + i * Math.PI / 4; return `${cx + R * Math.cos(a)},${cy + R * Math.sin(a)}`; }).join(" ");
+  const r = rng(seed), list = [];
+  balls.forEach(([c, n]) => { for (let i = 0; i < n; i++) list.push(c); });
+  const inner = list.map(c => { const a = r() * Math.PI * 2, d = Math.sqrt(r()) * R * .7; return `<circle cx="${cx + d * Math.cos(a)}" cy="${cy + d * Math.sin(a)}" r="${13 * s}" fill="${c}" stroke="#1F2937" stroke-width="2"/>`; }).join("");
+  return `<g data-k="${k}">
+    <path d="M${cx - R * .9} ${cy + R * 1.5} L${cx} ${cy} L${cx + R * .9} ${cy + R * 1.5}" fill="none" stroke="#8B5E3C" stroke-width="${14 * s}" stroke-linecap="round"/>
+    <rect x="${cx - R * 1.2}" y="${cy + R * 1.45}" width="${R * 2.4}" height="${R * .18}" rx="6" fill="#8B5E3C"/>
+    <g data-k="${k}d"><polygon points="${pts}" fill="#FFF7E6" stroke="#1F2937" stroke-width="${6 * s}"/>${inner}
+      <line x1="${cx}" y1="${cy}" x2="${cx + R * 1.25}" y2="${cy - R * .35}" stroke="#1F2937" stroke-width="${8 * s}" stroke-linecap="round"/>
+      <circle cx="${cx + R * 1.25}" cy="${cy - R * .35}" r="${14 * s}" fill="#E4572E" stroke="#1F2937" stroke-width="3"/></g>
+    <circle cx="${cx}" cy="${cy}" r="${16 * s}" fill="#1F2937"/>
+    <rect x="${cx + R * .55}" y="${cy + R * 1.08}" width="${R * .9}" height="${R * .3}" rx="${10 * s}" fill="#fff" stroke="#1F2937" stroke-width="4"/></g>`;
+}
+// 出てきた玉（文字入り）
+const outBall = (k, cx, cy, r, c, word) => `<g data-k="${k}"><circle cx="${cx}" cy="${cy}" r="${r}" fill="${c}" stroke="#1F2937" stroke-width="4"/>
+  <text x="${cx}" y="${cy + r * .32}" text-anchor="middle" font-size="${r * .8}" font-weight="700" fill="#fff">${word}</text></g>`;
+// AIのチャットの画面（抽象化）
+const chat = (k, x, y, w, qtext, ans) => `<div class="card" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;padding:22px 30px;border-color:var(--line)">
+  <div style="font-size:28px;color:var(--gray);margin-bottom:16px">AIのチャット</div>
+  <div style="display:flex;justify-content:flex-end;margin-bottom:18px"><span style="background:var(--blue-t);border-radius:20px;padding:12px 22px;font-size:36px">${qtext}</span></div>
+  <div data-k="${k}a" style="background:#F3F4F6;border-radius:20px;padding:14px 22px;font-size:40px">${ans}</div></div>`;
+// 文の帯（トークンの札を横に並べる）。札は data-k=k+番号
+const strip = (k, x, y, toks, o = {}) => `<div class="abs" data-k="${k}" style="left:${x}px;top:${y}px;display:flex;gap:10px;align-items:center">
+  ${toks.map((s, i) => `<span data-k="${k}${i}" style="display:inline-block;background:${o.bg || "#fff"};border:4px solid #1F2937;border-radius:14px;padding:8px 20px;font-size:${o.fs || 46}px;font-weight:700">${s}</span>`).join("")}</div>`;
+// 横向きの確率の棒。rows = [[名前, 確率, 色]]。棒は data-k=k+"b"+i、数字は k+"n"+i（描画で幅と数字を変えられる）
+const bars = (k, x, y, rows, o = {}) => `<div class="abs" data-k="${k}" style="left:${x}px;top:${y}px;width:${o.w || 1100}px">
+  ${rows.map(([n, p, c], i) => `<div data-k="${k}r${i}" style="display:flex;align-items:center;gap:20px;margin-bottom:${o.gap ?? 18}px">
+    <div style="width:${o.lw || 200}px;text-align:right;font-size:${o.fs || 42}px;font-weight:700">${n}</div>
+    <div style="flex:1;height:${o.h || 52}px;background:#EEF1F5;border-radius:10px;overflow:hidden"><div data-k="${k}b${i}" style="height:100%;width:${p * 100}%;background:${c || "var(--blue)"};border-radius:10px"></div></div>
+    <div data-k="${k}n${i}" style="width:150px;font-size:${o.fs || 42}px;font-weight:700;font-family:'DejaVu Sans Mono',monospace">${o.nofmt ? p : (p > 0 && p < .01 ? String(p) : p.toFixed(2))}</div></div>`).join("")}</div>`;
+function setBar(v, k, i, p, digits = 2) { const b = q(v, k + "b" + i), n = q(v, k + "n" + i); if (b) b.style.width = (p * 100) + "%"; if (n) n.textContent = p.toFixed(digits); }
+// 温度で確率を変える（ロジットを温度で割ってソフトマックス＝各確率を 1/温度 乗して足して1に直す）
+const temper = (ps, T) => { const w = ps.map(p => Math.pow(p, 1 / T)); const s = w.reduce((a, b) => a + b, 0); return w.map(x => x / s); };
+const JS = s => s.replace(/"([^"]+)":/g, '<span style="color:#93C5FD">"$1"</span>:');
+// 論文や用語集の引用の札（左に出典、右に引用）
+const quote = (k, x, y, w, who, html, fs = 40) => `<div class="card" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;padding:28px 36px;border-color:var(--line)">
+  <div style="font-size:28px;color:var(--gray);margin-bottom:12px">${who}</div><div style="font-size:${fs}px;line-height:1.45">${html}</div></div>`;
+const ACCS = s => `<span style="color:var(--acc)">${s}</span>`;
+
+// ---------- 0 つかみ ----------
+V(0, v => {
+  el(v, H1("q", `同じ質問なのに、${ACCS("なぜ答えが違う")}？`, 120));
+  el(v, chat("c1", 160, 260, 760, "猫の名前を3つ考えて", "ミケ、タマ、ソラ"));
+  el(v, chat("c2", 1000, 260, 760, "猫の名前を3つ考えて", "モモ、ソラ、コテツ"));
+  el(v, src("ex", 160, 620, 1600, "例として作ったやりとり"));
+  el(v, text("bad", 160, 710, 1600, "どこか調子が悪い？", "font-size:54px;color:var(--blue)"));
+}, (v, t) => play(v, t, [["q", 0, "pop"], ["c1", "0@.1"], ["c2", "0@.35"], ["ex", "0@.5"], ["bad", 1, "pop"]], [["c1a", "0@.6", 2], ["c2a", "0@.6", 2]]));
+V(2, v => {
+  el(v, text("big", 160, 200, 1600, `1かけらずつ、${ACCS("くじで選んで")}書く`, "font-size:80px"));
+  svg(v, 1920, 1080, garagara("g", 960, 520, 1, [["#E4572E", 14], ["#2F6FB0", 4], ["#D99A1E", 2], ["#2E8B57", 1]]));
+  el(v, text("not", 1200, 760, 600, "でたらめではない", "font-size:44px;color:var(--blue)"));
+  el(v, text("bias", 1200, 830, 600, `当たりやすさに${ACCS("強い偏り")}`, "font-size:44px"));
+}, (v, t) => { play(v, t, [["big", 2, "pop"], ["g", "2@.3"], ["not", 4, "pop"], ["bias", "4@.5", "pop"]]); q(v, "gd").setAttribute("transform", `rotate(${t * 40} 960 520)`); });
+
+// ---------- 1 次のかけらを当てて、足していく ----------
+V(6, v => {
+  el(v, PARTS2D.partCard("model", "m", 300, 300, { name: "AIのモデル", sub: "文章を書くだけ", w: 380, h: 300 }));
+  el(v, PARTS2D.partCard("tool", "p", 1240, 300, { name: "隣のプログラム", sub: "道具を動かす", w: 380, h: 300 }));
+  svg(v, 1920, 1080, A("M 700 450 L 1220 450", "ar", true));
+  el(v, note("ar1", 760, 390, 420, "「このテストを流して」", "font-size:30px;color:var(--ink)"));
+  el(v, card("mg", 210, 650, 560, 130, `書くって、${ACCS("どうやって")}？`, "font-size:42px;border-color:var(--acc)"));
+  el(v, text("ans", 160, 830, 1600, `ひとことで: ${ACCS("次に来るかけらを当てる")}`, "font-size:52px"));
+}, (v, t) => play(v, t, [["m", 6], ["p", "6@.2"], ["ar", 7], ["ar1", "7@.3"], ["mg", 8, "pop"], ["ans", 9, "pop"]], [["m", 8]]), 0);
+V(10, v => {
+  el(v, quote("gl", 200, 200, 1520, "Anthropicの用語集（Pretraining）より、2026年12月に確認",
+    `自己回帰型の言語モデルは、それまでの文から${ACCS("次の単語を予測する")}ように事前学習される`, 46));
+  el(v, text("q1", 200, 520, 1520, "当てる？ 書く、じゃなくて？", "font-size:52px;color:var(--blue)"));
+}, (v, t) => play(v, t, [["q1", 10, "pop"], ["gl", 11]]), 0);
+const TOK = ["今日", "は", "いい", "天気", "です", "ね", "。"];
+V(12, v => {
+  el(v, text("h", 160, 160, 1600, "当てて、足して、また当てる", "font-size:60px"));
+  el(v, strip("s", 260, 420, TOK));
+  el(v, text("cnt", 160, 640, 1600, "何百回、何千回と繰り返すと、長い文章になる", "font-size:44px;color:var(--gray)"));
+}, (v, t) => {
+  play(v, t, [["h", 12, "pop"], ["cnt", "13@.6"]]);
+  TOK.forEach((_, i) => pop(q(v, "s" + i), seg(t, i < 2 ? L(12) + .1 : P(13, (i - 2) * .12), (i < 2 ? L(12) + .5 : P(13, (i - 2) * .12 + .08)))));
+}, 0);
+V(14, v => {
+  el(v, text("qq", 160, 150, 1600, "続きを当てるだけなら、なぜ質問に答えられる？", "font-size:48px;color:var(--blue)"));
+  el(v, card("s1", 160, 300, 720, 260, `<div>事前学習<br><span style="font-size:34px;color:var(--gray)">次の単語を当てる。<br>質問に答えるのは、もともと得意ではない</span></div>`, "font-size:48px"));
+  svg(v, 1920, 1080, A("M 900 430 L 1020 430", "ar", true));
+  el(v, card("s2", 1040, 300, 720, 260, `<div>追加の学習<br><span style="font-size:34px;color:var(--gray)">ファインチューニング、RLHF（人の評価を使う学習）で、答える書き方に整える</span></div>`, "font-size:48px"));
+  el(v, src("ds", 160, 600, 1600, "出典: Anthropicの用語集（Pretraining・Fine-tuning・RLHF）、2026年12月に確認"));
+  el(v, card("same", 460, 700, 1000, 140, `書くときは、どちらも${ACCS("1かけらずつ")}`, "font-size:50px;border-color:var(--acc)"));
+}, (v, t) => play(v, t, [["qq", 14, "pop"], ["s1", 15], ["ds", "15@.4"], ["ar", 16], ["s2", "16@.1"], ["same", 18, "pop"]], [["s1", 15, 16], ["s2", 16, 17]]), 0);
+V(19, v => {
+  el(v, text("h", 160, 140, 1600, `たとえるなら、${ACCS("福引のガラガラ")}`, "font-size:60px"));
+  svg(v, 1920, 1080, garagara("g", 800, 520, 1.15, [["#E4572E", 12], ["#2F6FB0", 6], ["#D99A1E", 4], ["#2E8B57", 3], ["#7C5CBF", 2]], 11)
+    + outBall("out", 1130, 760, 70, "#E4572E", "天気"));
+  el(v, note("ex", 1260, 420, 520, "玉の1つずつに、言葉が書いてある", "font-size:36px;color:var(--ink)"));
+  el(v, note("ex2", 1260, 560, 520, "出てきた玉＝次に書く言葉", "font-size:36px;color:var(--acc)"));
+  el(v, src("ar", 160, 880, 1600, "架空の商店街の福引"));
+}, (v, t) => {
+  play(v, t, [["h", 19, "pop"], ["g", "19@.2"], ["ar", "19@.4"], ["ex", 21], ["ex2", "21@.6"]]);
+  q(v, "gd").setAttribute("transform", `rotate(${seg(t, P(21, .2), P(21, .55)) * 360 + seg(t, L(22), E(22)) * 180} 800 520)`);
+  const k = seg(t, P(21, .55), P(21, .75)); const o = q(v, "out"); o.style.opacity = k; o.setAttribute("transform", `translate(${(1 - k) * -120} ${(1 - k) * -80})`);
+}, 0);
+const MAP = [["玉", "次の言葉の候補", "トークン"], ["玉の数", "その言葉が来る確率", "確率"], ["玉の数を決める人", "AIのモデル", "確率を出す部分"], ["回して1つ出すしかけ", "選び方", "1つ選ぶ部分"], ["出た玉", "選ばれた言葉", ""]];
+V(23, v => {
+  MAP.forEach(([a, b], i) => el(v, `<div class="card" data-k="m${i}" style="left:200px;top:${150 + i * 130}px;width:1520px;height:110px;display:flex;align-items:center;padding:0 40px;border-color:var(--line);font-size:42px">
+    <span style="width:520px">${a}</span><span style="color:var(--gray);width:80px">＝</span><span>${b}</span></div>`));
+  el(v, tag("t1", 1380, 432, "前半: 確率を出す", "var(--blue)"));
+  el(v, tag("t2", 1380, 562, "後半: 1つ選ぶ"));
+}, (v, t) => play(v, t, [["m0", 23], ["m1", "23@.3"], ["m2", 24], ["m3", "24@.4"], ["m4", "24@.7"], ["t1", 26, "pop"], ["t2", "26@.5", "pop"]], [["m1", "23@.3", 24], ["m2", 26], ["m3", "26@.5"]]), 0);
+
+// ---------- 2 言葉ではなく、かけら ----------
+const PIECES = [["今日", "#E4572E"], ["は", "#2F6FB0"], ["いい", "#D99A1E"], ["天気", "#2E8B57"], ["てん", "#7C5CBF"], ["き", "#0E7C86"], ["ing", "#A0527A"], ["。", "#6B7280"]];
+V(28, v => {
+  el(v, text("h", 160, 150, 1600, `玉に書いてあるのは「${ACCS("トークン")}」というかけら`, "font-size:56px"));
+  svg(v, 1920, 1080, PIECES.map(([w, c], i) => outBall("b" + i, 300 + (i % 4) * 440, 380 + Math.floor(i / 4) * 230, 90, c, w)).join(""));
+  el(v, src("ex", 160, 715, 1600, "分け方は例として作ったもの（実際の分け方はモデルごとに違う）"));
+  el(v, quote("gl", 160, 790, 1600, "Anthropicの用語集（Tokens）より、2026年12月に確認", "モデルが扱う一番小さい単位。単語、単語の一部、文字、バイトにあたることがある", 38));
+}, (v, t) => play(v, t, [["h", 28, "pop"], ["b0", "28@.2"], ["b1", "28@.3"], ["b2", "28@.4"], ["b3", "28@.5"], ["b4", 29], ["b5", "29@.1"], ["b6", "29@.2"], ["b7", "29@.3"], ["ex", "29@.4"], ["gl", "29@.6"]]), 1);
+V(30, v => {
+  el(v, text("q", 160, 140, 1600, "どうして単語でも、1文字でもない？", "font-size:52px;color:var(--blue)"));
+  el(v, card("w", 160, 280, 760, 240, `<div>単語をぜんぶ玉にする<br><span style="font-size:34px;color:var(--gray)">新しい言葉や珍しい名前が、毎日出てくる → 無理</span></div>`, "font-size:44px"));
+  el(v, card("c", 1000, 280, 760, 240, `<div>1文字ずつ<br><span style="font-size:34px;color:var(--gray)">玉の種類は少ないが、回す回数が増える</span></div>`, "font-size:44px"));
+  svg(v, 1920, 1080, `<g data-k="sc"><line x1="960" y1="600" x2="960" y2="860" stroke="#1F2937" stroke-width="8"/><line x1="560" y1="620" x2="1360" y2="620" stroke="#1F2937" stroke-width="8"/>
+    <path d="M520 620 L600 620 L560 700 Z" fill="#D99A1E" stroke="#1F2937" stroke-width="4"/><path d="M1320 620 L1400 620 L1360 700 Z" fill="#2F6FB0" stroke="#1F2937" stroke-width="4"/>
+    <rect x="880" y="860" width="160" height="24" rx="6" fill="#1F2937"/></g>`);
+  el(v, note("l", 260, 720, 600, "大きいかけら＝回す回数が少ない", "font-size:34px;color:var(--ink)"));
+  el(v, note("r", 1060, 720, 600, "小さいかけら＝知らない言葉も組み立てられる", "font-size:34px;color:var(--ink)"));
+  el(v, card("mid", 360, 900, 1200, 110, `よく出る並びは${ACCS("大きく")}、珍しい言葉は${ACCS("小さく")}`, "font-size:44px;border-color:var(--acc)"));
+}, (v, t) => play(v, t, [["q", 30, "pop"], ["w", 31], ["c", 32], ["sc", 33], ["l", "33@.2"], ["r", "33@.4"], ["mid", 34, "pop"]], [["w", 31, 32], ["c", 32, 33]]), 1);
+V(36, v => {
+  el(v, quote("p", 200, 200, 1520, "Sennrich ほか「Neural Machine Translation of Rare Words with Subword Units」（2016年、機械翻訳の論文）",
+    `珍しい言葉や知らない言葉を、${ACCS("単語より小さい単位の並び")}で表す`, 46));
+  el(v, card("bpe", 200, 520, 1520, 150, `BPE（バイト・ペア・エンコーディング）: よく一緒に出る組を、${ACCS("つないで")}かけらにしていく`, "font-size:40px"));
+  el(v, strip("s", 440, 760, ["て", "ん", "き"], { fs: 52 }));
+  el(v, strip("t", 1040, 760, ["天気"], { fs: 52, bg: "#FDECE7" }));
+  svg(v, 1920, 1080, A("M 760 795 L 1010 795", "ar", true));
+}, (v, t) => play(v, t, [["p", 36, "pop"], ["bpe", "36@.4"], ["s", "36@.6"], ["ar", "36@.75"], ["t", "36@.85", "pop"]]), 1);
+V(37, v => {
+  el(v, text("q", 160, 160, 1600, "玉は、全部で何種類？", "font-size:52px;color:var(--blue)"));
+  el(v, text("n", 160, 330, 1600, `<span data-k="num">128,000</span>種類`, "font-size:150px;color:var(--acc)"));
+  el(v, src("ds", 160, 580, 1600, "出典: Llama Team, AI @ Meta「The Llama 3 Herd of Models」（2024年）。公開されているモデルの例"));
+  el(v, card("each", 360, 700, 1200, 140, `1回回すたびに、${ACCS("12万個を超える玉")}それぞれに数を割り当てる`, "font-size:44px"));
+}, (v, t) => {
+  play(v, t, [["q", 37, "pop"], ["n", 38, "pop"], ["ds", "38@.3"], ["each", 39, "pop"]]);
+  q(v, "num").textContent = Math.round(seg(t, L(38), P(38, .6)) * 128000).toLocaleString("en-US");
+}, 1);
+V(41, v => {
+  el(v, text("h", 160, 150, 1600, "同じ文でも、分け方はモデルごとに違う", "font-size:52px"));
+  el(v, note("a", 160, 300, 300, "前の分け方", "font-size:36px;color:var(--ink);justify-content:flex-start"));
+  el(v, strip("sa", 460, 290, ["今日", "は", "いい", "天気", "です", "ね", "。"], { fs: 40 }));
+  el(v, note("b", 160, 440, 300, "新しい分け方", "font-size:36px;color:var(--ink);justify-content:flex-start"));
+  el(v, strip("sb", 460, 430, ["今", "日", "は", "い", "い", "天", "気", "です", "ね", "。"], { fs: 40 }));
+  el(v, src("ex", 160, 560, 1600, "分け方は例として作ったもの"));
+  el(v, card("pct", 360, 640, 1200, 150, `新しい分け方では、同じ文で${ACCS("約3割")}トークンが多くなる`, "font-size:46px;border-color:var(--acc)"));
+  el(v, src("ds", 360, 810, 1200, "出典: Anthropic「Pricing」「Glossary」（Claude 4.7 以降の新しいトークナイザー）、2026年12月に確認"));
+  el(v, tag("fee", 1500, 520, "→ 料金に効く"));
+}, (v, t) => play(v, t, [["h", 41, "pop"], ["a", "41@.2"], ["sa", "41@.3"], ["b", "41@.5"], ["sb", "41@.6"], ["ex", "41@.7"], ["pct", 42, "pop"], ["ds", "42@.3"], ["fee", 43, "pop"]]), 1);
+
+// ---------- 3 玉の数は、毎回作り直す ----------
+const D1 = [["天気", .62, "#E4572E"], ["日", .15, "#2F6FB0"], ["感じ", .08, "#D99A1E"], ["……", .15, "#9CA3AF"], ["ラーメン", .0001, "#2E8B57"]];
+V(44, v => {
+  el(v, strip("s", 160, 170, ["今日", "は", "いい"]));
+  el(v, text("q", 760, 175, 1000, "玉の数は、誰がいつ決める？", "font-size:46px;color:var(--blue)"));
+  svg(v, 1920, 1080, garagara("g", 620, 560, 1.15, [["#E4572E", 24], ["#2F6FB0", 6], ["#D99A1E", 3], ["#2E8B57", 1]], 21));
+  [["天気", "#E4572E", "たくさん"], ["日", "#2F6FB0", "少し"], ["感じ", "#D99A1E", "少し"], ["ラーメン", "#2E8B57", "ほんの少し"]].forEach(([w, c, n], i) =>
+    el(v, `<div class="abs" data-k="k${i}" style="left:1080px;top:${340 + i * 110}px;display:flex;align-items:center;gap:18px;font-size:44px;font-weight:700"><i style="display:inline-block;width:40px;height:40px;border-radius:50%;background:${c};border:3px solid #1F2937"></i>${w}<span style="color:var(--gray);font-size:36px">… ${n}</span></div>`));
+  el(v, src("ex", 1080, 800, 700, "例として作った数"));
+  el(v, tag("who", 1080, 250, "1かけら書くたびに、モデルが決める", "var(--blue)"));
+}, (v, t) => play(v, t, [["s", 44], ["q", "44@.2", "pop"], ["g", "44@.3"], ["who", 45, "pop"], ["k0", "45@.4"], ["k1", "45@.6"], ["k2", "45@.7"], ["ex", "45@.8"], ["k3", 46]], [["k3", 46, 47]]), 2);
+V(47, v => {
+  el(v, text("h", 160, 140, 1600, `本物の言葉では「${ACCS("確率")}」`, "font-size:58px"));
+  el(v, bars("p", 360, 280, D1, { w: 1200 }));
+  el(v, card("sum", 560, 740, 800, 120, "12万個ぶん、全部足すと 1", "font-size:46px;border-color:var(--acc)"));
+  el(v, src("ex", 360, 880, 1200, "例として作った数（「……」はほかのかけらの合計）"));
+}, (v, t) => play(v, t, [["h", 47, "pop"], ["p", "47@.1"], ["ex", "47@.2"], ["sum", "47@.6", "pop"]]), 2);
+V(48, v => {
+  el(v, quote("p", 160, 170, 1600, "Vaswani ほか「Attention Is All You Need」（2017年）より",
+    `学習した線形変換と${ACCS("ソフトマックス関数")}で、デコーダーの出力を、${ACCS("次のトークンの確率")}に変える`, 42));
+  el(v, card("lg", 160, 520, 440, 200, `<div>点数<br><span style="font-size:34px;color:var(--gray)">ロジット</span></div>`, "font-size:50px"));
+  svg(v, 1920, 1080, A("M 620 620 L 740 620", "a1", true) + A("M 1180 620 L 1300 620", "a2", true));
+  el(v, card("sm", 760, 520, 400, 200, `<div>ソフトマックス<br><span style="font-size:34px;color:var(--gray)">確率に直す</span></div>`, "font-size:46px"));
+  el(v, card("pr", 1320, 520, 440, 200, `<div>確率<br><span style="font-size:34px;color:var(--gray)">全部足すと1</span></div>`, "font-size:50px"));
+  el(v, text("hi", 160, 780, 1600, `点数の高いトークンほど、${ACCS("確率が大きく")}なる`, "font-size:46px"));
+  el(v, card("ctx", 360, 880, 1200, 120, "点数は、それまでの文全体から。学習で身につけた計算", "font-size:40px;border-color:var(--blue)"));
+}, (v, t) => play(v, t, [["p", 48, "pop"], ["lg", 49], ["a1", "50@.2"], ["sm", "50@.3"], ["a2", "50@.6"], ["pr", "50@.7"], ["hi", 52, "pop"], ["ctx", 54, "pop"]], [["lg", 51, 53], ["sm", "52@.4", 53], ["ctx", 54]]), 2);
+// 3Dの見せ場: 確率の柱。「天気」が選ばれて文に足されると、柱がいっせいに入れ替わる
+V(55, v => {
+  const p = panel3d(v, "bars");
+  el(p, `<div class="p3cap" data-k="title" style="left:72px;top:112px;font-size:46px">1つ選ぶと、玉の数がまるごと入れ替わる</div>`);
+  el(p, `<div class="abs" data-k="sent" style="left:72px;top:190px;font-size:46px;font-weight:700;background:#fff;border:4px solid #1F2937;border-radius:16px;padding:8px 26px">今日はいい<span data-k="add" style="color:var(--acc)">天気</span></div>`);
+  for (let i = 0; i < 5; i++) el(p, `<div class="p3tag" data-k="c${i}" style="font-size:34px"></div>`);
+  el(p, `<div class="abs" data-k="ex" style="right:60px;bottom:40px;font-size:28px;font-weight:700;color:var(--gray)">柱の高さ＝確率（例として作った数）</div>`);
+}, (v, t) => {
+  use3d(v);
+  const r = G3D.bars.draw(t, T3());
+  q(v, "title").style.opacity = seg(t, L(55), L(55) + .5);
+  q(v, "sent").style.opacity = seg(t, L(55) + .1, L(55) + .5);
+  q(v, "add").style.opacity = seg(t, r.pick, r.pick + .4);
+  r.tags.forEach((x, i) => { const e = q(v, "c" + i); tagAt(e, x.pos); e.textContent = x.label; e.style.opacity = x.op; e.classList.toggle("hl", !!x.hl); });
+}, 2);
+V(57, v => {
+  el(v, quote("p", 160, 160, 1600, "同じ論文より", `各ステップでモデルは${ACCS("自己回帰的")}で、前に出した記号を、次を出すときの入力に加える`, 42));
+  el(v, card("s1", 160, 470, 440, 180, `<div>文全体を読む<br><span style="font-size:32px;color:var(--gray)">今日はいい天気</span></div>`, "font-size:44px"));
+  el(v, card("s2", 740, 470, 440, 180, `<div>確率を出す<br><span style="font-size:32px;color:var(--gray)">です 0.45／ね 0.30…</span></div>`, "font-size:44px"));
+  el(v, card("s3", 1320, 470, 440, 180, `<div>1つ選んで足す<br><span style="font-size:32px;color:var(--gray)">今日はいい天気です</span></div>`, "font-size:44px"));
+  svg(v, 1920, 1080, A("M 610 560 L 730 560", "a1", true) + A("M 1190 560 L 1310 560", "a2", true) + A("M 1540 660 C 1540 820, 380 820, 380 665", "a3", true));
+  el(v, text("loop", 160, 820, 1600, "これを繰り返す＝自己回帰", "font-size:46px"));
+}, (v, t) => play(v, t, [["p", 57, "pop"], ["s1", "57@.3"], ["a1", "57@.4"], ["s2", "57@.45"], ["a2", "57@.55"], ["s3", "57@.6"], ["a3", "57@.75"], ["loop", "57@.85", "pop"]]), 2);
+V(58, v => {
+  el(v, text("h", 160, 140, 1600, `ここが、${ACCS("たとえと違う")}ところ`, "font-size:56px"));
+  el(v, card("l", 160, 260, 760, 360, `<div>本物の福引<br><span style="font-size:36px;color:var(--gray)">中の玉は最初から決まっていて、<br>引くたびに減っていくだけ</span></div>`, "font-size:50px"));
+  el(v, card("r", 1000, 260, 760, 360, `<div>AIのガラガラ<br><span style="font-size:36px;color:var(--gray)">1つ出るたびに、それまでの文全体をもとに<br>中の玉を${ACCS("まるごと入れ替える")}（12万個ぶん）</span></div>`, "font-size:50px"));
+  el(v, card("ng", 360, 700, 1200, 140, `×「玉の入った箱が1つあって、順番に引いていく」`, "font-size:42px;border-color:var(--acc);color:var(--acc)"));
+}, (v, t) => play(v, t, [["h", 58, "pop"], ["l", 59], ["r", 60], ["ng", 61, "pop"]], [["l", 59, 60], ["r", 60]]), 2);
+
+// ---------- 4 一番を取るか、くじで引くか ----------
+V(62, v => {
+  el(v, text("q", 160, 140, 1600, "一番多い玉を取れば、正しそう？", "font-size:52px;color:var(--blue)"));
+  el(v, card("g", 160, 280, 760, 300, `<div>いつも一番多い玉を取る<br><span style="font-size:36px;color:var(--gray)">単調になり、同じ言い回しを繰り返しやすい</span></div>`, "font-size:46px"));
+  el(v, card("s", 1000, 280, 760, 300, `<div>玉の数に合わせて、くじで引く<br><span style="font-size:36px;color:var(--gray)">サンプリング</span></div>`, "font-size:46px"));
+}, (v, t) => play(v, t, [["q", 62, "pop"], ["g", "62@.4"], ["s", "62@.6"]], [["g", 63]]), 3);
+V(64, v => {
+  el(v, quote("p", 160, 160, 1600, "Holtzman ほか「The Curious Case of Neural Text Degeneration」（ICLR 2020）より",
+    `確率の高さだけを目指して選ぶと、文章は${ACCS("味気なく、妙に繰り返しの多い")}ものになる`, 44));
+  svg(v, 1920, 1080, `<g data-k="loop"><circle cx="960" cy="700" r="150" fill="none" stroke="#E4572E" stroke-width="8" stroke-dasharray="20 14"/></g>`);
+  el(v, `<div class="abs" data-k="lw" style="left:760px;top:670px;width:400px;text-align:center;font-size:36px;font-weight:700">同じ文から<br>抜け出せない</div>`);
+  el(v, card("hu", 160, 900, 1600, 110, "人の文章は、いつも一番ありがちな言葉ばかりではない → くじで引く（サンプリング）", "font-size:38px;border-color:var(--blue)"));
+}, (v, t) => { play(v, t, [["p", 64, "pop"], ["loop", "64@.5"], ["lw", "64@.6"], ["hu", 66, "pop"]]); q(v, "loop").setAttribute("transform", `rotate(${t * 60} 960 700)`); }, 3);
+const P0 = [.6, .3, .1];
+V(68, v => {
+  el(v, text("q", 160, 140, 1600, "変な玉が出ないように: 偏りのつまみ＝温度", "font-size:50px"));
+  el(v, bars("t", 360, 280, [["A", .6, "#E4572E"], ["B", .3, "#2F6FB0"], ["C", .1, "#D99A1E"]], { w: 1200 }));
+  el(v, `<div class="abs" data-k="knob" style="left:360px;top:540px;width:1200px"><div style="font-size:40px;font-weight:700;margin-bottom:12px">温度 <span data-k="tv" style="font-family:'DejaVu Sans Mono',monospace;color:var(--acc)">1.0</span></div>
+    <div style="position:relative;height:18px;background:linear-gradient(90deg,#2F6FB0,#E4572E);border-radius:9px"><div data-k="dot" style="position:absolute;top:-12px;width:42px;height:42px;border-radius:50%;background:#fff;border:5px solid #1F2937"></div></div>
+    <div style="display:flex;justify-content:space-between;font-size:32px;font-weight:700;color:var(--gray);margin-top:14px"><span>下げる: 一番の玉ばかり</span><span>上げる: 少ない玉も出る</span></div></div>`);
+  el(v, quote("p", 360, 760, 1200, "Holtzman ほか（ICLR 2020）より", "点数を温度で割ってから、確率に直す。0から1の間にすると、確率の高いほうへ偏る", 36));
+}, (v, t) => {
+  play(v, t, [["q", 68, "pop"], ["t", "68@.1"], ["knob", 69], ["p", 70]]);
+  // 69: 1.0のまま → 70: 0.3へ下げる → 71: 2.5へ上げる
+  let T = 1;
+  if (t > P(70, .3)) T = lerp(1, .3, seg(t, P(70, .3), P(70, .8)));
+  if (t > L(71)) T = lerp(.3, 2.5, seg(t, L(71) + .2, P(71, .6)));
+  const ps = temper(P0, T); ps.forEach((p, i) => setBar(v, "t", i, p));
+  q(v, "tv").textContent = T.toFixed(1);
+  q(v, "dot").style.left = `calc(${(T - .1) / 2.4 * 100}% - 21px)`;
+}, 3);
+V(72, v => {
+  el(v, text("q", 160, 130, 1600, "例の数で計算すると", "font-size:52px;color:var(--blue)"));
+  const col = (k, x, title, ps) => { el(v, note(k + "h", x, 230, 500, title, "font-size:40px;color:var(--ink)")); el(v, bars(k, x, 320, [["A", ps[0], "#E4572E"], ["B", ps[1], "#2F6FB0"], ["C", ps[2], "#D99A1E"]], { w: 500, lw: 50, fs: 38, h: 46 })); };
+  col("lo", 120, "温度 0.5", temper(P0, .5)); col("mid", 710, "もと（温度 1）", P0); col("hi", 1300, "温度 2", temper(P0, 2));
+  el(v, src("ex", 120, 560, 1680, "例として作った数。ロジットを温度で割ってソフトマックス（＝各確率を 1/温度 乗して、足して1に直す）で計算"));
+  el(v, card("memo", 360, 680, 1200, 140, `覚え方: 熱いと玉が${ACCS("暴れて")}、冷やすと${ACCS("落ち着く")}`, "font-size:46px;border-color:var(--line)"));
+}, (v, t) => play(v, t, [["q", 72, "pop"], ["midh", "72@.4"], ["mid", "72@.4"], ["loh", 73], ["lo", 73], ["hih", 74], ["hi", 74], ["ex", "74@.4"], ["memo", 75, "pop"]], [["lob0", 73, 74], ["hib2", 74, 75], ["memo", 76]]), 3);
+const D4 = [["A", .3], ["B", .2], ["C", .1], ["D", .08], ["E", .05]];
+V(77, v => {
+  el(v, text("q", 160, 130, 1600, "少ない玉を、先に抜いておく", "font-size:52px;color:var(--blue)"));
+  el(v, note("kh", 120, 230, 820, "top-k: 多い順に上から k 個だけ残す（例 k＝2）", "font-size:36px;color:var(--ink)"));
+  el(v, bars("k", 120, 320, D4.map(([n, p], i) => [n, p, i < 2 ? "#E4572E" : "#C9CED6"]), { w: 820, lw: 50, fs: 38, h: 44, gap: 14 }));
+  el(v, note("ph", 1000, 230, 820, "top-p: 多い順に足して、合計が p に届くまで残す", "font-size:36px;color:var(--ink)"));
+  el(v, bars("pp", 1000, 320, D4.map(([n, p], i) => [n, p, i < 2 ? "#2F6FB0" : "#C9CED6"]), { w: 820, lw: 50, fs: 38, h: 44, gap: 14 }));
+  el(v, card("g", 360, 720, 1200, 150, `<div>A 0.3 ＋ B 0.2 ＝ 0.5 → p＝0.5 なら、${ACCS("AとBが残り、Cは外れる")}</div>`, "font-size:42px;border-color:var(--acc)"));
+  el(v, src("ds", 360, 890, 1200, "出典: Google Cloud「Content generation parameters」の例（2026年12月に確認）。D・Eは例として足した数"));
+  el(v, card("fix", 160, 980, 1600, 80, "決まった個数（k）は、候補がしぼれる場面と広がる場面で合わないことがある（Holtzman ほか）", "font-size:32px;border-color:var(--line)"));
+}, (v, t) => play(v, t, [["q", 77, "pop"], ["kh", 78], ["k", "78@.2"], ["ph", 79], ["pp", "79@.2"], ["g", 80, "pop"], ["ds", "80@.4"], ["fix", 82, "pop"]], [["g", 80, 81], ["fix", 82]]), 3);
+
+// ---------- 5 書き終わりは3通り ----------
+const TOK2 = ["今日", "は", "いい", "天気", "です", "ね", "。", "［終わりの印］"];
+V(83, v => {
+  el(v, text("q", 160, 150, 1600, "どこで止まる？", "font-size:56px;color:var(--blue)"));
+  el(v, strip("s", 160, 360, TOK2, { fs: 44 }));
+  el(v, card("one", 360, 620, 1200, 140, `① モデルが「${ACCS("話し終わり")}」の印を選んだ ＝ 自然に書き終えた`, "font-size:44px;border-color:var(--acc)"));
+}, (v, t) => {
+  play(v, t, [["q", 83, "pop"], ["one", "84@.5", "pop"]]);
+  TOK2.forEach((_, i) => pop(q(v, "s" + i), seg(t, i === 0 ? L(83) + .1 : P(83, .1 + i * .1), i === 0 ? L(83) + .5 : P(83, .1 + i * .1 + .08))));
+  const e = q(v, "s7"); e.style.borderColor = t > L(84) ? "#E4572E" : "#1F2937"; e.style.color = t > L(84) ? "#E4572E" : "#1F2937";
+}, 4);
+V(85, v => {
+  el(v, CODE("cd", 260, 160, JS(`{ "type": "message",
+  "content": [ { "type": "text",
+      "text": "Here's the answer to your question..." } ],
+  <span data-k="sr">"stop_reason": "end_turn"</span>,
+  <span data-k="us">"usage": { "input_tokens": 100, "output_tokens": 50 }</span> }`), "font-size:40px"));
+  el(v, src("ds", 260, 520, 1400, "Anthropic「Handling stop reasons」の例（一部、2026年12月に確認）"));
+  el(v, card("e", 160, 620, 520, 230, `<div>end_turn<br><span style="font-size:32px;color:var(--gray)">自然に書き終えた</span></div>`, "font-size:44px"));
+  el(v, card("m", 700, 620, 520, 230, `<div>max_tokens<br><span style="font-size:32px;color:var(--gray)">書いてよい数の上限に届いた</span></div>`, "font-size:44px"));
+  el(v, card("s", 1240, 620, 520, 230, `<div>stop_sequence<br><span style="font-size:32px;color:var(--gray)">決めておいた止める文字列が出た</span></div>`, "font-size:44px"));
+}, (v, t) => {
+  play(v, t, [["cd", 85, "pop"], ["ds", "85@.2"], ["e", "85@.5"], ["m", 87], ["s", 89]], [["e", "85@.5", 87], ["m", 87, 89], ["s", 89]]);
+  mark(v, "sr", t > L(85) && t < L(87));
+}, 4);
+const STREAM = "今日はいい天気ですね。散歩にぴったりです。";
+V(90, v => {
+  el(v, text("q", 160, 130, 1600, "文字が少しずつ出るのは、演出？", "font-size:52px;color:var(--blue)"));
+  el(v, `<div class="card" data-k="ch" style="left:160px;top:250px;width:740px;height:300px;padding:26px 32px;border-color:var(--line)"><div style="font-size:28px;color:var(--gray);margin-bottom:14px">AIのチャット</div>
+    <div data-k="tx" style="font-size:42px;line-height:1.5"></div></div>`);
+  el(v, CODE("cd", 960, 250, JS(`event: content_block_delta
+data: {"type": "content_block_delta",
+  "index": 0,
+  "delta": {"type": "text_delta",
+            <span data-k="tt">"text": "Hello"</span>}}`), "font-size:30px"));
+  el(v, src("ds", 960, 560, 800, "Anthropic「Streaming messages」の例（2026年12月に確認）"));
+  el(v, card("ans", 160, 680, 1600, 140, `書けたところから、少しずつ届く（${ACCS("ストリーミング")}）`, "font-size:46px;border-color:var(--acc)"));
+}, (v, t) => {
+  play(v, t, [["q", 90, "pop"], ["ch", "90@.1"], ["cd", 91], ["ds", "91@.3"], ["ans", 92, "pop"]], [["ans", 92]]);
+  q(v, "tx").textContent = STREAM.slice(0, Math.floor(seg(t, P(90, .3), E(92) - .5) * STREAM.length));
+  mark(v, "tt", t > L(92) && Math.floor(t * 2) % 2 === 0);
+}, 4);
+
+// ---------- 6 料金・表示・つまみ ----------
+V(93, v => {
+  el(v, text("q", 160, 140, 1600, "仕事では、どこで出会う？", "font-size:52px;color:var(--blue)"));
+  el(v, PARTS2D.partCard("device", "c1", 300, 280, { name: "AIのAPIを呼ぶ", sub: "まず料金", w: 420, h: 300 }));
+  el(v, PARTS2D.partCard("model", "c2", 1200, 280, { name: "AIの機能を画面に", sub: "待たせ方", w: 420, h: 300 }));
+  el(v, card("fee", 360, 680, 1200, 140, `料金は、文字数ではなく${ACCS("トークンの数")}で決まる`, "font-size:46px;border-color:var(--acc)"));
+}, (v, t) => play(v, t, [["q", 93, "pop"], ["c1", "93@.3"], ["c2", "93@.5"], ["fee", 94, "pop"]], [["c1", 94]]), 5);
+V(95, v => {
+  el(v, CODE("cd", 360, 200, JS(`"usage": {
+  <span data-k="i">"input_tokens": 100</span>,
+  <span data-k="o">"output_tokens": 50</span> }`), "font-size:56px"));
+  el(v, card("ii", 360, 520, 560, 150, `<div>input_tokens<br><span style="font-size:34px;color:var(--gray)">読ませた数</span></div>`, "font-size:42px"));
+  el(v, card("oo", 1000, 520, 560, 150, `<div>output_tokens<br><span style="font-size:34px;color:var(--gray)">書かせた数</span></div>`, "font-size:42px"));
+  el(v, text("q", 160, 760, 1600, "読ませた分と書かせた分で、値段は同じ？", "font-size:46px;color:var(--blue)"));
+}, (v, t) => { play(v, t, [["cd", 95, "pop"], ["ii", "95@.4"], ["oo", "95@.6"], ["q", 96, "pop"]]); mark(v, "i", t > P(95, .3) && t < P(95, .55)); mark(v, "o", t > P(95, .55) && t < L(96)); }, 5);
+V(97, v => {
+  el(v, text("h", 160, 140, 1600, "値段は100万トークンあたり", "font-size:54px"));
+  el(v, card("in", 260, 280, 600, 220, `<div>読ませた分<br><span style="font-size:72px">2ドル</span></div>`, "font-size:44px"));
+  el(v, card("out", 1060, 280, 600, 220, `<div>書かせた分<br><span style="font-size:72px;color:var(--acc)">10ドル</span></div>`, "font-size:44px;border-color:var(--acc)"));
+  el(v, tag("x5", 880, 360, "× 5"));
+  el(v, src("ds", 260, 530, 1400, "出典: Anthropic「Pricing」（2026年12月に確認）。表のどのモデルも、出力の単価は入力の5倍。値段は表の一例"));
+  el(v, card("short", 360, 660, 1200, 140, `短くていい場面は「${ACCS("3行で")}」→ 書かせるトークンが減る`, "font-size:44px;border-color:var(--blue)"));
+}, (v, t) => play(v, t, [["h", 97, "pop"], ["in", "97@.4"], ["out", "97@.6"], ["x5", 98, "pop"], ["ds", "98@.2"], ["short", 100, "pop"]], [["out", 99, 100]]), 5);
+V(101, v => {
+  el(v, text("h", 160, 140, 1600, "送る前に、数えてもらう窓口", "font-size:54px"));
+  el(v, CODE("rq", 160, 260, JS(`POST /v1/messages/count_tokens
+{ "model": "…",
+  "messages": [ { "role": "user", "content": "Hello, world" } ] }`), "font-size:34px"));
+  el(v, CODE("rs", 160, 520, JS(`{ "input_tokens": 14 }`), "font-size:52px"));
+  el(v, src("ds", 160, 670, 1600, "Anthropic「Token counting」の例をもとに一部を省略（2026年12月に確認）"));
+  el(v, card("est", 360, 760, 1200, 130, `数えた結果は${ACCS("見積もり")}。実際とわずかにずれることがある`, "font-size:42px;border-color:var(--acc)"));
+}, (v, t) => play(v, t, [["h", 101, "pop"], ["rq", "101@.2"], ["rs", "101@.6", "pop"], ["ds", "101@.7"], ["est", 102, "pop"]]), 5);
+V(103, v => {
+  el(v, text("q", 160, 140, 1600, "画面に組み込むなら: 待たせ方", "font-size:52px;color:var(--blue)"));
+  el(v, `<div class="card" data-k="w" style="left:160px;top:280px;width:760px;height:300px;padding:26px 32px;border-color:var(--line)"><div style="font-size:34px;color:var(--gray)">全部書き終わるまで待つ</div>
+    <div data-k="wt" style="font-size:44px;margin-top:30px"></div></div>`);
+  el(v, `<div class="card" data-k="s" style="left:1000px;top:280px;width:760px;height:300px;padding:26px 32px;border-color:var(--acc)"><div style="font-size:34px;color:var(--gray)">書けた分から見せる</div>
+    <div data-k="st" style="font-size:44px;margin-top:30px;line-height:1.4"></div></div>`);
+  el(v, card("f", 160, 660, 760, 150, "最初の文字が早く出る → 待たされている感じが減る", "font-size:34px"));
+  el(v, card("to", 1000, 660, 760, 150, "上限を大きくした長い答え → 通信の時間切れを避ける", "font-size:34px"));
+  el(v, src("ds", 160, 840, 1600, "出典: Anthropic「Streaming messages」「Glossary」（最初のトークンまでの時間、TTFT）、2026年12月に確認"));
+}, (v, t) => {
+  play(v, t, [["q", 103, "pop"], ["w", 104], ["s", "104@.2"], ["f", 105, "pop"], ["to", 106, "pop"], ["ds", "106@.3"]]);
+  const k = seg(t, P(104, .3), E(106));
+  q(v, "st").textContent = STREAM.slice(0, Math.floor(k * STREAM.length));
+  q(v, "wt").textContent = k < .97 ? "待っています" + ".".repeat(1 + Math.floor(t * 2) % 3) : STREAM;
+}, 5);
+V(107, v => {
+  el(v, text("q", 160, 130, 1600, "温度のつまみは、今どうなっている？", "font-size:50px;color:var(--blue)"));
+  const rows = [["Anthropic 新しい版のAPI（2026-10-21）", "温度・top_p・top_k は指定できない", true], ["Anthropic 古い版のAPI＋新しいモデル", "温度は 1 だけ", false], ["Anthropic 古い版のAPI＋一部のモデル", "温度 0〜1 を指定できる", false], ["Google 新しいGemini", "指定しても無視される", true]];
+  rows.forEach(([a, b, hot], i) => el(v, `<div class="card" data-k="r${i}" style="left:160px;top:${240 + i * 125}px;width:1600px;height:105px;display:flex;align-items:center;padding:0 36px;border-color:var(--line);font-size:36px">
+    <span style="width:820px">${a}</span><span style="color:${hot ? "var(--acc)" : "var(--ink)"}">${b}</span></div>`));
+  el(v, src("ds", 160, 750, 1600, "出典: Anthropic「Sampling parameters」、Google Cloud「Content generation parameters」（2026年12月に確認）"));
+  el(v, text("w", 160, 830, 1600, "じゃあ、答えをそろえたいときは？", "font-size:46px;color:var(--blue)"));
+}, (v, t) => play(v, t, [["q", 107, "pop"], ["r2", 108], ["r0", 109], ["r1", "109@.5"], ["ds", "109@.6"], ["r3", 110], ["w", 111, "pop"]], [["r2", 108, 109], ["r0", 109, 110], ["r3", 110, 111]]), 5);
+V(112, v => {
+  el(v, text("h", 160, 150, 1600, `ドキュメントの勧め: ${ACCS("プロンプトで導く")}`, "font-size:54px"));
+  el(v, `<div class="card" data-k="pr" style="left:260px;top:300px;width:1400px;padding:34px 44px;border-color:var(--blue);font-size:44px;line-height:1.5">次の3つから1つだけ選び、記号だけを答えてください。<br>（A／B／C）</div>`);
+  el(v, src("ex", 260, 560, 1400, "例として作った頼み方。出典: Anthropic「Claude Opus 5.6 migration guide」（2026年12月に確認）"));
+  el(v, card("n", 460, 660, 1000, 130, `頼み方で、答えの${ACCS("幅を狭める")}`, "font-size:46px"));
+}, (v, t) => play(v, t, [["h", 112, "pop"], ["pr", 113], ["ex", "113@.3"], ["n", "113@.6", "pop"]]), 5);
+
+// ---------- 7 途中で切れる・そろわない・ずれる ----------
+V(114, v => {
+  el(v, text("q", 160, 130, 1600, "つまずき1: 文の途中で切れて返ってくる", "font-size:50px;color:var(--blue)"));
+  el(v, `<div class="card" data-k="cut" style="left:160px;top:240px;width:1000px;padding:28px 36px;border-color:var(--line);font-size:40px;line-height:1.5">キャッシュを使うと、同じ問い合わせに速く答えられます。ただし、古いデータを返さないように、有効期限を決めて<span style="color:var(--acc)">…</span></div>`);
+  el(v, CODE("sr", 1220, 270, JS(`"stop_reason": "max_tokens"`), "font-size:34px"));
+  el(v, src("ex", 160, 510, 1000, "答えの文は例として作ったもの"));
+  el(v, card("f1", 160, 600, 760, 130, "max_tokens を上げる", "font-size:44px"));
+  el(v, card("f2", 1000, 600, 760, 130, "続きを書かせる", "font-size:44px"));
+  el(v, CODE("nt", 160, 780, `[Response truncated due to max_tokens limit]`, "font-size:36px"));
+  el(v, src("ds", 160, 900, 1600, "切れたことを読む人に知らせる印の例（Anthropic「Handling stop reasons」、2026年12月に確認）"));
+}, (v, t) => play(v, t, [["q", 114, "pop"], ["cut", "114@.2"], ["ex", "114@.3"], ["sr", 115, "pop"], ["f1", 116], ["f2", "116@.5"], ["nt", 117], ["ds", "117@.3"]], [["sr", 115, 116]]), 6);
+V(118, v => {
+  el(v, text("q", 160, 140, 1600, "エラーにならず、ふつうの答えとして届く", "font-size:50px;color:var(--blue)"));
+  el(v, CODE("cd", 260, 270, `if response.stop_reason == <span data-k="mx">"max_tokens"</span>:
+    note = "[Response truncated due to max_tokens limit]"
+    return f"{text}\\n\\n{note}"`, "font-size:38px"));
+  el(v, src("ds", 260, 520, 1400, "Anthropic「Handling stop reasons」の例の一部（2026年12月に確認）"));
+  el(v, card("ok", 360, 640, 1200, 140, `画面に出す前に、${ACCS("stop_reason を確かめる")}`, "font-size:46px;border-color:var(--acc)"));
+}, (v, t) => { play(v, t, [["q", 118, "pop"], ["cd", 119], ["ds", "119@.2"], ["ok", "119@.5", "pop"]]); mark(v, "mx", t > L(119)); }, 6);
+V(120, v => {
+  el(v, text("q", 160, 130, 1600, "つまずき2: 温度0なら、毎回同じ答え？", "font-size:50px;color:var(--blue)"));
+  el(v, `<div class="card" data-k="tst" style="left:160px;top:240px;width:1600px;padding:26px 36px;border-color:var(--line);font-size:38px;line-height:1.6">
+    期待: <span style="font-family:'DejaVu Sans Mono',monospace">"分類: A"</span><br>実際: <span style="font-family:'DejaVu Sans Mono',monospace">"分類は A です"</span> <span style="color:var(--acc)">✗ ときどき落ちる</span></div>`);
+  el(v, src("ex", 160, 430, 1600, "テストの例として作ったもの"));
+  el(v, quote("a", 160, 500, 780, "Anthropicの用語集（Temperature）より", `温度を0にしても${ACCS("完全には決まらず")}、同じ入力で違う答えが返りうる`, 36));
+  el(v, quote("g", 1000, 500, 760, "Google Cloudのドキュメントより", `温度0は一番の玉を選び続けるが、${ACCS("少しの揺れ")}は残りうる`, 36));
+  el(v, src("ds", 160, 790, 1600, "どちらも2026年12月に確認"));
+}, (v, t) => play(v, t, [["q", 120, "pop"], ["tst", "120@.4"], ["ex", "120@.5"], ["a", 121], ["g", 122], ["ds", "122@.3"]], [["a", 121, 122], ["g", 122, 123]]), 6);
+V(123, v => {
+  el(v, text("q", 160, 140, 1600, "テストは、文字の完全一致でなく、形と中身で", "font-size:50px"));
+  [["c0", "JSONとして読めるか"], ["c1", "決めた選択肢（A／B／C）のどれかか"]].forEach(([k, s], i) =>
+    el(v, card(k, 360, 290 + i * 180, 1200, 150, `<span style="color:var(--green);margin-right:24px">✓</span>${s}`, "font-size:46px")));
+  el(v, src("ex", 360, 650, 1200, "確かめ方の例"));
+}, (v, t) => play(v, t, [["q", 123, "pop"], ["c0", 124], ["c1", 125], ["ex", "125@.3"]]), 6);
+V(126, v => {
+  el(v, text("q", 160, 130, 1600, "つまずき3: 文字数で料金を見積もると、ずれる", "font-size:50px;color:var(--blue)"));
+  el(v, card("est", 160, 260, 760, 200, `<div>見積もり<br><span style="font-size:36px;color:var(--gray)">文字数 × 単価</span></div>`, "font-size:46px"));
+  el(v, card("act", 1000, 260, 760, 200, `<div>実際<br><span style="font-size:36px;color:var(--gray)">トークンの数 × 単価</span></div>`, "font-size:46px;border-color:var(--acc)"));
+  el(v, card("why", 160, 520, 1600, 140, `分け方はモデルごとに違う。新しい分け方では同じ文で${ACCS("約3割")}多い`, "font-size:42px"));
+  el(v, card("redo", 360, 720, 1200, 130, "モデルを乗りかえたら、使うモデルで数え直す", "font-size:44px;border-color:var(--blue)"));
+}, (v, t) => play(v, t, [["q", 126, "pop"], ["est", "126@.4"], ["act", 127], ["why", "127@.5"], ["redo", 128, "pop"]], [["why", 128]]), 6);
+V(129, v => {
+  el(v, quote("h", 160, 180, 1600, "Anthropic「Claude Opus 5.6 migration guide」より（2026年12月に確認）",
+    `1トークンあたりは${ACCS("安い")}が、同じ文により${ACCS("多くのトークン")}を使うことがある`, 46));
+  el(v, card("a", 160, 500, 760, 200, `<div>1トークンの値段<br><span style="font-size:36px;color:var(--gray)">だけを比べる</span></div>`, "font-size:46px"));
+  el(v, card("b", 1000, 500, 760, 200, `<div>同じ仕事で何トークン使うか<br><span style="font-size:36px;color:var(--gray)">まで数えて比べる</span></div>`, "font-size:44px;border-color:var(--acc)"));
+  el(v, `<div class="abs" data-k="x" style="left:820px;top:520px;font-size:90px;font-weight:700;color:var(--acc)">×</div>`);
+}, (v, t) => play(v, t, [["h", 129, "pop"], ["a", 130], ["x", "130@.6", "pop"], ["b", 131, "pop"]], [["b", 131]]), 6);
+
+// ---------- 8 1かけらずつ、くじで選んでいる ----------
+V(132, v => {
+  el(v, H1("q", `同じ質問なのに、${ACCS("なぜ答えが違う")}？`, 120));
+  el(v, chat("c1", 160, 250, 760, "猫の名前を3つ考えて", `<span data-k="f1" style="border-radius:8px;padding:0 6px">ミケ</span>、タマ、ソラ`));
+  el(v, chat("c2", 1000, 250, 760, "猫の名前を3つ考えて", `<span data-k="f2" style="border-radius:8px;padding:0 6px">モモ</span>、ソラ、コテツ`));
+  el(v, card("a", 160, 620, 1600, 150, `1かけらずつ、${ACCS("確率のくじ")}で選びながら書いているから`, "font-size:50px;border-color:var(--acc)"));
+  el(v, text("b", 160, 820, 1600, "1つ目の玉が違えば、そのあとの玉の数も変わる", "font-size:44px;color:var(--gray)"));
+}, (v, t) => {
+  play(v, t, [["q", 132, "pop"], ["c1", "132@.2"], ["c2", "132@.3"], ["a", 133, "pop"], ["b", "133@.6"]]);
+  ["f1", "f2"].forEach(k => q(v, k).style.background = t > P(133, .6) ? "#FDE68A" : "transparent");
+}, 7);
+V(135, v => {
+  el(v, text("h", 160, 140, 1600, "この回のまとめ", "font-size:56px"));
+  ["AIは、次に来るトークン（かけら）の確率を出し、1つ選んで足す、を繰り返す",
+   "選び方（一番を取る／くじで引く、温度、top-p）で答えの揺れ方が変わる。最新のモデルでは触れないことも多い",
+   "料金はトークンで数える。止まった理由は stop_reason を見る"].forEach((s, i) =>
+    el(v, card("p" + i, 200, 260 + i * 200, 1520, 170, s, "font-size:40px;justify-content:flex-start;text-align:left;padding:0 44px")));
+  svg(v, 1920, 1080, garagara("g", 1640, 980, .45, [["#E4572E", 8], ["#2F6FB0", 3], ["#D99A1E", 2]], 5));
+}, (v, t) => {
+  play(v, t, [["h", 135, "pop"], ["p0", "135@.2"], ["p1", "135@.5"], ["p2", "135@.8"], ["g", 136]]);
+  q(v, "gd").setAttribute("transform", `rotate(${seg(t, L(136), E(137)) * 720} 1640 980)`);
+}, 7);
+
+// ---------- 初期化 ----------
+function init(data) {
+  D = data;
+  const root = document.getElementById("views");
+  VIEWS.sort((a, b) => a.from - b.from);
+  VIEWS.forEach((w, i) => { w.el = el(root, `<div class="view"></div>`); w.build(w.el); w.next = VIEWS[i + 1] ? VIEWS[i + 1].from : null; });
+  // .center（横並びのflex）の直下に<br>があると、行が横に並んでしまう。中身を1つのdivに包んで普通の改行にする
+  document.querySelectorAll("#views .center").forEach(e => {
+    if (e.childNodes.length > 1) { const w = document.createElement("div"); while (e.firstChild) w.appendChild(e.firstChild); e.appendChild(w); }
+  });
+  return VIEWS.length;
+}
+
+// ---------- 2Dの場面を画面いっぱいに広げる ----------
+// 字幕を出さないので、ヘッダーの下〜画面の下端まで使える。場面ごとに「実際に見えている中身の範囲」を測り、
+// その範囲が FIT の枠に収まる最大の倍率で拡大して、枠の中央に置く（場面ごとに座標を手で直さなくて済む）
+const FIT = { x0: 72, x1: 1848, y0: 116, y1: 1036, max: 1.45 };
+function visibleOpacity(e, root) { let o = 1; for (let n = e; n && n !== root; n = n.parentNode) { if (n.nodeType !== 1) continue; const cs = getComputedStyle(n); if (cs.display === "none" || cs.visibility === "hidden") return 0; o *= +cs.opacity; } return o; }
+function visibleBox(v) {
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  const add = (r, m = 0) => { if (r.width < 1 && r.height < 1) return; b.x0 = Math.min(b.x0, r.left - m); b.y0 = Math.min(b.y0, r.top - m); b.x1 = Math.max(b.x1, r.right + m); b.y1 = Math.max(b.y1, r.bottom + m); };
+  // SVGの図形（線の太さは含まれないので少し余白を足す）
+  v.querySelectorAll("path,circle,ellipse,rect,line,polyline,polygon,text,image").forEach(e => { if (visibleOpacity(e, v) > .05) add(e.getBoundingClientRect(), 8); });
+  // HTMLの文字（要素の箱ではなく、文字そのものの範囲）
+  const w = document.createTreeWalker(v, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode());) { if (!n.textContent.trim() || n.parentNode.closest("svg")) continue; if (visibleOpacity(n.parentNode, v) <= .05) continue; const r = document.createRange(); r.selectNodeContents(n); [...r.getClientRects()].forEach(x => add(x)); }
+  // 枠線や背景のあるHTMLの箱（カードなど）
+  v.querySelectorAll("*").forEach(e => { if (e.closest("svg")) return; const cs = getComputedStyle(e); const deco = parseFloat(cs.borderTopWidth) > 0 || (cs.backgroundColor !== "rgba(0, 0, 0, 0)" && cs.backgroundColor !== "transparent") || cs.backgroundImage !== "none"; if (deco && visibleOpacity(e, v) > .05) add(e.getBoundingClientRect(), parseFloat(cs.boxShadow.match(/(\d+)px\s+[^,]*$/)?.[1] || 0)); });
+  return b;
+}
+function fitView(w) {
+  if (w.fit !== undefined) return;
+  w.fit = null;
+  if (w.el.querySelector(".panel3d")) return;          // 3Dはパネル自体が全面なので拡大しない
+  const v = w.el, s = w.from === 0 ? 0 : L(w.from), n = w.next === null ? E(D.E.length - 1) + 1.5 : L(w.next);
+  v.style.transform = ""; v.style.display = "block";
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (let k = 0; k <= 16; k++) { const t = lerp(s + .35, n - .05, k / 16); w.draw(v, t); const x = visibleBox(v); b.x0 = Math.min(b.x0, x.x0); b.y0 = Math.min(b.y0, x.y0); b.x1 = Math.max(b.x1, x.x1); b.y1 = Math.max(b.y1, x.y1); }
+  if (!isFinite(b.x0)) return;
+  const k = Math.min((FIT.x1 - FIT.x0) / (b.x1 - b.x0), (FIT.y1 - FIT.y0) / (b.y1 - b.y0), FIT.max);
+  const tx = (FIT.x0 + FIT.x1) / 2 - k * (b.x0 + b.x1) / 2, ty = (FIT.y0 + FIT.y1) / 2 - k * (b.y0 + b.y1) / 2;
+  w.fit = { k, tx, ty, box: b };
+  v.style.transformOrigin = "0 0"; v.style.transform = `translate(${tx}px, ${ty}px) scale(${k})`;
+}
+
+// 時刻 t に話している（または直前に話した）セリフの番号
+function lastLineBefore(t) { let idx = -1; D.L.forEach((s, i) => { if (s <= t + 1e-6) idx = i; }); return idx; }
+
+// ---------- 1コマ描く ----------
+function setT(t) {
+  let crumb = -1, dark = false;
+  for (const w of VIEWS) {
+    const s = w.from === 0 ? -1 : L(w.from), n = w.next === null ? Infinity : L(w.next);
+    const fadeIn = w.from === 0 ? seg(t, 0, .6) : seg(t, s - .05, s + .3);
+    const fadeOut = n === Infinity ? 0 : seg(t, n - .05, n + .3);   // 最後の画面は消さない（Infinity-Infinity=NaN になるのを避ける）
+    const op = fadeIn * (1 - fadeOut);
+    const on = op > 0.001;
+    if (on) fitView(w);
+    w.el.style.opacity = op; w.el.style.display = on ? "block" : "none";
+    if (on) w.draw(w.el, t);
+    if (t >= s && t < n) { crumb = w.crumb; dark = !!w.el.querySelector(".panel3d.dark"); }
+  }
+  document.body.classList.toggle("dark", dark);
+  const cr = document.getElementById("crumb");
+  cr.style.opacity = crumb >= 0 ? 1 : 0;
+  [...cr.children].forEach((s, i) => s.classList.toggle("on", i === crumb));
+
+  // 字幕（#sub は display:none で出していない。出したくなったら CSS の display:none を外す）
+  const i = lastLineBefore(t), sub = document.getElementById("sub");
+  if (i < 0 || t > D.E[D.E.length - 1] + .6) { sub.style.opacity = 0; return; }
+  sub.style.opacity = 1;
+  const who = D.who[i], color = SPEAKER_COLOR[who] || "var(--gray)";
+  sub.querySelector(".name").textContent = D.names[who] || who;
+  sub.querySelector(".name").style.background = color;
+  sub.style.borderColor = color;
+  sub.querySelector(".text").textContent = D.texts[i];
+}
+</script>
+</body>
+</html>
