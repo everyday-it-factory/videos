@@ -1,0 +1,709 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<script type="importmap">{"imports":{
+  "three": "../../../node_modules/three/build/three.module.js",
+  "three/addons/": "../../../node_modules/three/examples/jsm/"}}</script>
+<script type="module" src="scene3d.js"></script>
+<!-- 2Dの構成図の部品（アイコン付きのカード）。3Dの部品 tools/scene-parts/parts3d.js と同じ「形の辞書」 -->
+<script src="../../../tools/scene-parts/icons2d.js"></script>
+<!--
+  動画の画面（雛形）。render.py が init(data) でデータを渡し、setT(秒) で1コマずつ描く。
+  画面の主役は映像。2人の会話は映像の説明に徹する。字幕は画面に出さない（audio/subtitles.srt をYouTubeの字幕として上げる）
+
+  - 画面（VIEWS）: 「何番目のセリフから表示するか(from)」と、組み立て(build)・描画(draw)の組。
+      V(from, build, draw, crumb) で足す。次の画面の from が来たら 0.35秒でクロスフェードして切り替わる。
+      時刻は L(i)=セリフiの開始, E(i)=終了, P(i,割合)=セリフiの途中 で書く。音声を作り直しても図が追従する。
+      セリフの番号は台本の「解:」「聞:」の行を上から 0, 1, 2… と数えたもの（audio/timeline.json の並び）
+  - 3Dの場面は scene3d.js。canvas をパネル（.panel3d）に入れて G3D.<場面>.draw(t, T3()) を呼ぶ
+  - 部品（サーバー・データベース・キャッシュ・端末など）は、形で種類が分かるように共通の部品を使う（docs/3d-scenes.md の「形の辞書」）
+      2D: PARTS2D.partCard('server', 'k', x, y, { name: 'アプリサーバー' })（tools/scene-parts/icons2d.js）
+      3D: part('server')（tools/scene-parts/parts3d.js）。ただの箱や文字だけのカードで部品を描かない
+  - 配置の決まり: 図は x120〜1800・y100〜860 に描けば、fitView() が場面ごとに画面いっぱい（FIT の枠）へ自動で拡大する。
+    3Dのパネルは画面全体（1920x1080）。3Dの上の文字は、上のヘッダーを避けて top:110px より下に置く
+  - 動きはすべて t（秒）から計算する（同じ t なら毎回同じ絵になる。1コマずつ撮影するため）
+
+  見ている人を離さないための決まり（書き出す前に python render.py check で確かめる）
+  - 画面を真っ白にしない: 画面は L(from) で切り替わるので、見出しか主役の部品を1つ、L(from)+0.1〜0.5秒で出す。
+      細かい部品はセリフの途中（P(i, 0.5) など）から足してよいが、「最初に出す物」を P(...) にしない。
+      悪い例: show(q(v,"title"), seg(t, P(5,.5), P(5,.6)))  → セリフ5の前半、画面が空っぽになる
+      よい例: show(q(v,"title"), seg(t, L(5)+.1, L(5)+.5)); show(q(v,"detail"), seg(t, P(5,.5), P(5,.6)))
+  - 止めたままにしない: 5〜8秒に1回は何かが変わるようにする。話している言葉に合わせて箱を光らせる（.hl）、
+      数字を数え上げる、矢印を伸ばす、など。長いセリフは台本の側で2つに分けて、その間に変化を入れてもよい
+  - 「今日の順番」（章の一覧）を長く出さない: 1画面・5秒前後まで。章の位置は右上の道しるべ（#crumb）が毎回示すので、
+      つかみのあとに全章を1つずつ出す必要はない
+  - 小さい文字を作らない: スマホで見られる。fitView() で拡大される前の大きさで、本文は36px以上、出典などの補足も26px以上
+-->
+<style>
+  :root { --ink:#1F2937; --gray:#6B7280; --line:#C9CED6; --acc:#E4572E; --acc-t:#FDECE7; --blue:#2F6FB0; --blue-t:#E8F0FA;
+          --green:#2E8B57; --green-t:#E6F4EC; --bg:#F7F8FA; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { width:1920px; height:1080px; overflow:hidden; background:var(--bg); font-family:"Noto Sans CJK JP","Noto Sans JP",sans-serif; color:var(--ink); }
+  .mono { font-family:"DejaVu Sans Mono","Noto Sans CJK JP",monospace; }
+  .view { position:absolute; inset:0; opacity:0; }
+  .abs { position:absolute; }
+  .center { display:flex; align-items:center; justify-content:center; text-align:center; }
+  .h1 { position:absolute; left:0; right:0; top:120px; text-align:center; font-size:58px; font-weight:700; }
+  .card { position:absolute; background:#fff; border:4px solid var(--ink); border-radius:24px; font-weight:700; }
+  .code { position:absolute; background:#1F2937; color:#F3F4F6; border-radius:18px; padding:22px 34px; font-family:"DejaVu Sans Mono","Noto Sans CJK JP",monospace; font-size:38px; font-weight:700; white-space:pre; line-height:1.5; }
+  .hl { border-color:var(--acc) !important; box-shadow:0 0 0 10px var(--acc-t); }
+  .note { font-size:28px; color:var(--gray); font-weight:700; }
+  .pill { display:inline-block; padding:4px 18px; border-radius:999px; font-size:24px; font-weight:700; color:#fff; }
+  /* 章タイトルと道しるべ（今どの章かを右上に出す。V の4つ目の引数 crumb で光らせる番号を指定） */
+  #chapter { position:absolute; left:56px; top:40px; font-size:30px; font-weight:700; color:var(--gray); letter-spacing:.04em; }
+  #crumb { position:absolute; right:48px; top:36px; display:flex; gap:10px; }
+  #crumb span { font-size:22px; font-weight:700; padding:6px 16px; border-radius:999px; background:#fff; border:2px solid var(--line); color:var(--gray); }
+  #crumb span.on { background:var(--acc); border-color:var(--acc); color:#fff; }
+  /* 字幕（画面には出さない。出したくなったら display:none を外す） */
+  #sub { display:none; position:absolute; left:240px; right:240px; bottom:44px; min-height:128px; background:#fff; border:3px solid var(--line);
+         border-radius:20px; padding:20px 34px 22px; font-size:38px; line-height:1.45; font-weight:700; }
+  #sub .name { position:absolute; top:-24px; left:26px; font-size:24px; color:#fff; padding:3px 18px; border-radius:999px; }
+  /* 3Dのパネル（画面全体。大きさは scene3d.js の W, H と同じ）。上のヘッダーは3Dの上に重なる */
+  /* 3Dは明るい背景（tools/scene-parts/parts3d.js の BG と同じ色）。2Dの図と同じく、文字は墨色 */
+  .panel3d { position:absolute; left:0; top:0; width:1920px; height:1080px; overflow:hidden; background:#EEF2F7; }
+  .panel3d.dark { background:#070d1c; }   /* 昔の暗い3D（001〜008）を作り直すときだけ使う */
+  body.dark #chapter { color:#9aa7bd; }
+  .panel3d canvas { display:block; }
+  .p3cap { position:absolute; font-weight:700; color:var(--ink); }
+  /* 3Dの部品に添える名札。transform で「点の真上」に置く。色の丸は部品の種類の色（PARTS2D.TYPE[種類].c） */
+  .p3tag { position:absolute; font-weight:700; font-size:32px; line-height:1.25; padding:6px 20px; border-radius:12px; background:#fff; color:var(--ink);
+           border:2px solid #CBD5E1; box-shadow:0 2px 8px rgba(15,23,42,.12); white-space:nowrap; text-align:center; transform:translate(-50%,calc(-100% - 10px)); }
+  .p3tag i { display:inline-block; width:18px; height:18px; border-radius:50%; margin-right:10px; vertical-align:1px; }
+  .p3tag small { display:block; font-size:26px; color:var(--gray); }
+  .p3tag.hl { border-color:var(--acc); box-shadow:0 0 0 8px var(--acc-t); }
+</style>
+</head>
+<body>
+<svg id="defs" width="0" height="0" style="position:absolute"><defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#6B7280"/></marker>
+  <marker id="ahA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#E4572E"/></marker>
+  <marker id="ahB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#2F6FB0"/></marker></defs></svg>
+<div id="views"></div>
+<div id="chapter">0.1+0.2が0.3にならない理由</div>
+<div id="crumb"><span>分銅</span><span>2進数</span><span>64ビット</span><span>実務</span><span>つまずき</span><span>答え</span></div>  <!-- 道しるべの札は、台本の章名（その章で見せることの短い要約）を2〜6字に縮めたもの -->
+<div id="sub"><span class="name"></span><span class="text"></span></div>
+
+<script>
+const FPS = 30;
+let D = null;
+// 字幕の色（話者の記号ごと。voices.json の記号と合わせる）
+const SPEAKER_COLOR = { "解": "var(--blue)", "聞": "var(--acc)" };
+
+// ---------- 小道具 ----------
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ease = x => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const seg = (t, a, b) => ease((t - a) / (b - a));       // a秒〜b秒で 0→1 に変わる（なめらかに）
+const lerp = (a, b, k) => a + (b - a) * k;
+function rng(seed) { return () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; }; }
+const L = i => D.L[i], E = i => D.E[i], P = (i, f) => D.L[i] + (D.E[i] - D.L[i]) * f;
+// 出現: 不透明度と、下からふわっと / 拡大しながら
+function show(e, k, dy = 24) { e.style.opacity = k; e.style.transform = `translateY(${(1 - k) * dy}px)`; }
+function pop(e, k) { e.style.opacity = k; e.style.transform = `scale(${0.85 + 0.15 * k})`; }
+// 要素を作る
+function el(parent, html) { const w = document.createElement("div"); w.innerHTML = html.trim(); const e = w.firstChild; parent.appendChild(e); return e; }
+function svg(parent, w, h, inner) { return el(parent, `<svg class="abs" style="left:0;top:0" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${inner}</svg>`); }
+const q = (v, k) => v.querySelector(`[data-k="${k}"]`);
+const qa = (v, k) => [...v.querySelectorAll(`[data-k="${k}"]`)];
+// 矢印（先端の部品は <body> 直下の svg#defs に1つだけ置く。同じidが複数あると、非表示の画面の定義が使われて先端が消えるため）
+const arrowSvg = (d, key, acc = false, dash = false) =>
+  `<path data-k="${key}" d="${d}" stroke="${acc ? "var(--acc)" : "var(--gray)"}" stroke-width="6" fill="none" ${dash ? 'stroke-dasharray="14 10"' : ""} marker-end="url(#${acc ? "ahA" : "ah"})"/>`;
+
+// ---------- 画面の定義 ----------
+const VIEWS = [];
+function V(from, build, draw, crumb = -1) { VIEWS.push({ from, build, draw, crumb }); }
+
+// 3Dのパネル（canvas は scene3d.js が作ったものを入れる）
+function panel3d(v, key) { const p = el(v, `<div class="panel3d"></div>`); p.appendChild(G3D[key].canvas); v.p3 = { p, key }; return p; }
+function use3d(v) { const c = G3D[v.p3.key].canvas; if (c.parentNode !== v.p3.p) v.p3.p.insertBefore(c, v.p3.p.firstChild); }
+const T3 = () => ({ L, E, P });
+// 3Dの部品の名札（.p3tag）。種類の色の丸＋名前（＋小さな補足）
+const p3tag = (type, k, name, sub = "") => `<div class="p3tag" data-k="${k}"><i style="background:${PARTS2D.TYPE[type].c}"></i>${name}${sub ? `<small>${sub}</small>` : ""}</div>`;
+// 3Dの上に重ねるラベル。pos は toPanel() の結果（パネル内の座標）
+function tagAt(e, pos, dx = 0, dy = 0) { e.style.left = (pos.x + dx) + "px"; e.style.top = (pos.y + dy) + "px"; }
+
+// ===== この回の画面（0.1+0.2が0.3にならない理由）。セリフの番号は audio/timeline.json の並び（全157行） =====
+// 小道具: 出す時刻の書き方 at(spec) … 数 n → L(n)+.15、"n@f" → P(n,f)、"e n" → E(n)
+const at = spec => typeof spec === "number" ? L(spec) + .15 : spec.startsWith("e") ? E(+spec.slice(1)) : P(+spec.split("@")[0], +spec.split("@")[1]);
+// 部品を並べた画面: items = [[data-k, 出す時刻, "show"|"pop"], ...]、hls = [[data-k, 光り始め, 光り終わり(省略で最後まで)], ...]
+function play(v, t, items, hls = []) {
+  for (const [k, s, how] of items) for (const e of qa(v, k)) (how === "pop" ? pop : show)(e, seg(t, at(s), at(s) + .45));
+  for (const [k, a, b] of hls) for (const e of qa(v, k)) e.classList.toggle("hl", t > at(a) && (b === undefined || t < at(b)));
+}
+const card = (k, x, y, w, h, html, st = "") => `<div class="card center" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;font-size:40px;line-height:1.35;${st}">${html}</div>`;
+const text = (k, x, y, w, html, st = "") => `<div class="abs center" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;font-size:42px;font-weight:700;line-height:1.4;${st}">${html}</div>`;
+const note = (k, x, y, w, html, st = "") => `<div class="note abs center" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;line-height:1.5;${st}">${html}</div>`;
+const CODE = (k, x, y, html, st = "") => `<div class="code" data-k="${k}" style="left:${x}px;top:${y}px;${st}">${html}</div>`;
+const H1 = (k, html, top = 140) => `<div class="h1" data-k="${k}" style="top:${top}px">${html}</div>`;
+const A = (d, k, acc = false, dash = false) => arrowSvg(d, k, acc, dash);
+const blueArrow = (d, k) => `<path data-k="${k}" d="${d}" stroke="var(--blue)" stroke-width="6" fill="none" marker-end="url(#ahB)"/>`;
+const tag = (k, x, y, html, bg = "var(--acc)") => `<div class="abs" data-k="${k}" style="left:${x}px;top:${y}px;background:${bg};color:#fff;font-size:32px;font-weight:700;padding:8px 22px;border-radius:999px;white-space:nowrap">${html}</div>`;
+// 出典の札（確かめた日付を添える）
+const src = (k, x, y, w, html) => note(k, x, y, w, html, "justify-content:flex-start;font-size:26px");
+// 光る文字（コードの一部を、話している間だけオレンジの地にする）
+function mark(v, k, on, c = "#E4572E") { const e = q(v, k); if (!e) return; e.style.background = on ? c : "transparent"; e.style.borderRadius = "8px"; }
+const ACC = "#E4572E", BLUE = "#2F6FB0", OK = "#2E8B57";
+// コンソール（ブラウザの開発者ツールを抽象化した黒い窓）。lines = [[data-k, 入力, 出力, 出力の色], ...]
+const consoleBox = (k, x, y, w, title, lines, fs = 40) => `<div class="abs" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;border-radius:18px;overflow:hidden;border:4px solid #1F2937">
+  <div style="background:#374151;color:#E5E7EB;font-size:26px;font-weight:700;padding:8px 22px">${title}</div>
+  <div class="mono" style="background:#111827;color:#F3F4F6;font-size:${fs}px;font-weight:700;padding:18px 26px;line-height:1.6">${lines.map(([lk, a, b, c]) =>
+    `<div data-k="${lk}i"><span style="color:#60A5FA">&gt;</span> ${a}</div>${b === null ? "" : `<div data-k="${lk}o" style="color:${c || "#FDE68A"};padding-left:${fs * .9}px">${b}</div>`}`).join("")}</div></div>`;
+
+// ---------- てんびんと分銅（軸のたとえ） ----------
+// 分銅は1つ前の半分の重さ。重さに合わせて高さを変えた円柱（2Dでは角の丸い箱）で描く。pivot の位置 (x, y)
+const WT = [1, .5, .25, .125, .0625, .03125, .015625, .0078125];
+const wlabel = w => (w + "g");
+function balance(v, x, y, leftLabel) {
+  svg(v, 1920, 1300, `<g data-k="bal">
+    <rect x="${x - 170}" y="${y + 330}" width="340" height="40" rx="10" fill="#E5E7EB" stroke="#1F2937" stroke-width="5"/>
+    <rect x="${x - 18}" y="${y}" width="36" height="340" fill="#D1D5DB" stroke="#1F2937" stroke-width="5"/>
+    <g data-k="beam"><rect x="${x - 380}" y="${y - 12}" width="760" height="24" rx="12" fill="#9CA3AF" stroke="#1F2937" stroke-width="5"/></g>
+    <circle cx="${x}" cy="${y}" r="20" fill="#fff" stroke="#1F2937" stroke-width="5"/>
+    <g data-k="panL"><line x1="0" y1="0" x2="-110" y2="150" stroke="#1F2937" stroke-width="4"/><line x1="0" y1="0" x2="110" y2="150" stroke="#1F2937" stroke-width="4"/>
+      <path d="M -150 150 Q 0 210 150 150 Z" fill="#F3F4F6" stroke="#1F2937" stroke-width="5"/>
+      <path data-k="powder" d="M -90 150 Q 0 70 90 150 Z" fill="#FDE68A" stroke="#1F2937" stroke-width="4"/></g>
+    <g data-k="panR"><line x1="0" y1="0" x2="-110" y2="150" stroke="#1F2937" stroke-width="4"/><line x1="0" y1="0" x2="110" y2="150" stroke="#1F2937" stroke-width="4"/>
+      <path d="M -150 150 Q 0 210 150 150 Z" fill="#F3F4F6" stroke="#1F2937" stroke-width="5"/>
+      ${WT.map((w, i) => { const h = 30 + 70 * Math.sqrt(w), wd = 26 + 60 * Math.sqrt(w); return `<g data-k="w${i}"><rect x="${-wd / 2}" y="${150 - h}" width="${wd}" height="${h}" rx="8" fill="#C7A76B" stroke="#1F2937" stroke-width="4"/></g>`; }).join("")}</g></g>`);
+  el(v, `<div class="abs mono" data-k="lab" style="font-size:34px;font-weight:700;transform:translate(-50%,0)">${leftLabel}</div>`);
+  v.bal = { x, y };
+}
+// angle: 右が下がる向きが正（度）。on = 右の皿にのっている分銅の番号の配列
+function setBalance(v, angle, on) {
+  const { x, y } = v.bal, r = 340, a = angle * Math.PI / 180;
+  q(v, "beam").setAttribute("transform", `rotate(${angle} ${x} ${y})`);
+  const lx = x - r * Math.cos(a), ly = y - r * Math.sin(a), rx = x + r * Math.cos(a), ry = y + r * Math.sin(a);
+  q(v, "panL").setAttribute("transform", `translate(${lx} ${ly})`); q(v, "panR").setAttribute("transform", `translate(${rx} ${ry})`);
+  const lab = q(v, "lab"); lab.style.left = lx + "px"; lab.style.top = (ly + 220) + "px";
+  // のっている分銅を、皿の上に左から並べる
+  let px = -100;
+  WT.forEach((w, i) => { const g = q(v, "w" + i), k = on.includes(i); g.style.opacity = k ? 1 : 0; if (k) { const wd = 26 + 60 * Math.sqrt(w); g.setAttribute("transform", `translate(${px + wd / 2} 0)`); px += wd + 8; } });
+}
+// 分銅のセットの棚（1g, 0.5g, … を横に並べる）
+const weightShelf = (k, x, y, n = 7, scale = 1, labels = true) => `<div class="abs" data-k="${k}" style="left:${x}px;top:${y}px;display:flex;align-items:flex-end;gap:22px">${WT.slice(0, n).map((w, i) => {
+  const h = (40 + 90 * Math.sqrt(w)) * scale, wd = (36 + 80 * Math.sqrt(w)) * scale;
+  return `<div data-k="${k}${i}" style="display:flex;flex-direction:column;align-items:center;gap:6px"><div style="width:${wd}px;height:${h}px;background:#C7A76B;border:4px solid #1F2937;border-radius:10px"></div>${labels ? `<div class="mono" style="font-size:28px;font-weight:700">${wlabel(w)}</div>` : ""}</div>`; }).join("")}<div style="font-size:40px;font-weight:700;padding-bottom:40px">…</div></div>`;
+
+// ---------- 0 つかみ ----------
+V(0, v => {
+  el(v, PARTS2D.partCard("device", "pc", 160, 300, { name: "ブラウザ", w: 300, h: 260 }));
+  el(v, consoleBox("con", 560, 260, 1200, "開発者ツール（コンソール）", [["a", "0.1 + 0.2", "0.30000000000000004"]], 56));
+  el(v, text("q", 160, 720, 1600, "計算だけは<span style='color:var(--acc)'>完璧</span>だと思っていたのに……？", "font-size:56px"));
+}, (v, t) => {
+  play(v, t, [["pc", 0], ["con", 0], ["ai", "0@.15"], ["ao", "0@.55", "pop"], ["q", 1, "pop"]]);
+  q(v, "ao").style.color = t > P(0, .7) ? "#FCA5A5" : "#FDE68A";
+});
+V(2, v => {
+  el(v, consoleBox("js", 140, 220, 800, "JavaScript（Node.js 22）", [["a", "0.1 + 0.2", "0.30000000000000004"], ["b", "0.1 + 0.2 === 0.3", "false", "#FCA5A5"]], 40));
+  el(v, consoleBox("py", 980, 220, 800, "Python 3.13", [["a", "0.1 + 0.2", "0.30000000000000004"], ["b", "0.1 + 0.2 == 0.3", "False", "#FCA5A5"]], 40));
+  el(v, src("ds", 140, 680, 1640, "2026年12月に実行して確かめた結果"));
+  el(v, text("same", 140, 760, 1640, "言語が違っても、<span style='color:var(--acc)'>同じ答え</span>", "font-size:52px"));
+}, (v, t) => {
+  play(v, t, [["js", 2], ["py", "2@.5"], ["ds", "2@.6"], ["bi", 3], ["bo", "3@.3", "pop"], ["same", "3@.6", "pop"]]);
+});
+V(4, v => {
+  el(v, card("add", 300, 220, 1320, 160, "<div>間違えているのは<span style='color:var(--gray)'>「足し算」</span>ではない</div>", "font-size:52px;border-color:var(--gray)"));
+  el(v, text("big", 160, 450, 1600, "0.1は、<span style='color:var(--acc)'>0.1のまま入っていない</span>", "font-size:96px"));
+  el(v, text("typed", 160, 650, 1600, "ちゃんと「0.1」と打ったのに？", "font-size:48px;color:var(--blue)"));
+  el(v, card("money", 400, 790, 1120, 130, "お金の計算で小数の型を使うな、と言われる理由もここ", "font-size:40px;border-color:var(--acc)"));
+}, (v, t) => {
+  play(v, t, [["add", 4, "pop"], ["big", "4@.5", "pop"], ["typed", 5], ["money", "6@.45", "pop"]]);
+  q(v, "add").style.textDecoration = t > P(4, .3) ? "line-through" : "none";
+});
+
+// ---------- 1 半分ずつの分銅で量る ----------
+V(7, v => {
+  el(v, card("def", 160, 200, 1600, 230, `<div><span style="color:var(--acc)">浮動小数点数</span> ＝ 数を、2進数の決まった桁数に収めて、<br>一番近い値で持つ形</div>`, "font-size:46px"));
+  el(v, card("py", 260, 520, 620, 170, `<div>Python の<br><span class="mono" style="color:var(--blue)">float</span></div>`, "font-size:46px"));
+  el(v, card("js", 1040, 520, 620, 170, `<div>JavaScript の<br><span class="mono" style="color:var(--blue)">Number</span></div>`, "font-size:46px"));
+  el(v, text("ap", 160, 770, 1600, "最初から「だいたい」？", "font-size:52px;color:var(--blue)"));
+  el(v, text("dep", 160, 860, 1600, "→ ぴったり持てる数と、持てない数がある", "font-size:44px"));
+}, (v, t) => play(v, t, [["def", 7, "pop"], ["py", 8], ["js", "8@.5"], ["ap", 10, "pop"], ["dep", 11]], [["def", 9, 10]]), 0);
+V(12, v => {
+  balance(v, 960, 420, "");
+  el(v, weightShelf("sh", 300, 820, 6));
+  el(v, text("ttl", 160, 150, 1600, "てんびんと、<span style='color:var(--acc)'>半分ずつ軽くなる</span>分銅", "font-size:52px"));
+  el(v, text("half", 1240, 720, 560, "どれも、1つ前の半分", "font-size:40px;color:var(--acc)"));
+}, (v, t) => {
+  setBalance(v, 0, []);
+  q(v, "powder").style.opacity = 0;
+  play(v, t, [["bal", 12], ["ttl", "12@.2"], ["sh", 13], ["half", "13@.6", "pop"], ["lab", 12]]);
+  for (let i = 0; i < 6; i++) pop(q(v, "sh" + i), seg(t, P(13, .1 + i * .12), P(13, .2 + i * .12)));
+  pop(q(v, "sh"), 1);
+}, 0);
+V(15, v => {
+  balance(v, 960, 400, "0.75g");
+  el(v, text("ttl", 160, 150, 1600, "0.75g を量る", "font-size:52px"));
+  el(v, text("sum", 1300, 700, 520, "0.5 ＋ 0.25", "font-size:48px"));
+  el(v, tag("ok", 1300, 610, "ぴったり！", OK));
+}, (v, t) => {
+  play(v, t, [["bal", 15], ["lab", 15], ["ttl", 15], ["sum", "16@.4"], ["ok", "16@.7", "pop"]]);
+  const on = t < P(16, .2) ? [] : t < P(16, .5) ? [1] : [1, 2];
+  setBalance(v, on.length === 0 ? -14 : on.length === 1 ? -6 : 0, on);
+}, 0);
+// 0.1g は、のせても外しても終わらない
+const STEPS01 = [ // [時刻, のせる分銅, 状態]
+  ["18@0", [4], "まだ軽い"], ["18@.35", [4, 5], "まだ軽い"], ["18@.75", [4, 5], "あとちょっと"], ["19@0", [4, 5, 6], "重すぎ"], ["19@.3", [4, 5], "外す"], ["19@.45", [4, 5, 7], "重すぎ"], ["19@.65", [4, 5], "外す"]];
+V(17, v => {
+  balance(v, 960, 400, "0.1g");
+  el(v, text("ttl", 160, 150, 1600, "では、0.1g は？", "font-size:52px"));
+  el(v, `<div class="abs mono" data-k="tot" style="left:1300px;top:680px;font-size:44px;font-weight:700">0g</div>`);
+  el(v, `<div class="abs" data-k="st" style="left:1300px;top:750px;font-size:40px;font-weight:700"></div>`);
+  el(v, text("never", 160, 860, 1600, "何個使っても、<span style='color:var(--acc)'>0.1gぴったりにはならない</span>", "font-size:48px"));
+}, (v, t) => {
+  play(v, t, [["bal", 17], ["lab", 17], ["ttl", 17], ["never", 20, "pop"]]);
+  let cur = [[], "", 0];
+  for (const [s, on, st] of STEPS01) if (t > at(s)) cur = [on, st];
+  // 続きは、ずっとのせたり外したり（セリフ20のあいだも止まらない）
+  if (t > at(20)) { const n = Math.floor((t - at(20)) / 1.2) % 4; cur = [[[4, 5, 7], [4, 5], [4, 5, 7], [4, 5]][n], ["重すぎ", "外す", "重すぎ", "外す"][n]]; }
+  const on = cur[0] || [], tot = on.reduce((s, i) => s + WT[i], 0);
+  setBalance(v, on.length ? clamp((tot - .1) * 300, -12, 12) : -14, on);
+  q(v, "tot").textContent = on.length ? `${+tot.toFixed(7)}g` : "0g";
+  const se = q(v, "st"); se.textContent = cur[1] || ""; se.style.color = cur[1] === "重すぎ" ? "var(--acc)" : cur[1] === "外す" ? "var(--gray)" : "var(--blue)";
+  show(q(v, "tot"), seg(t, at("18@0"), at("18@0") + .3)); se.style.opacity = q(v, "tot").style.opacity;
+}, 0);
+V(21, v => {
+  el(v, text("t10", 160, 170, 760, "10進数", "font-size:52px"));
+  el(v, `<div class="abs mono" data-k="d3" style="left:200px;top:270px;font-size:60px;font-weight:700">1 ÷ 3 =<br>0.3333333…</div>`);
+  el(v, text("t2", 1000, 170, 760, "2進数", "font-size:52px;color:var(--acc)"));
+  el(v, `<div class="abs mono" data-k="b1" style="left:1040px;top:270px;font-size:60px;font-weight:700">0.1 =<br>0.000110011…</div>`);
+  el(v, card("r10", 160, 560, 760, 220, `<div>ぴったり書けるのは<br>分母が<span style="color:var(--blue)">&nbsp;2と5&nbsp;</span>でできている数</div>`, "font-size:40px"));
+  el(v, card("r2", 1000, 560, 760, 220, `<div>ぴったり書けるのは<br>分母が<span style="color:var(--acc)">&nbsp;2だけ&nbsp;</span>でできている数</div>`, "font-size:40px;border-color:var(--acc)"));
+  el(v, text("ten", 160, 830, 1600, "10分の1 ＝ 分母に<span style='color:var(--acc)'>5</span>が入る → 2進数では書き切れない", "font-size:44px"));
+  el(v, text("ok", 160, 920, 1600, "ぴったり量れるのは 0.5（1/2）・0.25（1/4）・0.75（3/4）など", "font-size:38px;color:#2E8B57"));
+}, (v, t) => play(v, t, [["t10", 21], ["t2", "21@.1"], ["b1", "21@.3"], ["d3", 22], ["r10", 23], ["r2", "23@.6", "pop"], ["ten", 24, "pop"], ["ok", 25]], [["r2", 24, 25], ["r10", "25@.5"]]), 0);
+V(26, v => {
+  el(v, H1("h", "分銅のたとえを、本物に置き換えると", 130));
+  const rows = [["分銅を使う／使わない", "2進数の 1 と 0"], ["分銅の数", "有効な桁（53ビット）"], ["一番近い組み合わせを選ぶ", "丸め"]];
+  rows.forEach(([a, b], i) => {
+    el(v, card("ra" + i, 160, 250 + i * 170, 700, 130, a, "font-size:40px"));
+    el(v, text("rb" + i, 920, 260 + i * 170, 860, "→ " + b, "font-size:46px;justify-content:flex-start"));
+  });
+  el(v, `<div class="abs" data-k="n53" style="left:160px;top:780px;font-size:150px;font-weight:700;color:var(--acc)">53<span style="font-size:52px;color:var(--ink)">個ぶんの分銅</span></div>`);
+}, (v, t) => {
+  play(v, t, [["h", 26], ["ra0", "26@.1"], ["rb0", "26@.3"], ["ra1", "26@.5"], ["rb1", "26@.7"], ["ra2", 27], ["rb2", "27@.15"], ["n53", "27@.25", "pop"]], [["ra1", "27@0", "27@.6"], ["ra2", "27@.6"]]);
+}, 0);
+V(28, v => {
+  el(v, card("doc", 120, 200, 1680, 300, `<div><span style="font-size:36px;color:var(--gray)">0.1として、実際に入っている数</span><br><span class="mono" style="font-size:44px">0.1<span data-k="zz">00000000000000</span><span data-k="tail" style="padding:0 4px">0555111512312578</span><br>27021181583404541015625</span></div>`, "font-size:40px"));
+  el(v, src("ds", 120, 520, 1680, "出典: Python ドキュメント「Floating-Point Arithmetic: Issues and Limitations」（2026年12月に確認）"));
+  el(v, text("more", 120, 620, 1680, "ほんの少しだけ、<span style='color:var(--acc)'>多い</span>", "font-size:60px"));
+  el(v, card("near", 360, 760, 1200, 140, "足りない側に寄せるとは限らない。<span style='color:var(--acc)'>&nbsp;近いほう&nbsp;</span>を選ぶ", "font-size:42px"));
+}, (v, t) => {
+  play(v, t, [["doc", 28, "pop"], ["ds", "28@.4"], ["more", "29@.6", "pop"], ["near", "30@.4", "pop"]]);
+  mark(v, "zz", t > P(29, .1) && t < P(29, .4), BLUE); mark(v, "tail", t > P(29, .4));
+}, 0);
+
+// ---------- 2 0.1は2進数で割り切れない ----------
+const DBL = [["0.1", "0.2", "0"], ["0.2", "0.4", "0"], ["0.4", "0.8", "0"], ["0.8", "1.6", "1", "0.6"], ["0.6", "1.2", "1", "0.2"]];
+V(31, v => {
+  el(v, H1("h", "0.1を2進数に直す", 120));
+  el(v, card("rule", 160, 200, 1600, 120, "2倍して、1を超えたら「1」と書いて1を引く。超えなければ「0」", "font-size:40px"));
+  DBL.forEach(([a, b, d, rest], i) => {
+    el(v, `<div class="abs mono" data-k="r${i}" style="left:260px;top:${360 + i * 104}px;font-size:48px;font-weight:700;white-space:nowrap">${a} × 2 = ${b}${rest ? `<span style="color:var(--gray)">（残り <span data-k="rest${i}">${rest}</span>）</span>` : ""}</div>`);
+    el(v, `<div class="abs center" data-k="d${i}" style="left:1260px;top:${352 + i * 104}px;width:90px;height:90px;border-radius:16px;font-size:56px;font-weight:700;color:#fff;background:${d === "1" ? "var(--acc)" : "#9CA3AF"}">${d}</div>`);
+  });
+  el(v, text("bin", 1400, 520, 420, "0.0001 1…", "font-size:46px;font-family:'DejaVu Sans Mono',monospace"));
+  svg(v, 1920, 1080, `<path data-k="loop" d="M 1120 830 C 1220 760, 1220 470, 1000 430" stroke="var(--acc)" stroke-width="7" fill="none" stroke-dasharray="16 10" marker-end="url(#ahA)"/>`);
+  el(v, tag("lp", 1250, 640, "ループ！"));
+}, (v, t) => {
+  play(v, t, [["h", 31], ["rule", 32, "pop"], ["r0", "33@0"], ["d0", "33@.15", "pop"], ["r1", "33@.3"], ["d1", "33@.35", "pop"], ["r2", "33@.4"], ["d2", "33@.45", "pop"], ["r3", "33@.55"], ["d3", "33@.7", "pop"], ["r4", 34], ["d4", "34@.3", "pop"], ["bin", "34@.5"], ["lp", 35, "pop"]]);
+  q(v, "loop").style.opacity = seg(t, at(35), at(35) + .4);
+  mark(v, "rest4", t > P(34, .6)); q(v, "r1").style.color = t > at(35) ? "var(--acc)" : "";
+}, 1);
+V(36, v => {
+  el(v, text("ttl", 160, 170, 1600, "2進数の 0.1", "font-size:52px"));
+  el(v, `<div class="abs mono" data-k="seq" style="left:160px;top:280px;width:1600px;text-align:center;font-size:64px;font-weight:700;letter-spacing:.04em">0.0 <span data-k="g0">0011</span> <span data-k="g1">0011</span> <span data-k="g2">0011</span> <span data-k="g3">0011</span> …</div>`);
+  el(v, src("ds", 160, 400, 1600, "Python ドキュメントにも同じ並び（2026年12月に確認）"));
+  el(v, `<div class="abs" data-k="cut" style="left:1220px;top:250px;width:10px;height:150px;background:var(--acc)"></div>`);
+  el(v, tag("cutl", 1080, 480, "53桁で切る → ずれる"));
+  el(v, card("two", 160, 620, 1600, 150, `<div>0.2 ＝ 0.1 の<span style="color:var(--acc)">ちょうど2倍</span> → 同じ並びが続き、同じようにずれる</div>`, "font-size:42px"));
+}, (v, t) => {
+  play(v, t, [["ttl", 36], ["seq", "36@.1"], ["ds", "36@.6"], ["cut", 37, "pop"], ["cutl", "37@.3", "pop"], ["two", 38, "pop"]]);
+  for (let i = 0; i < 4; i++) mark(v, "g" + i, t > P(36, .45 + i * .1) && t < P(36, .55 + i * .1) + .2);
+}, 1);
+// 数直線（0.3のまわりを大きく拡大）。目盛りの間隔 u = 2の-54乗×… を 1 として、0.3の目盛りを 0 に置く
+// 本物の0.3 は目盛り0から +0.2u、足した本当の値は +0.5u、1つ上の目盛りは +1u
+const NX = u => 700 + u * 560;
+V(39, v => {
+  el(v, text("q", 160, 140, 1600, "0.3も、ずれている？", "font-size:52px"));
+  svg(v, 1920, 1080, `<line data-k="axis" x1="160" y1="560" x2="1760" y2="560" stroke="#1F2937" stroke-width="6"/>
+    ${[-1, 0, 1, 2].map(u => `<line data-k="tk${u + 1}" x1="${NX(u)}" y1="510" x2="${NX(u)}" y2="610" stroke="#1F2937" stroke-width="8"/>`).join("")}
+    <g data-k="true3"><line x1="${NX(.2)}" y1="420" x2="${NX(.2)}" y2="560" stroke="var(--blue)" stroke-width="5" stroke-dasharray="10 8"/><circle cx="${NX(.2)}" cy="560" r="12" fill="var(--blue)"/></g>
+    <g data-k="sum"><circle data-k="sumc" cx="${NX(.5)}" cy="560" r="18" fill="var(--acc)" stroke="#1F2937" stroke-width="4"/></g>
+    <path data-k="mid" d="M ${NX(0)} 622 L ${NX(1)} 622" stroke="var(--gray)" stroke-width="4" stroke-dasharray="8 8"/>`);
+  el(v, note("t3l", NX(.2) - 430, 440, 400, "本物の 0.3", "font-size:34px;color:var(--blue);justify-content:flex-end"));
+  el(v, `<div class="abs mono" data-k="l0" style="left:${NX(0) - 260}px;top:640px;width:520px;text-align:center;font-size:30px;font-weight:700"><span style="color:var(--blue)">0.3 と打つと入る数</span><br>0.29999999999999998889…</div>`);
+  el(v, `<div class="abs mono" data-k="l1" style="left:${NX(1) - 260}px;top:640px;width:520px;text-align:center;font-size:30px;font-weight:700">1つ上の目盛り<br><span data-k="l1v">0.30000000000000004440…</span></div>`);
+  el(v, note("dots", 160, 860, 1600, "コンピュータが持てる数は、飛び飛びの目盛り（説明のため、0.3のまわりを大きく拡大）", "font-size:30px"));
+  el(v, `<div class="abs" data-k="sumtag" style="font-size:32px;font-weight:700;color:#fff;background:var(--acc);padding:8px 20px;border-radius:999px;white-space:nowrap;transform:translate(-50%,0)">0.1と0.2を足した本当の値<br><span class="mono" style="font-size:28px">0.30000000000000001665…</span></div>`);
+  el(v, tag("half", NX(.5) - 130, 760, "ちょうど真ん中", "#1F2937"));
+  el(v, tag("up", 160, 230, "0.1・0.2 は少し上、0.3 は少し下", "var(--blue)"));
+  el(v, tag("rule", 1180, 230, "決まりで、上の目盛りへ"));
+  el(v, `<div class="abs mono" data-k="res" style="left:${NX(1) - 330}px;top:420px;width:660px;text-align:center;font-size:44px;font-weight:700;color:var(--acc)">0.30000000000000004</div>`);
+  el(v, text("neq", 160, 940, 1600, "0.3 の目盛りとは<span style='color:var(--acc)'>別の目盛り</span> → イコールで比べると false", "font-size:42px"));
+}, (v, t) => {
+  play(v, t, [["q", 39, "pop"], ["axis", 41], ["tk0", "41@.2"], ["tk1", "41@.25"], ["tk2", "41@.3"], ["tk3", "41@.35"], ["dots", "41@.5"], ["true3", 42], ["t3l", 42], ["l0", "42@.3"], ["up", 43, "pop"], ["l1", 44], ["half", 45, "pop"], ["mid", 45], ["rule", 47, "pop"], ["res", "47@.6", "pop"], ["neq", 48, "pop"]], [["tk1", "42@.3", 44]]);
+  // 足した値の点: セリフ44で右から入ってきて真ん中に止まり、セリフ47で上の目盛りへ吸い寄せられる
+  const k1 = seg(t, at(44), P(44, .8)), k2 = seg(t, P(47, .1), P(47, .5));
+  const u = lerp(2.2, .5, k1) + .5 * k2, c = q(v, "sumc"); c.setAttribute("cx", NX(u));
+  q(v, "sum").style.opacity = seg(t, at(44) - .1, at(44) + .3);
+  const st = q(v, "sumtag"); st.style.left = NX(u) + "px"; st.style.top = "320px"; st.style.opacity = seg(t, P(44, .3), P(44, .5)) * (1 - seg(t, P(47, .4), P(47, .6)));
+  q(v, "l1v").style.color = t > P(47, .5) ? "var(--acc)" : "";
+}, 1);
+V(49, v => {
+  el(v, consoleBox("con", 160, 200, 760, "Python 3.13", [["a", "0.1", "0.1"], ["b", "format(0.1, '.17f')", "'0.10000000000000001'", "#FCA5A5"]], 40));
+  el(v, card("why", 1000, 200, 760, 260, `<div>表示が<span style="color:var(--acc)">気を利かせている</span><br><span style="font-size:34px;color:var(--gray)">元の数に戻せる、一番短い書き方<br>（Python 3.1から）</span></div>`, "font-size:44px"));
+  el(v, src("ds", 160, 560, 1600, "出典: Python ドキュメント「Floating-Point Arithmetic: Issues and Limitations」（2026年12月に確認）"));
+  el(v, card("short", 160, 660, 1600, 220, `<div><span class="mono" style="color:var(--acc)">0.30000000000000004</span> は、一番短く書いてもこれ<br><span style="font-size:36px;color:var(--gray)">「0.3」と書くと、別の目盛りを指してしまう</span></div>`, "font-size:44px"));
+}, (v, t) => {
+  play(v, t, [["con", 49], ["ai", "49@.2"], ["ao", "49@.4", "pop"], ["why", 50, "pop"], ["ds", "50@.5"], ["bi", 51], ["bo", "51@.4", "pop"], ["short", 53, "pop"]]);
+  mark(v, "ao", t > P(49, .75) && t < at(50)); mark(v, "bo", t > P(51, .7) && t < at(52));
+}, 1);
+V(54, v => {
+  el(v, text("q", 160, 170, 1600, "小数は、全部ずれている？", "font-size:56px"));
+  el(v, consoleBox("con", 360, 300, 1200, "JavaScript（Node.js 22）", [["a", "0.5 + 0.25 === 0.75", "true", "#86EFAC"]], 52));
+  el(v, text("no", 160, 620, 1600, "全部ではない。分母が 2・4・8… の数は<span style='color:#2E8B57'>ぴったり</span>", "font-size:48px"));
+  el(v, weightShelf("sh", 640, 740, 3, .8));
+}, (v, t) => play(v, t, [["q", 54, "pop"], ["no", 55], ["sh", "55@.4"], ["con", 56], ["ai", "56@.1"], ["ao", "56@.6", "pop"]]), 1);
+
+// ---------- 3 64ビットと動く小数点 ----------
+V(57, v => {
+  panel3d(v, "bits");
+  el(v, `<div class="p3cap" data-k="title" style="right:72px;top:130px;font-size:48px">0.1 が入っている 64ビット</div>`);
+  el(v, `<div class="p3tag" data-k="t0"><i style="background:#6B7280"></i>符号 1ビット<small>プラスかマイナスか</small></div>`);
+  el(v, `<div class="p3tag" data-k="t1"><i style="background:#2F6FB0"></i>指数 11ビット<small>小数点をいくつずらすか</small></div>`);
+  el(v, `<div class="p3tag" data-k="t2" style="transform:translate(-50%,14px)"><i style="background:#E4572E"></i>仮数 52ビット<small>数字の並び</small></div>`);
+  el(v, `<div class="abs mono" data-k="bitstr" style="left:72px;top:900px;font-size:30px;font-weight:700"><span style="color:#6B7280">0</span> <span style="color:#2F6FB0">01111111011</span> <span style="color:#E4572E">1001100110011001100110011001100110011001100110011010</span></div>`);
+  el(v, `<div class="note abs" data-k="bitn" style="left:72px;top:950px;font-size:26px">（色の濃いブロック＝1、うすいブロック＝0。Python 3.13 で 0.1 のビットを取り出した並び）</div>`);
+}, (v, t) => {
+  use3d(v); const r = G3D.bits.draw(t, T3());
+  q(v, "title").style.opacity = seg(t, L(57), L(57) + .5);
+  [r.s, r.e, r.m].forEach((pos, i) => { tagAt(q(v, "t" + i), pos); q(v, "t" + i).style.opacity = seg(t, at(["59@0", "59@.35", "59@.65"][i]), at(["59@0", "59@.35", "59@.65"][i]) + .4); });
+  show(q(v, "bitstr"), seg(t, at(60), at(60) + .5)); show(q(v, "bitn"), seg(t, P(60, .3), P(60, .6)));
+}, 2);
+V(61, v => {
+  el(v, text("ttl", 160, 150, 1600, "理科で習った書き方", "font-size:48px"));
+  el(v, `<div class="abs mono" data-k="sci" style="left:560px;top:250px;font-size:150px;font-weight:700"><span data-k="m">1.5</span> × 10<sup data-k="e" style="font-size:90px">8</sup></div>`);
+  el(v, tag("tm", 520, 480, "数字の並び ＝ 仮数"));
+  el(v, tag("te", 1100, 480, "小数点をいくつずらすか ＝ 指数", "var(--blue)"));
+  el(v, `<div class="abs mono" data-k="bin" style="left:160px;top:620px;width:1600px;text-align:center;font-size:72px;font-weight:700">1.1001100… × 2<sup style="font-size:46px">−4</sup></div>`);
+  el(v, note("binn", 160, 740, 1600, "浮動小数点数は、同じことを2進数で（0.1 の場合）", "font-size:34px"));
+  el(v, `<div class="abs mono" data-k="mv" style="left:160px;top:830px;width:1600px;text-align:center;font-size:56px;font-weight:700">150000000 ⇔ 1.5 ⇔ 0.0000015</div>`);
+}, (v, t) => {
+  play(v, t, [["ttl", 61], ["sci", "61@.1", "pop"], ["tm", "61@.5", "pop"], ["te", "61@.75", "pop"], ["bin", 62], ["binn", "62@.3"], ["mv", 63, "pop"]]);
+  mark(v, "m", t > P(61, .45) && t < P(61, .7)); mark(v, "e", t > P(61, .7) && t < E(61), BLUE);
+  const d = Math.sin((t - at(63)) * 2.2); q(v, "mv").style.letterSpacing = t > at(63) ? (.04 + .02 * d) + "em" : ".04em";
+}, 2);
+V(65, v => {
+  el(v, card("doc", 160, 170, 1600, 200, `<div>符号1ビット・指数11ビット・仮数52ビット<br><span class="mono" style="font-size:40px">数 ＝（±）<span data-k="one" style="padding:0 6px">1.</span>仮数 × 2<sup>指数</sup></span></div>`, "font-size:44px"));
+  el(v, src("ds", 160, 380, 1600, "出典: MDN「Number」（Number encoding。2026年12月に確認）: 先頭の1を含めて53ビット"));
+  el(v, `<div class="abs" data-k="row" style="left:160px;top:480px;display:flex;gap:6px">${["1", ".", "1", "0", "0", "1", "1", "0", "0", "1", "…"].map((c, i) => `<div data-k="c${i}" style="width:120px;height:120px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:60px;font-weight:700;border:4px solid #1F2937;background:${i === 0 ? "#FDECE7" : i === 1 || i === 10 ? "transparent" : "#fff"};${i === 1 || i === 10 ? "border-color:transparent;" : ""}" class="mono">${c}</div>`).join("")}</div>`);
+  el(v, tag("om", 160, 640, "先頭はいつも 1 → 書かずに省く"));
+  el(v, text("n", 160, 760, 1600, "書くのは52ビット、持っているのは<span style='color:var(--acc)'>53桁</span>ぶん", "font-size:54px"));
+}, (v, t) => {
+  play(v, t, [["doc", 65, "pop"], ["ds", "65@.4"], ["row", 66], ["om", "66@.6", "pop"], ["n", 67, "pop"]], [["doc", "67@.55", 68]]);
+  mark(v, "one", t > P(66, .4));
+  const c0 = q(v, "c0"); c0.style.opacity = t > P(67, .2) ? .3 : 1; c0.style.textDecoration = t > P(67, .2) ? "line-through" : "none";
+}, 2);
+V(69, v => {
+  el(v, text("q", 160, 140, 1600, "分銅のたとえだと、指数は？", "font-size:48px"));
+  el(v, card("brk", 1000, 210, 780, 140, `<div>たとえが<span style="color:var(--acc)">外れる</span>ところ:<br>本物は分銅のセットごと大きさを変えられる</div>`, "font-size:34px;border-color:var(--acc)"));
+  el(v, text("sl", 160, 400, 600, "小さい数を量るとき", "font-size:40px;justify-content:flex-start"));
+  el(v, weightShelf("ss", 160, 470, 6, .55, false));
+  el(v, text("bl", 160, 660, 600, "大きい数を量るとき", "font-size:40px;justify-content:flex-start"));
+  el(v, weightShelf("sb", 160, 730, 6, 1.25, false));
+  el(v, card("cnt", 1180, 470, 600, 150, "数は、どちらも53個", "font-size:44px"));
+  el(v, card("min", 1180, 700, 600, 200, `<div>大きい数では、<br><span style="color:var(--acc)">一番小さい分銅も大きい</span></div>`, "font-size:42px;border-color:var(--acc)"));
+}, (v, t) => {
+  play(v, t, [["q", 69, "pop"], ["brk", 70, "pop"], ["sl", 71], ["ss", "71@.2"], ["bl", "71@.45"], ["sb", "71@.55"], ["cnt", 72], ["min", 73, "pop"]], [["sb5", "73@.4"]]);
+  for (const k of ["ss", "sb"]) for (let i = 0; i < 6; i++) { const e = q(v, k + i); if (e) e.style.transform = `scale(${0.92 + .08 * Math.sin(t * 2 + i)})`; }
+  const last = q(v, "sb5"); if (last) last.firstChild.style.background = t > P(73, .4) ? "#E4572E" : "#C7A76B";
+}, 2);
+// 目盛りが等間隔でない（説明のため、仮数を2ビットにした「おもちゃの浮動小数点数」で描く）
+const TOY = []; for (let e = -2; e <= 3; e++) for (let m = 0; m < 4; m++) TOY.push((1 + m / 4) * Math.pow(2, e));
+const TX = x => 160 + x * 100;
+V(74, v => {
+  el(v, text("ttl", 160, 170, 1600, "目盛りは<span style='color:var(--acc)'>等間隔ではない</span>", "font-size:56px"));
+  svg(v, 1920, 1080, `<line data-k="ax" x1="150" y1="560" x2="1780" y2="560" stroke="#1F2937" stroke-width="6"/>
+    ${TOY.map((x, i) => `<line data-k="tk${i}" x1="${TX(x)}" y1="${520}" x2="${TX(x)}" y2="600" stroke="${x >= 8 ? "var(--acc)" : "#1F2937"}" stroke-width="6"/>`).join("")}
+    ${[0, 2, 4, 8, 16].map(x => `<text data-k="nl${x}" x="${TX(x)}" y="660" text-anchor="middle" font-size="34" font-weight="700" fill="#1F2937">${x}</text>`).join("")}`);
+  el(v, note("toy", 160, 700, 1600, "説明のため、数字の並びを2ビットに減らした図（本物は52ビットで、目盛りはずっと細かい）", "font-size:30px"));
+  el(v, text("lft", 160, 300, 700, "0の近くは細かい", "font-size:44px;color:var(--blue)"));
+  el(v, text("rgt", 1060, 300, 700, "大きい数ほど粗い", "font-size:44px;color:var(--acc)"));
+  el(v, text("q", 160, 820, 1600, "粗くなると、何か困る？", "font-size:46px"));
+}, (v, t) => {
+  play(v, t, [["ttl", 74, "pop"], ["ax", 74], ["toy", "74@.5"], ["lft", "74@.55"], ["rgt", "74@.8"], ["q", 75, "pop"]]);
+  TOY.forEach((x, i) => { q(v, "tk" + i).style.opacity = seg(t, P(74, .1 + i * .02), P(74, .15 + i * .02)); });
+  [0, 2, 4, 8, 16].forEach((x, i) => q(v, "nl" + x).style.opacity = seg(t, P(74, .2 + i * .05), P(74, .3 + i * .05)));
+}, 2);
+V(76, v => {
+  el(v, consoleBox("con", 160, 200, 1000, "JavaScript（Node.js 22）", [["a", "2**53", "9007199254740992"], ["b", "2**53 + 1", "9007199254740992", "#FCA5A5"]], 46));
+  el(v, card("gap", 1220, 200, 540, 260, `<div>目盛りの間隔<br><span style="font-size:110px;color:var(--acc)">2</span></div>`, "font-size:42px"));
+  el(v, text("big", 160, 580, 1600, "2の53乗 ＝ およそ<span style='color:var(--acc)'>9000兆</span>。ここから先は整数も飛び飛び", "font-size:46px"));
+  el(v, card("max", 160, 700, 1600, 200, `<div><span class="mono">Number.MAX_SAFE_INTEGER</span> ＝ <span class="mono" style="color:var(--acc)">9007199254740991</span><br><span style="font-size:32px;color:var(--gray)">ぴったり扱える一番大きな整数（2の53乗−1）。MDN、2026年12月に確認</span></div>`, "font-size:42px"));
+}, (v, t) => play(v, t, [["con", 76], ["ai", "76@.1"], ["ao", "76@.3", "pop"], ["gap", "76@.5", "pop"], ["bi", "76@.7"], ["bo", 77, "pop"], ["big", 78, "pop"], ["max", 79, "pop"]], [["max", 80]]), 2);
+V(81, v => {
+  el(v, text("q", 160, 150, 1600, "弱点があっても、この形が選ばれる理由", "font-size:48px"));
+  el(v, `<div class="abs" data-k="range" style="left:160px;top:270px;width:1600px;height:200px;border-radius:24px;border:4px solid #1F2937;background:linear-gradient(90deg,#E8F0FA,#FDECE7);display:flex;align-items:center;justify-content:space-between;padding:0 50px;font-size:46px;font-weight:700"><span class="mono">0.000…0001</span><span>同じ 64ビット</span><span class="mono" style="color:var(--acc)">約1.8×10<sup>308</sup></span></div>`);
+  el(v, src("ds", 160, 490, 1600, "一番大きい数: Number.MAX_VALUE（MDN、2026年12月に確認）"));
+  el(v, card("why", 160, 600, 1600, 200, `<div>数字の並びは<span style="color:var(--acc)">53ビットのまま</span>、小数点だけを動かす<br>→ 小さい数も、とても大きい数も、同じ形で計算できる</div>`, "font-size:42px"));
+}, (v, t) => play(v, t, [["q", 81, "pop"], ["range", 82], ["ds", "82@.6"], ["why", 83, "pop"]]), 2);
+V(84, v => {
+  el(v, text("q", 160, 150, 1600, "言語が違っても、同じ答えになるわけ", "font-size:48px"));
+  svg(v, 1920, 1080, `<line data-k="ax" x1="200" y1="520" x2="1720" y2="520" stroke="#1F2937" stroke-width="6"/>`);
+  [["y0", 260, "1985年", "IEEE 754 として決まる"], ["y1", 860, "1989年", "規格づくりの中心だった<br>Kahan がチューリング賞"], ["y2", 1460, "2019年", "今の版"]].forEach(([k, x, y, s]) => {
+    el(v, `<div class="abs center" data-k="${k}" style="left:${x - 60}px;top:480px;width:120px;height:80px;border-radius:16px;background:var(--acc);color:#fff;font-size:28px;font-weight:700">${y}</div>`);
+    el(v, text(k + "t", x - 260, 590, 520, s, "font-size:36px"));
+  });
+  el(v, card("bef", 200, 260, 1520, 150, "それより前: 機械によって小数の計算のしかたが違い、機械を変えると答えが変わることがよくあった", "font-size:36px;border-color:var(--gray)"));
+  el(v, src("ds", 200, 760, 1520, "出典: ACM のチューリング賞のページ（Kahan）・IEEE「754-2019」のページ（2026年12月に確認）"));
+  el(v, text("same", 160, 840, 1600, "0.30000000000000004 は、<span style='color:var(--acc)'>決まりどおりの答え</span>", "font-size:50px"));
+}, (v, t) => play(v, t, [["q", 84, "pop"], ["ax", 85], ["y0", "85@.4", "pop"], ["y0t", "85@.5"], ["bef", 86, "pop"], ["y1", "87@.2", "pop"], ["y1t", "87@.3"], ["y2", "87@.55", "pop"], ["y2t", "87@.65"], ["ds", "87@.7"], ["same", 88, "pop"]], [["bef", 86, 88]]), 2);
+
+// ---------- 4 金額、ID、表計算 ----------
+V(89, v => {
+  el(v, card("c0", 160, 280, 500, 300, `<div>金額の計算<br><span style="font-size:80px">¥</span></div>`, "font-size:44px"));
+  el(v, card("c1", 710, 280, 500, 300, `<div>大きなID<br><span class="mono" style="font-size:40px">10765…789</span></div>`, "font-size:44px"));
+  el(v, card("c2", 1260, 280, 500, 300, `<div>表計算<br><span class="mono" style="font-size:40px">=SUM(…)</span></div>`, "font-size:44px"));
+  el(v, text("nb", 160, 660, 500, "新人のうちに、まず出会う", "font-size:36px;color:var(--blue)"));
+}, (v, t) => play(v, t, [["c0", 89], ["c1", "89@.2"], ["c2", "89@.4"], ["nb", "90@.5"]], [["c0", 90]]), 3);
+V(91, v => {
+  el(v, text("ttl", 160, 150, 1600, "90円の商品を3割引き（1円未満は切り捨て）", "font-size:46px"));
+  el(v, note("ex", 160, 230, 1600, "説明のために作った例", "font-size:30px"));
+  el(v, `<div class="abs mono" data-k="hand" style="left:160px;top:320px;width:760px;text-align:center;font-size:72px;font-weight:700">90 × 0.7 ＝ <span style="color:#2E8B57">63</span></div>`);
+  el(v, note("handn", 160, 430, 760, "暗算", "font-size:34px"));
+  el(v, consoleBox("con", 980, 300, 780, "JavaScript（Node.js 22）", [["a", "90 * 0.7", "62.99999999999999"], ["b", "Math.floor(90 * 0.7)", "62", "#FCA5A5"]], 40));
+  el(v, text("diff", 160, 760, 1600, "<span style='color:var(--acc)'>1円</span>ずれる", "font-size:90px"));
+}, (v, t) => play(v, t, [["ttl", 91], ["ex", "91@.5"], ["hand", 92], ["handn", 93], ["con", 94], ["ai", "94@.05"], ["ao", "94@.25", "pop"], ["bi", "94@.5"], ["bo", "94@.75", "pop"], ["diff", 95, "pop"]]), 3);
+V(96, v => {
+  el(v, consoleBox("con", 160, 200, 900, "Python 3.13", [["a", "round(2.675, 2)", "2.67", "#FCA5A5"]], 52));
+  el(v, text("exp", 1120, 230, 640, "2.68 ではない", "font-size:56px;color:var(--acc)"));
+  el(v, card("in", 160, 480, 1600, 160, `<div><span style="font-size:34px;color:var(--gray)">2.675 として入っている数</span><br><span class="mono">2.67499999999999982236…</span></div>`, "font-size:44px"));
+  el(v, src("ds", 160, 660, 1600, "Python ドキュメント（round）:「バグではない。多くの10進数の小数は、float でぴったり表せないため」（2026年12月に確認）"));
+  el(v, text("q", 160, 800, 1600, "じゃあ、お金の計算はどうする？", "font-size:50px;color:var(--blue)"));
+}, (v, t) => play(v, t, [["con", 96], ["ai", "96@.2"], ["ao", "96@.6", "pop"], ["exp", "96@.75", "pop"], ["in", 97, "pop"], ["ds", "97@.6"], ["q", 98, "pop"]]), 3);
+V(99, v => {
+  el(v, text("w1", 160, 160, 1600, "方法① 一番小さい単位の<span style='color:var(--acc)'>整数</span>で持つ", "font-size:50px"));
+  el(v, card("usd", 160, 280, 760, 220, `<div>10ドル<br><span class="mono" style="color:var(--acc)">amount: 1000</span><span style="font-size:32px;color:var(--gray)">（セント）</span></div>`, "font-size:48px"));
+  el(v, card("jpy", 1000, 280, 760, 220, `<div>500円<br><span class="mono" style="color:var(--acc)">amount: 500</span></div>`, "font-size:48px"));
+  el(v, src("ds", 160, 520, 1600, "Stripe「Supported currencies」: 金額は、その通貨の一番小さい単位の整数で渡す（2026年12月に確認）"));
+  el(v, text("int", 160, 640, 1600, "整数なら、9000兆まではぴったり", "font-size:48px;color:#2E8B57"));
+  el(v, text("w2", 160, 760, 1600, "方法② <span style='color:var(--blue)'>10進数のまま</span>計算できる型", "font-size:50px"));
+  el(v, `<div class="abs" data-k="types" style="left:160px;top:860px;width:1600px;display:flex;justify-content:center;gap:40px">${["Decimal（Python）", "DECIMAL", "NUMERIC"].map(s => `<span class="mono" style="font-size:40px;font-weight:700;background:#fff;border:4px solid var(--blue);border-radius:16px;padding:8px 26px">${s}</span>`).join("")}</div>`);
+}, (v, t) => play(v, t, [["w1", 99, "pop"], ["ds", "99@.6"], ["usd", 100], ["jpy", "100@.5"], ["int", 101, "pop"], ["w2", 102, "pop"], ["types", 103]]), 3);
+V(104, v => {
+  el(v, card("pg", 160, 170, 1600, 250, `<div><span style="color:var(--blue)">PostgreSQL</span><br>numeric は「お金など、正確さが必要な量に特に勧める」<br><span style="font-size:34px;color:var(--gray)">浮動小数点の型は「お金など正確さが必要なら numeric を使う」</span></div>`, "font-size:40px"));
+  el(v, card("my", 160, 440, 1600, 150, `<div><span style="color:var(--blue)">MySQL</span>　DECIMAL・NUMERIC は「お金のように正確さを保ちたいときに使う」</div>`, "font-size:38px"));
+  el(v, src("ds", 160, 600, 1600, "各データベースのドキュメントの要約（2026年12月に確認）"));
+  el(v, text("all", 160, 690, 1600, "じゃあ、全部 Decimal にすれば？", "font-size:46px;color:var(--blue)"));
+  el(v, card("slow", 160, 790, 1600, 140, "「numeric の計算は、整数や浮動小数点の型に比べて、とても遅い」（同じドキュメント）", "font-size:38px;border-color:var(--acc)"));
+}, (v, t) => play(v, t, [["pg", 104, "pop"], ["my", "104@.6"], ["ds", "104@.7"], ["all", 105, "pop"], ["slow", 106, "pop"]], [["slow", 107]]), 3);
+V(107, v => {
+  el(v, card("f", 160, 220, 760, 360, `<div>浮動小数点数<br><span style="font-size:36px;color:var(--gray)">大量の計算で速さが大事<br>少しの誤差は問題にならない</span></div>`, "font-size:48px;border-color:var(--blue)"));
+  el(v, card("d", 1000, 220, 760, 360, `<div>整数・10進数の型<br><span style="font-size:36px;color:var(--gray)">お金のように<br>1円もずれてはいけない</span></div>`, "font-size:48px;border-color:var(--acc)"));
+  el(v, text("q", 160, 660, 1600, "何年目かで任される場面", "font-size:44px"));
+  el(v, card("tbl", 160, 740, 1600, 180, `<div>決済・請求の仕組みで、<span style="color:var(--acc)">金額の型</span>を決める側に<br><span style="font-size:32px;color:var(--gray)">テーブルの列の型はあとから変えにくい → 最初に決める</span></div>`, "font-size:42px"));
+}, (v, t) => play(v, t, [["f", 107], ["d", "107@.4"], ["q", 108, "pop"], ["tbl", 109, "pop"]], [["tbl", 110]]), 3);
+V(111, v => {
+  el(v, text("q", 160, 150, 1600, "お金のほかに: 大きな整数のID", "font-size:50px"));
+  el(v, card("sv", 160, 250, 1600, 150, `<div><span style="font-size:32px;color:var(--gray)">サーバーが送ったID</span><br><span class="mono">10765432100123456789</span></div>`, "font-size:54px"));
+  el(v, card("js", 160, 440, 1600, 150, `<div><span style="font-size:32px;color:var(--gray)">JavaScript の数として受け取ると</span><br><span class="mono">107654321001234<span data-k="tl">58000</span></span></div>`, "font-size:54px;border-color:var(--acc)"));
+  el(v, src("ds", 160, 610, 1600, "X の開発者ドキュメント「X IDs」の例（2026年12月に確認）。Node.js 22 でも同じ結果"));
+  el(v, card("str", 160, 700, 780, 200, `<div>IDは<span style="color:#2E8B57">文字列</span>で扱う<br><span style="font-size:30px;color:var(--gray)">X の開発者ドキュメント</span></div>`, "font-size:42px"));
+  el(v, card("big", 980, 700, 780, 200, `<div>文字列で受けるか、<span class="mono" style="color:#2E8B57">BigInt</span><br><span style="font-size:30px;color:var(--gray)">MDN（JSONの大きな整数）</span></div>`, "font-size:42px"));
+}, (v, t) => {
+  play(v, t, [["q", 111, "pop"], ["sv", 112], ["js", "112@.5"], ["ds", 113], ["str", 114, "pop"], ["big", 115, "pop"]], [["js", 113, 114], ["big", "115@.5"], ["str", "115@.5", 116]]);
+  mark(v, "tl", t > P(112, .7));
+}, 3);
+V(117, v => {
+  el(v, text("q", 160, 150, 1600, "表計算でも", "font-size:50px"));
+  // 表計算の画面（特定の製品の見た目ではなく、マス目だけの抽象化）
+  el(v, `<div class="abs" data-k="sheet" style="left:260px;top:250px;width:1400px;border:4px solid #1F2937;border-radius:12px;overflow:hidden;background:#fff">
+    <div class="mono" style="display:flex;background:#F3F4F6;font-size:30px;font-weight:700;border-bottom:3px solid #1F2937"><div style="width:120px;padding:10px 0;text-align:center;border-right:3px solid #1F2937">fx</div><div data-k="fx" style="padding:10px 24px">=(43.1-43.2)+1</div></div>
+    <div style="display:flex;font-size:30px;font-weight:700;color:var(--gray);border-bottom:2px solid #C9CED6"><div style="width:120px"></div>${["A", "B", "C"].map(c => `<div style="width:420px;text-align:center;border-left:2px solid #C9CED6;padding:6px 0">${c}</div>`).join("")}</div>
+    <div style="display:flex;font-size:44px;font-weight:700"><div style="width:120px;text-align:center;color:var(--gray);font-size:30px;padding:20px 0">1</div><div data-k="cell" class="mono" style="width:420px;border:5px solid var(--acc);padding:16px 18px;text-align:right">0.899999999999999</div><div style="width:420px;border-left:2px solid #C9CED6"></div><div style="width:420px;border-left:2px solid #C9CED6"></div></div></div>`);
+  el(v, text("exp", 260, 560, 1400, "0.9 ではなく <span class='mono' style='color:var(--acc)'>0.899999999999999</span>", "font-size:50px"));
+  el(v, src("ds", 260, 650, 1400, "Microsoft のサポート記事「Floating-point arithmetic may give inaccurate results in Excel」の例（2026年12月に確認）: Excel も IEEE 754 に沿って数を持つ"));
+  el(v, card("fix", 260, 770, 1400, 130, `<div>記事の対処: <span class="mono">ROUND</span> 関数で丸めてから比べる</div>`, "font-size:42px;border-color:#2E8B57"));
+}, (v, t) => play(v, t, [["q", 117, "pop"], ["sheet", "117@.3"], ["ds", "117@.6"], ["exp", 118, "pop"], ["fix", 120, "pop"]], [["sheet", 119, 120]]), 3);
+
+// ---------- 5 比べ方・作り方・積み重ね ----------
+V(121, v => {
+  el(v, H1("h", "つまずき① イコールで比べる", 130));
+  el(v, card("s", 160, 260, 500, 300, `<div><span style="color:var(--gray);font-size:32px">症状</span><br>if 文に入らない</div>`, "font-size:44px"));
+  el(v, card("c", 710, 260, 500, 300, `<div><span style="color:var(--gray);font-size:32px">原因</span><br><span class="mono" style="font-size:36px">0.1+0.2 == 0.3</span><br>が false</div>`, "font-size:44px"));
+  el(v, card("f", 1260, 260, 500, 300, `<div><span style="color:var(--gray);font-size:32px">対処</span><br>十分に近いか<br>で比べる</div>`, "font-size:44px;border-color:#2E8B57"));
+  svg(v, 1920, 1080, A("M 670 410 L 700 410", "a1") + A("M 1220 410 L 1250 410", "a2"));
+  el(v, consoleBox("con", 160, 640, 1000, "Python 3.13", [["a", "math.isclose(0.1 + 0.2, 0.3)", "True", "#86EFAC"]], 40));
+  el(v, note("tol", 1200, 680, 560, "既定では、約9桁が同じなら<br>近いとみなす（Python ドキュメント）", "font-size:30px"));
+}, (v, t) => {
+  play(v, t, [["h", 121], ["s", 122], ["c", "122@.4"], ["f", 123, "pop"], ["con", 124], ["ai", "124@.2"], ["ao", "124@.5", "pop"], ["tol", "124@.6"]]);
+  q(v, "a1").style.opacity = seg(t, P(122, .35), P(122, .5)); q(v, "a2").style.opacity = seg(t, at(123), at(123) + .3);
+}, 4);
+V(125, v => {
+  el(v, CODE("code", 160, 180, `function equal(x, y) {
+  return Math.abs(x - y) &lt; <span data-k="eps">Number.EPSILON</span>;
+}
+equal(0.2 + 0.1, 0.3)        <span data-k="ok" style="color:#86EFAC">// true</span>
+1000.1 + 1000.2              <span data-k="v" style="color:#FDE68A">// 2000.3000000000002</span>
+equal(1000.1 + 1000.2, 2000.3) <span data-k="ng" style="color:#FCA5A5">// false</span>`, "font-size:38px"));
+  el(v, src("ds", 160, 560, 1600, "MDN「Number.EPSILON」の例（2026年12月に確認）"));
+  el(v, card("one", 160, 640, 760, 150, "1くらいの数なら、これで足りる", "font-size:40px;border-color:#2E8B57"));
+  el(v, card("big", 1000, 640, 760, 150, "1000くらいの数では、誤差のほうが大きい", "font-size:38px;border-color:var(--acc)"));
+  el(v, text("rule", 160, 840, 1600, "どこまで近ければ同じか ＝ <span style='color:var(--acc)'>扱う数の大きさで決める</span>", "font-size:46px"));
+}, (v, t) => {
+  play(v, t, [["code", 125, "pop"], ["one", 126], ["ds", "126@.2"], ["big", 127, "pop"], ["rule", 128, "pop"]]);
+  mark(v, "eps", t > P(125, .4) && t < at(126)); mark(v, "ok", t > at(126) && t < at(127), "#2E8B57"); mark(v, "ng", t > P(127, .3));
+}, 4);
+V(129, v => {
+  el(v, H1("h", "つまずき② float から Decimal を作る", 130));
+  el(v, CODE("bad", 160, 250, `<span data-k="b1">Decimal(0.1)</span>
+→ Decimal('0.1000000000000000055511151231257827021181583404541015625')`, "font-size:30px;border:5px solid transparent"));
+  el(v, CODE("good", 160, 470, `<span data-k="g1">Decimal('0.1')</span>
+→ Decimal('0.1')`, "font-size:40px"));
+  el(v, tag("bq", 160, 410, "引用符なし: 先に float の 0.1 ができて、ずれごと写る"));
+  el(v, tag("gq", 160, 650, "文字列から作る: ぴったり 0.1", OK));
+  el(v, src("ds", 160, 740, 1600, "Python ドキュメント（decimal）:「Decimal.from_float(0.1) は Decimal('0.1') と同じではない」（2026年12月に確認）"));
+  el(v, card("safe", 1180, 820, 580, 120, "これで安心……？", "font-size:40px;border-color:var(--gray)"));
+}, (v, t) => {
+  play(v, t, [["safe", 129, "pop"], ["h", 130], ["bad", "130@.5", "pop"], ["bq", 132, "pop"], ["good", 134, "pop"], ["gq", "134@.4", "pop"], ["ds", 135]]);
+  q(v, "bad").style.borderColor = t > at(132) ? "var(--acc)" : "transparent"; mark(v, "b1", (t > P(130, .6) && t < at(132)) || t > P(132, .5) && t < at(133)); mark(v, "g1", t > P(134, .2), "#2E8B57");
+  q(v, "safe").style.opacity = 1 - seg(t, at(130), at(130) + .4);
+}, 4);
+V(136, v => {
+  el(v, H1("h", "つまずき③ ずれが、たまっていく", 130));
+  el(v, `<div class="abs mono" data-k="sum" style="left:160px;top:240px;width:1600px;text-align:center;font-size:44px;font-weight:700">0.1 を <span data-k="n">0</span> 回足すと <span data-k="val" style="color:var(--acc)">0</span></div>`);
+  el(v, `<div class="abs" data-k="bar" style="left:260px;top:360px;width:1400px;height:70px;border:4px solid #1F2937;border-radius:12px;overflow:hidden;background:#fff"><div data-k="fill" style="height:100%;width:0;background:#FDE68A"></div></div>`);
+  el(v, note("one", 1500, 440, 200, "1", "font-size:36px"));
+  el(v, text("res", 160, 520, 1600, "1 とイコールにならない（Python 3.13・Node.js 22 で実行）", "font-size:40px"));
+  el(v, card("small", 160, 640, 760, 190, `<div>1回のずれ<br><span style="font-size:34px;color:var(--gray)">2の53乗分の1くらい（Python ドキュメント）</span></div>`, "font-size:44px"));
+  el(v, card("grow", 1000, 640, 760, 190, `<div>大きな数をかける・<br>何度も繰り返すと<span style="color:var(--acc)">育つ</span></div>`, "font-size:44px;border-color:var(--acc)"));
+}, (v, t) => {
+  play(v, t, [["h", 136], ["sum", 137], ["bar", 137], ["one", 137], ["res", 138, "pop"], ["small", 139], ["grow", "139@.5", "pop"]]);
+  const n = Math.round(10 * seg(t, P(137, .3), P(137, .95)));
+  q(v, "n").textContent = n;
+  let s = 0; for (let i = 0; i < n; i++) s += 0.1;
+  q(v, "val").textContent = n === 0 ? "0" : String(s);
+  q(v, "fill").style.width = (s * 100) + "%";
+}, 4);
+// 米国会計検査院の報告書の表（動かした時間とずれ）。事故の場面の絵は描かず、表と数字だけで伝える
+V(140, v => {
+  el(v, text("lead", 160, 60, 1600, "小さなずれが育った例", "font-size:40px;color:var(--blue)"));
+  el(v, text("q", 160, 140, 1600, "1991年2月25日 サウジアラビア・ダーラン", "font-size:46px"));
+  el(v, src("ds", 160, 210, 1600, "出典: 米国会計検査院（GAO）の報告書 IMTEC-92-26（1992年2月）"));
+  el(v, card("how", 160, 280, 1600, 150, `<div>時計は<span style="color:var(--acc)">0.1秒</span>ずつ数え、その数を<span style="color:var(--blue)">24ビット</span>の入れ物で小数に直していた</div>`, "font-size:40px"));
+  const rows = [["8時間", .0275, "0.0275秒"], ["48時間", .1648, "0.1648秒"], ["72時間", .2472, "0.2472秒"], ["100時間", .3433, "0.3433秒（約687m）"]];
+  rows.forEach(([h, s, lab], i) => {
+    el(v, text("h" + i, 160, 480 + i * 100, 260, h, "font-size:38px;justify-content:flex-end"));
+    el(v, `<div class="abs" data-k="b${i}" style="left:450px;top:${488 + i * 100}px;height:60px;width:${s * 2600}px;background:${i === 3 ? "var(--acc)" : "#C9CED6"};border:3px solid #1F2937;border-radius:8px;transform-origin:0 50%"></div>`);
+    el(v, text("l" + i, 470 + s * 2600, 480 + i * 100, 520, lab, "font-size:34px;justify-content:flex-start"));
+  });
+  el(v, note("lg", 160, 880, 1600, "動かし続けた時間ごとの、時刻のずれ（報告書の表。かっこ内は、追いかける範囲のずれ）", "font-size:28px"));
+}, (v, t) => {
+  play(v, t, [["lead", 140, "pop"], ["q", 141], ["ds", "141@.3"], ["how", 142, "pop"], ["lg", 144]], [["how", 143, 144]]);
+  for (let i = 0; i < 4; i++) { const k = seg(t, P(144, .1 + i * .2), P(144, .25 + i * .2)); const b = q(v, "b" + i); b.style.opacity = k; b.style.transform = `scaleX(${k})`; q(v, "h" + i).style.opacity = k; q(v, "l" + i).style.opacity = k; }
+  q(v, "b3").style.boxShadow = t > at(145) ? "0 0 0 10px var(--acc-t)" : "none";
+}, 4);
+V(146, v => {
+  el(v, card("res", 260, 220, 1400, 200, `<div>飛んでくるミサイルを探す範囲がずれ、迎え撃てなかった<br><span style="font-size:36px;color:var(--gray)">兵舎に落ち、28人が亡くなった</span></div>`, "font-size:42px;border-color:var(--gray)"));
+  el(v, card("fix", 260, 470, 1400, 130, "直したソフトウェアが届いたのは、翌日（2月26日）", "font-size:40px"));
+  el(v, src("ds", 260, 620, 1400, "出典: 米国会計検査院（GAO）IMTEC-92-26"));
+  el(v, card("fsum", 260, 720, 1400, 200, `<div>足し算を重ねる計算には、<span class="mono" style="color:#2E8B57">math.fsum</span><br><span style="font-size:32px;color:var(--gray)">足すたびに失った桁を追いかけ、丸めを1回だけにする（Python ドキュメント）</span></div>`, "font-size:42px;border-color:#2E8B57"));
+}, (v, t) => play(v, t, [["res", 146, "pop"], ["fix", 148], ["ds", "148@.3"], ["fsum", 149, "pop"]], [["res", "146@.5", 148]]), 4);
+
+// ---------- 6 近い数どうしの足し算 ----------
+V(150, v => {
+  el(v, consoleBox("con", 360, 150, 1200, "開発者ツール（コンソール）", [["a", "0.1 + 0.2", "0.30000000000000004"]], 52));
+  el(v, `<div class="abs" data-k="r1" style="left:160px;top:470px;width:1600px;display:flex;justify-content:center;gap:30px">${[["0.1", "少し上"], ["0.2", "少し上"]].map(([a, b]) => `<span style="font-size:44px;font-weight:700;background:#fff;border:4px solid #1F2937;border-radius:16px;padding:10px 28px"><span class="mono">${a}</span> <span style="color:var(--acc);font-size:34px">${b}</span></span>`).join("")}</div>`);
+  el(v, text("r2", 160, 600, 1600, "足した答え → 0.3 の目盛りではなく、<span style='color:var(--acc)'>1つ上の目盛り</span>", "font-size:46px"));
+  el(v, text("r3", 160, 720, 1600, "計算を間違えたのではなく、<span style='color:var(--blue)'>最初から近い数どうし</span>で計算していた", "font-size:44px"));
+}, (v, t) => play(v, t, [["con", 150], ["ai", 150], ["ao", "150@.1", "pop"], ["r1", "150@.4"], ["r2", 152, "pop"], ["r3", 154, "pop"]], [["con", "150@.75", "151@0"], ["con", 153, 154]]), 5);
+V(155, v => {
+  el(v, text("ttl", 160, 150, 1600, "今日の要点", "font-size:56px"));
+  [["① 小数は、2進数の一番近い数で入っている", "（0.5 や 0.25 はぴったり）"], ["② イコールで比べず、近さで比べる", "（どこまで近いかは、数の大きさで決める）"], ["③ お金は、整数か10進数の型で持つ", "（Decimal は文字列から作る）"]].forEach(([a, b], i) =>
+    el(v, card("p" + i, 200, 260 + i * 190, 1520, 160, `<div>${a}<br><span style="font-size:32px;color:var(--gray)">${b}</span></div>`, "font-size:44px;justify-content:flex-start;padding-left:60px;text-align:left")));
+  el(v, weightShelf("sh", 640, 860, 5, .5, false));
+}, (v, t) => play(v, t, [["ttl", 155], ["p0", "155@.2"], ["p1", "155@.45"], ["p2", "155@.7"], ["sh", 156, "pop"]]), 5);
+
+// ---------- 初期化 ----------
+function init(data) {
+  D = data;
+  const root = document.getElementById("views");
+  VIEWS.sort((a, b) => a.from - b.from);
+  VIEWS.forEach((w, i) => { w.el = el(root, `<div class="view"></div>`); w.build(w.el); w.next = VIEWS[i + 1] ? VIEWS[i + 1].from : null; });
+  // .center（横並びのflex）の直下に<br>があると、行が横に並んでしまう。中身を1つのdivに包んで普通の改行にする
+  document.querySelectorAll("#views .center").forEach(e => {
+    if ([...e.childNodes].some(n => n.nodeName === "BR")) { const w = document.createElement("div"); while (e.firstChild) w.appendChild(e.firstChild); e.appendChild(w); }
+  });
+  return VIEWS.length;
+}
+
+// ---------- 2Dの場面を画面いっぱいに広げる ----------
+// 字幕を出さないので、ヘッダーの下〜画面の下端まで使える。場面ごとに「実際に見えている中身の範囲」を測り、
+// その範囲が FIT の枠に収まる最大の倍率で拡大して、枠の中央に置く（場面ごとに座標を手で直さなくて済む）
+const FIT = { x0: 72, x1: 1848, y0: 116, y1: 1036, max: 1.45 };
+function visibleOpacity(e, root) { let o = 1; for (let n = e; n && n !== root; n = n.parentNode) { if (n.nodeType !== 1) continue; const cs = getComputedStyle(n); if (cs.display === "none" || cs.visibility === "hidden") return 0; o *= +cs.opacity; } return o; }
+function visibleBox(v) {
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  const add = (r, m = 0) => { if (r.width < 1 && r.height < 1) return; b.x0 = Math.min(b.x0, r.left - m); b.y0 = Math.min(b.y0, r.top - m); b.x1 = Math.max(b.x1, r.right + m); b.y1 = Math.max(b.y1, r.bottom + m); };
+  // SVGの図形（線の太さは含まれないので少し余白を足す）
+  v.querySelectorAll("path,circle,ellipse,rect,line,polyline,polygon,text,image").forEach(e => { if (visibleOpacity(e, v) > .05) add(e.getBoundingClientRect(), 8); });
+  // HTMLの文字（要素の箱ではなく、文字そのものの範囲）
+  const w = document.createTreeWalker(v, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode());) { if (!n.textContent.trim() || n.parentNode.closest("svg")) continue; if (visibleOpacity(n.parentNode, v) <= .05) continue; const r = document.createRange(); r.selectNodeContents(n); [...r.getClientRects()].forEach(x => add(x)); }
+  // 枠線や背景のあるHTMLの箱（カードなど）
+  v.querySelectorAll("*").forEach(e => { if (e.closest("svg")) return; const cs = getComputedStyle(e); const deco = parseFloat(cs.borderTopWidth) > 0 || (cs.backgroundColor !== "rgba(0, 0, 0, 0)" && cs.backgroundColor !== "transparent") || cs.backgroundImage !== "none"; if (deco && visibleOpacity(e, v) > .05) add(e.getBoundingClientRect(), parseFloat(cs.boxShadow.match(/(\d+)px\s+[^,]*$/)?.[1] || 0)); });
+  return b;
+}
+function fitView(w) {
+  if (w.fit !== undefined) return;
+  w.fit = null;
+  if (w.el.querySelector(".panel3d")) return;          // 3Dはパネル自体が全面なので拡大しない
+  const v = w.el, s = w.from === 0 ? 0 : L(w.from), n = w.next === null ? E(D.E.length - 1) + 1.5 : L(w.next);
+  v.style.transform = ""; v.style.display = "block";
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (let k = 0; k <= 16; k++) { const t = lerp(s + .35, n - .05, k / 16); w.draw(v, t); const x = visibleBox(v); b.x0 = Math.min(b.x0, x.x0); b.y0 = Math.min(b.y0, x.y0); b.x1 = Math.max(b.x1, x.x1); b.y1 = Math.max(b.y1, x.y1); }
+  if (!isFinite(b.x0)) return;
+  const k = Math.min((FIT.x1 - FIT.x0) / (b.x1 - b.x0), (FIT.y1 - FIT.y0) / (b.y1 - b.y0), FIT.max);
+  const tx = (FIT.x0 + FIT.x1) / 2 - k * (b.x0 + b.x1) / 2, ty = (FIT.y0 + FIT.y1) / 2 - k * (b.y0 + b.y1) / 2;
+  w.fit = { k, tx, ty, box: b };
+  v.style.transformOrigin = "0 0"; v.style.transform = `translate(${tx}px, ${ty}px) scale(${k})`;
+}
+
+// 時刻 t に話している（または直前に話した）セリフの番号
+function lastLineBefore(t) { let idx = -1; D.L.forEach((s, i) => { if (s <= t + 1e-6) idx = i; }); return idx; }
+
+// ---------- 1コマ描く ----------
+function setT(t) {
+  let crumb = -1, dark = false;
+  for (const w of VIEWS) {
+    const s = w.from === 0 ? -1 : L(w.from), n = w.next === null ? Infinity : L(w.next);
+    const fadeIn = w.from === 0 ? seg(t, 0, .6) : seg(t, s - .05, s + .3);
+    const fadeOut = n === Infinity ? 0 : seg(t, n - .05, n + .3);   // 最後の画面は消さない（Infinity-Infinity=NaN になるのを避ける）
+    const op = fadeIn * (1 - fadeOut);
+    const on = op > 0.001;
+    if (on) fitView(w);
+    w.el.style.opacity = op; w.el.style.display = on ? "block" : "none";
+    if (on) w.draw(w.el, t);
+    if (t >= s && t < n) { crumb = w.crumb; dark = !!w.el.querySelector(".panel3d.dark"); }
+  }
+  document.body.classList.toggle("dark", dark);
+  const cr = document.getElementById("crumb");
+  cr.style.opacity = crumb >= 0 ? 1 : 0;
+  [...cr.children].forEach((s, i) => s.classList.toggle("on", i === crumb));
+
+  // 字幕（#sub は display:none で出していない。出したくなったら CSS の display:none を外す）
+  const i = lastLineBefore(t), sub = document.getElementById("sub");
+  if (i < 0 || t > D.E[D.E.length - 1] + .6) { sub.style.opacity = 0; return; }
+  sub.style.opacity = 1;
+  const who = D.who[i], color = SPEAKER_COLOR[who] || "var(--gray)";
+  sub.querySelector(".name").textContent = D.names[who] || who;
+  sub.querySelector(".name").style.background = color;
+  sub.style.borderColor = color;
+  sub.querySelector(".text").textContent = D.texts[i];
+}
+</script>
+</body>
+</html>
