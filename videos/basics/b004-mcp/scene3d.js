@@ -13,7 +13,7 @@ const seg = (t, a, b) => ease((t - a) / (b - a));
 const pulse = (t, at, w = .5) => Math.max(0, 1 - Math.abs(t - at) / w);
 
 const court = (() => {
-  const S = isoStage({ center: [.6, .9, -.4], halfWidth: 9.4 });
+  const S = isoStage({ center: [-.1, .9, -1.9], halfWidth: 9.4 });
   S.scene.add(new THREE.AmbientLight('#ffffff', 1.0));
   const XH = new THREE.Vector3(-5.6, 0, .6);
   const XS = [new THREE.Vector3(1.6, 0, 3.8), new THREE.Vector3(4.2, 0, .8), new THREE.Vector3(1.2, 0, -5.2)];

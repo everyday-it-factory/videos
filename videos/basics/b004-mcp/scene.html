@@ -306,11 +306,11 @@ V(31, v => {
   el(v, note("mis", 1000, 900, 760, "よくある勘違い: クライアント＝アプリそのもの", "font-size:30px;color:var(--acc)"));
 }, (v, t) => play(v, t, [["h", 31], ["s", "31@.1"], ["ds", "31@.2"], ["h", 32], ["c", 33], ["mis", "33@.6", "pop"]], [["s", "31@.1", 32], ["h", 32, 33], ["c", 34]]), 1);
 V(35, v => {
-  svg(v, 1920, 1080, SHOPS.slice(0, 3).map(([n, c], i) => shop("sh" + i, 160 + i * 580, 180, n, c)).join("")
-    + [0, 1, 2].map(i => mini("p" + i, 310 + i * 580, 590, ["#FDECE7", "#FDF3DC", "#E8F0FA"][i])).join("")
-    + `<g data-k="tb"><rect x="760" y="860" width="400" height="40" rx="10" fill="#FDE68A" stroke="#1F2937" stroke-width="4"/></g>` + mini("dc", 960, 740, "#FBE7F6"));
-  [0, 1, 2].forEach(i => el(v, tag("t" + i, 250 + i * 580, 720, "係" + (i + 1), "var(--blue)")));
-  el(v, text("say", 1200, 760, 620, "自分の店とだけ話す", "font-size:44px;color:var(--blue)"));
+  svg(v, 1920, 1080, SHOPS.slice(0, 3).map(([n, c], i) => shop("sh" + i, 160 + i * 580, 150, n, c)).join("")
+    + [0, 1, 2].map(i => mini("p" + i, 310 + i * 580, 540, ["#FDECE7", "#FDF3DC", "#E8F0FA"][i])).join("")
+    + `<g data-k="tb"><rect x="760" y="985" width="400" height="40" rx="10" fill="#FDE68A" stroke="#1F2937" stroke-width="4"/></g>` + mini("dc", 960, 790, "#FBE7F6"));
+  [0, 1, 2].forEach(i => el(v, tag("t" + i, 250 + i * 580, 650, "係" + (i + 1), "var(--blue)")));
+  el(v, text("say", 1300, 860, 560, "自分の店とだけ話す", "font-size:44px;color:var(--blue)"));
 }, (v, t) => play(v, t, [["sh0", 35], ["sh1", 35], ["sh2", 35], ["tb", "35@.2"], ["dc", "35@.2"], ["p0", "35@.4"], ["p1", "35@.55"], ["p2", "35@.7"], ["t0", 36], ["t1", "36@.15"], ["t2", "36@.3"], ["say", "36@.6", "pop"]]), 1);
 // 3Dの見せ場: アプリ（ホスト）から3本の線。係ごとに、自分のサーバーへメニュー（一覧）を聞きに行く
 V(37, v => {
