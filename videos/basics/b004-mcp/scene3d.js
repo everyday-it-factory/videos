@@ -1,44 +1,48 @@
-// 3D場面（three.js）の見本。作り方の決まりは docs/3d-scenes.md
+// 動画b004 MCPとは？ の3D場面（three.js）。作り方の決まりは docs/3d-scenes.md
 //
-// - 見た目は「明るい背景の立体」。部品は共通の部品 tools/scene-parts/parts3d.js を使う（形の辞書: サーバー = ラック、
-//   データベース = 円柱、キャッシュ = メモリと稲妻、利用者の端末 = ノートPC など）。回ごとに部品を作り直さない
-// - 場面ごとに自分の <canvas> を持ち、window.G3D = { demo, ..., ready: true } として出す
-// - scene.html の画面（VIEWS）が canvas をパネル（.panel3d）に入れ、setT から G3D.<場面>.draw(t, ctx) を呼ぶ
-//   ctx = { L, E, P }（セリフの開始・終了・途中の時刻）。動きはすべて t から計算する（毎回同じ絵になる）
-// - 文字は3Dの中に描かず、scene.html 側のHTMLで重ねる。3Dの点の画面上の位置は toPanel() で求めて返す
-// - 見本の demo: 端末 → サーバー → データベースと、依頼の粒（オレンジ）が流れ、届いた部品が目立つ
+// court: AIのアプリ（MCPホスト、ノートPC）から3本の線が伸び、3つのMCPサーバーにつながる（第2章、セリフ37〜39）
+//   手前の2つは同じパソコンの中（手元）、奥の1つはネットの向こう（雲の向こう）。
+//   線の付け根には「係1〜3」（MCPクライアント。サーバー1つにつき1つ）の札を scene.html が重ねる。
+//   動き: 係ごとに、自分のサーバーへ「メニューをください」（オレンジの粒）→ メニューが返る（青の粒）を、1本ずつ順に
 import * as THREE from 'three';
-import { W, H, ACC, isoStage, part, wire, packet } from '../../../tools/scene-parts/parts3d.js';
+import { W, H, ACC, BLUE, isoStage, part, wire, packet } from '../../../tools/scene-parts/parts3d.js';
 
-// ---------- 小道具 ----------
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const ease = x => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
 const seg = (t, a, b) => ease((t - a) / (b - a));
-const pulse = (t, at, w = .5) => Math.max(0, 1 - Math.abs(t - at) / w);   // at 秒の前後 w 秒だけ 0→1→0
+const pulse = (t, at, w = .5) => Math.max(0, 1 - Math.abs(t - at) / w);
 
-// =====================================================================
-// demo: 端末 → サーバー → データベースへ、依頼の粒が流れる（セリフ3の開始から動き出す）
-// =====================================================================
-const demo = (() => {
-  // 構成図と同じく左から右へ並べる。center はカメラが見る点（部品の並びの中央）、halfWidth は画面の半分の幅
-  const S = isoStage({ center: [0, .8, 0], halfWidth: 8 });
-  const X = { dev: new THREE.Vector3(-5, 0, 0), srv: new THREE.Vector3(0, 0, 0), db: new THREE.Vector3(5, 0, 0) };
-  const P = { dev: part('device'), srv: part('server'), db: part('db') };
-  for (const k in P) { P[k].g.position.copy(X[k]); S.scene.add(P[k].g); }
-  const w1 = wire(S.scene, X.dev, X.srv), w2 = wire(S.scene, X.srv, X.db);
-  const dot = packet(S.scene, ACC);
+const court = (() => {
+  const S = isoStage({ center: [.6, .9, -.4], halfWidth: 9.4 });
+  S.scene.add(new THREE.AmbientLight('#ffffff', 1.0));
+  const XH = new THREE.Vector3(-5.6, 0, .6);
+  const XS = [new THREE.Vector3(2.4, 0, 3.6), new THREE.Vector3(3.2, 0, -.6), new THREE.Vector3(6.6, 0, -5.4)];
+  const host = part('device'); host.g.position.copy(XH); S.scene.add(host.g);
+  const srv = XS.map(p => { const s = part('server'); s.g.position.copy(p); S.scene.add(s.g); return s; });
+  const cloud = part('ext'); cloud.g.position.set(1.6, 0, -3.2); cloud.g.scale.setScalar(.8); S.scene.add(cloud.g);
+  const ws = XS.map(p => wire(S.scene, XH, p, { gap: 1.3 }));
+  const dotA = packet(S.scene, ACC), dotB = packet(S.scene, BLUE);
 
-  function draw(t, { L }) {
-    const a = L(3) + .3, m = a + 1.6, b = m + 1.6;   // 端末を出る → サーバーに届く → データベースに届く
-    const at = tt => tt < m ? w1.at(seg(tt, a, m)) : w2.at(seg(tt, m + .2, b));
-    dot.place(i => at(t - i * .07).setY(.75), t > a - .05 && t < b + .3);
-    w1.set(t > a && t < m + .1 ? ACC : null); w2.set(t > m + .1 && t < b + .1 ? ACC : null);   // いま粒が通る線に色を付ける
-    P.srv.flash(pulse(t, m + .15, .6)); P.db.flash(pulse(t, b + .15, .6));
+  function draw(t, { L, E, P }) {
+    const t0 = L(37) + .6, step = Math.max(2.4, (E(38) - t0) / 3);
+    let aOn = false, bOn = false, posA = null, posB = null, lit = [-1, -1];
+    ws.forEach(w => w.set(null));
+    for (let i = 0; i < 3; i++) {
+      const a = t0 + i * step, m = a + step * .45, b = a + step * .9;
+      if (t >= a && t < m) { const k = seg(t, a, m); posA = j => ws[i].at(seg(t - j * .07, a, m)).setY(.75); aOn = true; ws[i].set(ACC); }
+      else if (t >= m && t < b) { posB = j => ws[i].at(1 - seg(t - j * .07, m, b)).setY(.75); bOn = true; ws[i].set(BLUE); }
+      srv[i].flash(pulse(t, m, .4));
+    }
+    dotA.place(posA || (() => XH.clone()), aOn); dotB.place(posB || (() => XH.clone()), bOn);
+    // セリフ39: 手元の2つ → ネットの向こうの1つ、の順に光らせる
+    const mid = P(39, .55);
+    if (t > L(39) && t < mid) { srv[0].flash(.7); srv[1].flash(.7); } else if (t > mid) srv[2].flash(.7);
+    host.flash(pulse(t, t0 - .2, .5));
     S.render();
-    const lab = k => S.toPanel(X[k].clone().setY(P[k].top));
-    return { dev: lab('dev'), srv: lab('srv'), db: lab('db') };
+    const lab = (p, top) => S.toPanel(p.clone().setY(top));
+    return { h: lab(XH, host.top), s: XS.map((p, i) => lab(p, srv[i].top)), c: ws.map(w => S.toPanel(w.at(.18).setY(.9))) };
   }
   return { canvas: S.canvas, draw };
 })();
 
-window.G3D = { W, H, demo, ready: true };
+window.G3D = { W, H, court, ready: true };
