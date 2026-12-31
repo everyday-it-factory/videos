@@ -12,10 +12,10 @@ const ease = x => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-
 const seg = (t, a, b) => ease((t - a) / (b - a));
 
 // 点の位置（例として作ったもの）。y は床からの高さ
-const PTS = [[-4.2, 1.2, 2.4], [-1.2, 2.0, 2.6], [-3.4, 3.6, -1.6], [-.4, 4.4, -1.4]];   // 男・女・王・女王
+const PTS = [[-4.2, 1.0, 2.4], [-1.2, 1.6, 2.6], [-3.4, 2.8, -1.6], [-.4, 3.4, -1.4]];   // 男・女・王・女王
 
 const analogy = (() => {
-  const S = isoStage({ center: [-1.8, 2.6, .4], halfWidth: 8.4 });
+  const S = isoStage({ center: [-1.8, 2.9, .4], halfWidth: 8.4 });
   S.scene.add(new THREE.AmbientLight('#ffffff', 1.0));
   const cols = [tone(BLUE, .55), tone(BLUE, .55), new THREE.Color(ACC), new THREE.Color(ACC)];
   const balls = PTS.map((p, i) => {

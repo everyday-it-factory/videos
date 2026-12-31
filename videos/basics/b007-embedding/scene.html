@@ -174,9 +174,9 @@ const helpBox = (k, x, y, w) => `<div class="card" data-k="${k}" style="left:${x
   <div data-k="${k}r2" style="border:3px solid var(--line);border-radius:14px;padding:12px 22px;font-size:36px;color:var(--gray)">3. 経費の申請方法</div></div>`;
 // スーパーの売り場（上から見た図）。棚は data-k=k+名前
 const SHELF = [["shoyu", "醤油", 0, 0], ["miso", "味噌", 0, 1], ["mirin", "みりん", 1, 0], ["kome", "米", 1, 1], ["sen", "洗剤", 4, 0], ["tp", "ティッシュ", 4, 1]];
-const store = (k, x, y, extra = "") => `<div class="abs" data-k="${k}" style="left:${x}px;top:${y}px;width:1300px;height:560px;background:#fff;border:6px solid #1F2937;border-radius:20px">
-  ${[0, 1, 2, 3, 4].map(i => `<div style="position:absolute;left:${40 + i * 250}px;top:30px;width:120px;height:500px;background:#F3F4F6;border-radius:12px"></div><div style="position:absolute;left:${40 + i * 250}px;top:534px;width:120px;text-align:center;font-size:26px;font-weight:700;color:var(--gray)">通路${i + 1}</div>`).join("")}
-  ${SHELF.map(([s, n, a, b]) => `<div data-k="${k}${s}" style="position:absolute;left:${30 + a * 250}px;top:${60 + b * 230}px;width:140px;height:180px;background:#FFFBEA;border:4px solid #1F2937;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:${n.length > 3 ? 28 : 36}px;font-weight:700">${n}</div>`).join("")}
+const store = (k, x, y, extra = "") => `<div class="abs" data-k="${k}" style="left:${x}px;top:${y}px;width:1300px;height:610px;background:#fff;border:6px solid #1F2937;border-radius:20px">
+  ${[0, 1, 2, 3, 4].map(i => `<div style="position:absolute;left:${40 + i * 250}px;top:30px;width:120px;height:500px;background:#F3F4F6;border-radius:12px"></div><div style="position:absolute;left:${40 + i * 250}px;top:546px;width:120px;text-align:center;font-size:26px;font-weight:700;color:var(--gray)">通路${i + 1}</div>`).join("")}
+  ${SHELF.map(([s, n, a, b]) => `<div data-k="${k}${s}" style="position:absolute;left:${30 + a * 250}px;top:${60 + b * 230}px;width:140px;height:180px;background:#FFFBEA;border:4px solid #1F2937;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:${n.length > 3 ? 24 : 36}px;font-weight:700">${n}</div>`).join("")}
   ${extra}</div>`;
 // 2つの数の平面（原点から矢印）。vec = [[data-k, x, y, 色, 名前]]
 const plane = (k, cx, cy, s, vecs) => `<g data-k="${k}"><line x1="${cx - 40}" y1="${cy}" x2="${cx + s + 60}" y2="${cy}" stroke="#9CA3AF" stroke-width="4"/><line x1="${cx}" y1="${cy + 40}" x2="${cx}" y2="${cy - s - 60}" stroke="#9CA3AF" stroke-width="4"/>
@@ -258,7 +258,7 @@ V(28, v => {
   el(v, quote("d", 160, 220, 1600, "Anthropicのドキュメント（Embeddings）より、2026年12月に確認", `Anthropicは${ACCS("自分の埋め込みモデルを提供していない")}。例として Voyage AI のモデルで説明している`, 40));
   el(v, PARTS2D.partCard("model", "w", 160, 500, { name: "文章を書くモデル", sub: "次の言葉を当てる", w: 720, h: 260 }));
   el(v, PARTS2D.partCard("model", "e", 1040, 500, { name: "埋め込みモデル", sub: "文章に住所を付ける", w: 720, h: 260 }));
-  el(v, text("len", 160, 820, 1600, `入れられる長さにも上限: voyage-4 は ${ACCS("3万2000")}、text-embedding-3-small は ${ACCS("8192")} トークン`, "font-size:38px"));
+  el(v, text("len", 160, 820, 1600, `入れられる長さにも上限（例: ${ACCS("3万2000")} トークン、${ACCS("8192")} トークン）`, "font-size:38px"));
 }, (v, t) => play(v, t, [["q", 28, "pop"], ["d", 29], ["w", 31], ["e", "31@.5"], ["len", 32, "pop"]], [["e", "31@.5", 32]]), 1);
 
 // ---------- 3 近さは、向きのそろい具合で測る ----------
@@ -392,7 +392,7 @@ V(80, v => {
 // ---------- 7 数字の並びにして、向きで比べる ----------
 V(84, v => {
   el(v, helpBox("h", 160, 200, 860));
-  svg(v, 1920, 1080, plane("pl", 1140, 700, 420, [["vq", .6, .8, "var(--acc)", "パスワード 忘れた", -40, -20], ["va", .8, .6, "var(--blue)", "ログインできないときは", -60, 50]]));
+  svg(v, 1920, 1080, plane("pl", 1140, 700, 420, [["vq", .6, .8, "var(--acc)", "パスワード 忘れた", -40, -20], ["va", .8, .6, "var(--blue)", "ログインできないときは", 30, 40]]));
   el(v, text("a", 160, 780, 1600, `言葉ではなく、${ACCS("数字の並びの向き")}で比べていた`, "font-size:54px"));
 }, (v, t) => play(v, t, [["h", 84], ["pl", "84@.3"], ["vq", "84@.4"], ["va", "84@.5"], ["a", 85, "pop"]], [["hr0", 84]]), 6);
 V(86, v => {
