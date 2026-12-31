@@ -295,10 +295,10 @@ V(36, v => {
       "text": "在宅勤務は週3日までとする。…"}]</span>,
   <span data-k="ci">"citations": {"enabled": true}</span>
 }`, "font-size:36px"));
-  el(v, tag("ls", 1420, 368, "出どころ", "var(--blue)"));
-  el(v, tag("lt", 1420, 424, "見出し", "var(--blue)"));
-  el(v, tag("lc", 1420, 504, "中身", "var(--blue)"));
-  el(v, tag("lci", 1420, 586, "出典を付ける", "var(--acc)"));
+  el(v, tag("ls", 1190, 368, "出どころ", "var(--blue)"));
+  el(v, tag("lt", 1190, 424, "見出し", "var(--blue)"));
+  el(v, tag("lc", 1190, 504, "中身", "var(--blue)"));
+  el(v, tag("lci", 1190, 586, "出典を付ける", "var(--acc)"));
 }, (v, t) => {
   play(v, t, [["q", 36, "pop"], ["ds", 37], ["c", "37@.3"], ["ls", "39@.1", "pop"], ["lt", "39@.45", "pop"], ["lc", "39@.75", "pop"], ["lci", 41, "pop"]]);
   mark(v, "s", t > P(38, .2) && t < P(39, .45)); mark(v, "ti", t > P(38, .5) && t < P(39, .75)); mark(v, "co", t > P(39, .75) && t < L(40)); mark(v, "ci", t > L(40));
