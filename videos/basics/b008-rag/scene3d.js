@@ -49,8 +49,8 @@ const fetch_ = (() => {
   const M = part('model'); M.g.position.set(5.2, 0, -.6); S.scene.add(M.g);
   const desk = new THREE.Mesh(new THREE.BoxGeometry(3.6, .5, 1.5), new THREE.MeshStandardMaterial({ color: '#FDF3DC', roughness: .9 }));
   desk.position.set(4.8, .25, 1.5); desk.castShadow = desk.receiveShadow = true; S.scene.add(desk);
-  const slot = i => [3.6 + i * 1.0, .6, 1.5];   // 机の上の置き場所（3枚＋質問）
-  S.scene.add(new THREE.AmbientLight('#ffffff', .35));
+  const slot = i => [3.4 + i * .95, .6, 1.5];   // 机の上の置き場所（3枚＋質問）
+  S.scene.add(new THREE.AmbientLight('#ffffff', 1.0));   // b007 と同じ明るさ（床と背景が灰色に沈まないように）
 
   function draw(t, { L, E, P }) {
     const fly = seg(t, L(35) + .2, P(35, .6));

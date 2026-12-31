@@ -172,7 +172,7 @@ const chat = (k, x, y, w, head, ans, src_ = "", hot = false) => `<div class="car
   <div data-k="${k}a" style="width:fit-content;max-width:94%;background:${hot ? "var(--blue-t)" : "#F3F4F6"};border:3px solid ${hot ? "var(--blue)" : "var(--line)"};border-radius:22px;padding:14px 24px;font-size:36px;line-height:1.4">${ans}${src_ ? `<div data-k="${k}s" style="font-size:30px;color:var(--blue);margin-top:8px">出典: ${src_}</div>` : ""}</div></div>`;
 // 横に並んだ流れの箱（番号つき）
 const stepRow = (k, x, y, items, w = 360, h = 170, gap = 60) => items.map((s, i) => card(k + i, x + i * (w + gap), y, w, h, s, "font-size:38px")).join("") ;
-const stepArrows = (k, x, y, n, w = 360, gap = 60) => A(Array.from({ length: n - 1 }, (_, i) => `M ${x + (i + 1) * w + i * gap + 6} ${y} L ${x + (i + 1) * (w + gap) - 10} ${y}`).join(" "), k);
+const stepArrows = (k, x, y, n, w = 360, gap = 60) => Array.from({ length: n - 1 }, (_, i) => A(`M ${x + (i + 1) * w + i * gap + 6} ${y} L ${x + (i + 1) * (w + gap) - 10} ${y}`, k)).join("");
 
 // ---------- 0 つかみ ----------
 V(0, v => {
@@ -188,7 +188,7 @@ V(4, v => {
   svg(v, 1920, 1080, stepArrows("ar", 230, 565, 3, 420, 90));
   el(v, text("rag", 160, 740, 1600, `<span class="mono">R</span>etrieval-<span class="mono">A</span>ugmented <span class="mono">G</span>eneration（${ACCS("RAG")}）`, "font-size:50px"));
   el(v, note("ja", 160, 830, 1600, "取ってきた情報で補って、文章を作る", "font-size:34px"));
-}, (v, t) => play(v, t, [["no", 4, "pop"], ["big", "4@.35", "pop"], ["s0", "4@.45"], ["s1", "4@.6"], ["s2", "4@.75"], ["ar", "4@.6"], ["rag", 6, "pop"], ["ja", "6@.5"]], [["s0", 5, 6], ["rag", 6]]));
+}, (v, t) => play(v, t, [["no", 4, "pop"], ["big", "4@.35", "pop"], ["s0", "4@.45"], ["s1", "4@.6"], ["s2", "4@.75"], ["ar", "4@.6"], ["rag", 6, "pop"], ["ja", "6@.5"]], [["s0", 5, 6]]));
 
 // ---------- 1 探して、見せて、答える ----------
 V(8, v => {
@@ -255,8 +255,8 @@ V(25, v => {
 [-0.21, 0.05, …]`, "font-size:38px"));
   el(v, text("em", 720, 440, 500, "② 埋め込み<br>（数字の並び）", "font-size:38px"));
   el(v, PARTS2D.partCard("db", "db", 1360, 190, { name: "③ 置き場", sub: "ベクトルデータベース", w: 420, h: 300 }));
-  el(v, text("cut", 160, 640, 420, "① 切ったかけら", "font-size:38px"));
-  el(v, text("near", 160, 700, 1600, `意味が近い文章ほど、${ACCS("近くなる数字の並び")}`, "font-size:46px"));
+  el(v, text("cut", 160, 620, 420, "① 切ったかけら", "font-size:38px"));
+  el(v, text("near", 160, 710, 1600, `意味が近い文章ほど、${ACCS("近くなる数字の並び")}`, "font-size:46px"));
   el(v, text("lib", 160, 800, 1600, "図書館なら、コピーを棚に入れて、住所の札を付ける", "font-size:42px;color:var(--blue)"));
 }, (v, t) => play(v, t, [["c0", 25], ["c1", "25@.1"], ["c2", "25@.2"], ["cut", "25@.2"], ["a1", "25@.4"], ["vec", "25@.5"], ["em", "25@.6"], ["near", 27, "pop"], ["a2", 28], ["db", "28@.2", "pop"], ["lib", 29, "pop"]], [["vec", 26, 28], ["db", 28, 29], ["db", 30]]), 1);
 
@@ -295,10 +295,10 @@ V(36, v => {
       "text": "在宅勤務は週3日までとする。…"}]</span>,
   <span data-k="ci">"citations": {"enabled": true}</span>
 }`, "font-size:36px"));
-  el(v, tag("ls", 1360, 330, "出どころ", "var(--blue)"));
-  el(v, tag("lt", 1360, 384, "見出し", "var(--blue)"));
-  el(v, tag("lc", 1360, 470, "中身", "var(--blue)"));
-  el(v, tag("lci", 1360, 600, "出典を付ける", "var(--acc)"));
+  el(v, tag("ls", 1420, 368, "出どころ", "var(--blue)"));
+  el(v, tag("lt", 1420, 424, "見出し", "var(--blue)"));
+  el(v, tag("lc", 1420, 504, "中身", "var(--blue)"));
+  el(v, tag("lci", 1420, 586, "出典を付ける", "var(--acc)"));
 }, (v, t) => {
   play(v, t, [["q", 36, "pop"], ["ds", 37], ["c", "37@.3"], ["ls", "39@.1", "pop"], ["lt", "39@.45", "pop"], ["lc", "39@.75", "pop"], ["lci", 41, "pop"]]);
   mark(v, "s", t > P(38, .2) && t < P(39, .45)); mark(v, "ti", t > P(38, .5) && t < P(39, .75)); mark(v, "co", t > P(39, .75) && t < L(40)); mark(v, "ci", t > L(40));
@@ -312,9 +312,9 @@ V(42, v => {
   <span data-k="st">"source": "kb://在宅勤務規程"</span>,
   "title": "在宅勤務規程 第4条"
 }]`, "font-size:36px"));
-  el(v, src("ds", 160, 600, 1600, "Anthropicのドキュメント（Search results）の形、2026年12月に確認。中身の文は架空"));
-  el(v, text("sent", 160, 680, 1600, `答えの文ごとに、${ACCS("もとになった文と出どころ")}`, "font-size:48px"));
-  el(v, text("lib", 160, 790, 1600, "ページ番号まで添えてくれる窓口", "font-size:44px;color:var(--blue)"));
+  el(v, src("ds", 160, 700, 1600, "Anthropicのドキュメント（Search results）の形、2026年12月に確認。中身の文は架空"));
+  el(v, text("sent", 160, 760, 1600, `答えの文ごとに、${ACCS("もとになった文と出どころ")}`, "font-size:48px"));
+  el(v, text("lib", 160, 850, 1600, "ページ番号まで添えてくれる窓口", "font-size:44px;color:var(--blue)"));
 }, (v, t) => {
   play(v, t, [["q", 42, "pop"], ["c", "42@.2"], ["ds", "42@.4"], ["sent", 43, "pop"], ["lib", 44, "pop"]]);
   mark(v, "a", t > L(43) && t < P(43, .3)); mark(v, "ct", t > P(43, .3) && t < P(43, .6)); mark(v, "st", t > P(43, .45) && t < P(43, .7));
@@ -341,17 +341,17 @@ V(53, v => {
   el(v, `<div class="card" data-k="c" style="left:160px;top:200px;width:1600px;padding:26px 36px;border-color:var(--blue)">
     <div data-k="ctx" style="font-size:38px;color:var(--blue);line-height:1.45">ACME社の2023年4〜6月期の業績についての資料の一部。前の四半期の売上は3億1400万ドル。</div>
     <div style="font-size:40px;line-height:1.45;margin-top:12px">その会社の売上は、前の四半期より3%伸びた。</div></div>`);
-  el(v, src("ds", 160, 430, 1600, "Anthropicの技術ブログ（2024年9月）の例を日本語にしたもの。ACME社は例の会社"));
-  el(v, text("then", 160, 500, 1600, "説明を足してから、数字の並びにする", "font-size:42px"));
-  el(v, text("h2", 160, 610, 1600, `工夫2: 言葉が${ACCS("そのまま一致するか")}で探す方法も使う`, "font-size:50px"));
-  el(v, card("bm", 460, 720, 1000, 130, `<div><span class="mono">BM25</span><span style="font-size:34px;color:var(--gray)">（昔からある探し方）</span></div>`, "font-size:46px"));
+  el(v, src("ds", 160, 480, 1600, "Anthropicの技術ブログ（2024年9月）の例を日本語にしたもの。ACME社は例の会社"));
+  el(v, text("then", 160, 550, 1600, "説明を足してから、数字の並びにする", "font-size:42px"));
+  el(v, text("h2", 160, 660, 1600, `工夫2: 言葉が${ACCS("そのまま一致するか")}で探す方法も使う`, "font-size:50px"));
+  el(v, card("bm", 460, 770, 1000, 130, `<div><span class="mono">BM25</span><span style="font-size:34px;color:var(--gray)">（昔からある探し方）</span></div>`, "font-size:46px"));
 }, (v, t) => play(v, t, [["h", 53, "pop"], ["c", "53@.2"], ["ds", "53@.4"], ["then", "53@.7"], ["h2", 54, "pop"], ["bm", "54@.5", "pop"]], [["c", "53@.2", 54], ["bm", "54@.5"]]), 3);
 const BARS = [["説明を足した埋め込み", 35], ["＋ BM25", 49], ["＋ 並べ直し（リランク）", 67]];
 V(55, v => {
   el(v, text("q", 160, 110, 1600, "上位20個に正しいかけらが入らなかった割合", "font-size:48px"));
   el(v, src("ds", 160, 190, 1600, "Anthropicの技術ブログ（2024年9月）より。工夫なしと比べて、どれだけ減ったか"));
   BARS.forEach(([s, n], i) => {
-    el(v, text("bl" + i, 160, 290 + i * 170, 560, s, "font-size:40px;justify-content:flex-start;text-align:left"));
+    el(v, text("bl" + i, 160, 305 + i * 170, 560, s, "font-size:40px;justify-content:flex-start;text-align:left"));
     el(v, `<div class="abs" data-k="bb${i}" style="left:740px;top:${280 + i * 170}px;height:110px;width:0;background:${i === 2 ? "var(--acc)" : "var(--blue)"};border-radius:12px"></div>`);
     el(v, `<div class="abs" data-k="bn${i}" style="left:760px;top:${290 + i * 170}px;font-size:56px;font-weight:700;color:#fff">${n}%減</div>`);
   });
@@ -411,7 +411,7 @@ V(79, v => {
 V(83, v => {
   el(v, chat("r", 160, 200, 860, "社内のAIのチャット", "週3日までです。", "在宅勤務規程 第4条", true));
   el(v, text("no", 1080, 220, 680, "規程を覚えていたから、<br>ではない", "font-size:46px;color:var(--gray)"));
-  el(v, `<div>${stepRow("s", 1080, 400, ["① 探す", "② 目の前に置く", "③ 答える"], 680, 110, 30)}</div>`);
+  ["① 規程から探す", "② AIの目の前に置く", "③ 読んで答える"].forEach((s, i) => el(v, card("s" + i, 1080, 400 + i * 130, 680, 110, s, "font-size:40px")));
   el(v, text("team", 160, 800, 1600, `探すのが上手な窓口 ＋ 読んで答える人 ＝ ${ACCS("チームプレー")}`, "font-size:46px"));
 }, (v, t) => play(v, t, [["r", "83@.1"], ["rq", "83@.1"], ["ra", "83@.1"], ["no", "83@.5", "pop"], ["s0", 84], ["s1", "84@.3"], ["s2", "84@.6"], ["team", 85, "pop"]], [["ra", 84], ["s0", 84, "84@.3"], ["s1", "84@.3", "84@.6"], ["s2", "84@.6"]]), 6);
 V(86, v => {
