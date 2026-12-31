@@ -17,17 +17,19 @@ function rng(seed) { return () => { seed = (seed * 1664525 + 1013904223) % 42949
 const fetch_ = (() => {
   const S = isoStage({ center: [-1.2, 2.0, .3], halfWidth: 10.2 });
   // 置き場の台
-  const PC = [-4.2, 0, .2], PW = 8.4, PD = 6.0;
+  const PC = [-4.2, 0, .2], PW = 9.0, PD = 6.4;
   const plate = new THREE.Mesh(new THREE.BoxGeometry(PW, .2, PD), new THREE.MeshStandardMaterial({ color: tone(TYPE.db.c, .82), roughness: .9 }));
   plate.position.set(PC[0], .1, PC[2]); plate.receiveShadow = true; S.scene.add(plate);
   // かけら20枚（位置は例。質問の近くに3枚、ほかは散らばる）
   const Q = [-3.6, .2, .7];
   const r = rng(8);
   const pos = [[-3.0, 1.4], [-4.5, .2], [-2.6, -.3]];   // 近い3枚（質問からの相対位置ではなく、台の上の x, z）
-  while (pos.length < 20) {
-    const x = PC[0] - PW / 2 + .8 + r() * (PW - 1.6), z = PC[2] - PD / 2 + .7 + r() * (PD - 1.4);
-    if (Math.hypot(x - Q[0], z - Q[2]) < 2.6) continue;
-    if (pos.some(([a, b]) => Math.hypot(a - x, b - z) < 1.15)) continue;
+  // 置ける場所がなくなっても止まらないように、試す回数に上限を付け、離す幅を少しずつ狭める
+  for (let n = 0, gap = 1.2; pos.length < 20 && n < 20000; n++) {
+    if (n % 2000 === 1999) gap *= .92;
+    const x = PC[0] - PW / 2 + .7 + r() * (PW - 1.4), z = PC[2] - PD / 2 + .6 + r() * (PD - 1.2);
+    if (Math.hypot(x - Q[0], z - Q[2]) < 2.3) continue;
+    if (pos.some(([a, b]) => Math.hypot(a - x, b - z) < gap)) continue;
     pos.push([x, z]);
   }
   const white = new THREE.Color('#ffffff'), gray = new THREE.Color('#CBD5E1'), blue = tone(BLUE, .62);
