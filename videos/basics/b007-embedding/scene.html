@@ -70,6 +70,7 @@
            border:2px solid #CBD5E1; box-shadow:0 2px 8px rgba(15,23,42,.12); white-space:nowrap; text-align:center; transform:translate(-50%,calc(-100% - 10px)); }
   .p3tag i { display:inline-block; width:18px; height:18px; border-radius:50%; margin-right:10px; vertical-align:1px; }
   .p3tag small { display:block; font-size:26px; color:var(--gray); }
+  .code { position:absolute; background:#1F2937; color:#F3F4F6; border-radius:18px; padding:22px 34px; font-family:"DejaVu Sans Mono","Noto Sans CJK JP",monospace; font-size:38px; font-weight:700; white-space:pre; line-height:1.5; }
   .p3tag.hl { border-color:var(--acc); box-shadow:0 0 0 8px var(--acc-t); }
 </style>
 </head>
@@ -77,10 +78,12 @@
 <svg id="defs" width="0" height="0" style="position:absolute"><defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
   <path d="M0,0 L10,5 L0,10 z" fill="#6B7280"/></marker>
   <marker id="ahA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-  <path d="M0,0 L10,5 L0,10 z" fill="#E4572E"/></marker></defs></svg>
+  <path d="M0,0 L10,5 L0,10 z" fill="#E4572E"/></marker>
+  <marker id="ahB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#2F6FB0"/></marker></defs></svg>
 <div id="views"></div>
-<div id="chapter">動画のタイトル</div>
-<div id="crumb"><span>章1の要約</span><span>章2の要約</span></div>  <!-- 道しるべの札は、台本の章名（その章で見せることの短い要約）を2〜6字に縮めたもの -->
+<div id="chapter">AIはどうやって意味の近さを測る？</div>
+<div id="crumb"><span>しくみ</span><span>中身</span><span>測り方</span><span>向き</span><span>実務</span><span>つまずき</span><span>答え</span></div>  <!-- 道しるべの札は、台本の章名（その章で見せることの短い要約）を2〜6字に縮めたもの -->
 <div id="sub"><span class="name"></span><span class="text"></span></div>
 
 <script>
@@ -121,46 +124,285 @@ const p3tag = (type, k, name, sub = "") => `<div class="p3tag" data-k="${k}"><i 
 // 3Dの上に重ねるラベル。pos は toPanel() の結果（パネル内の座標）
 function tagAt(e, pos, dx = 0, dy = 0) { e.style.left = (pos.x + dx) + "px"; e.style.top = (pos.y + dy) + "px"; }
 
-// ===== 見本の画面（台本の見本に合わせてある。動画ごとに書き換える） =====
+// ===== 共通の小道具（基礎シリーズの回で使っているもの） =====
+// 小道具: 出す時刻の書き方 at(spec) … 数 n → L(n)+.15、"n@f" → P(n,f)、"e n" → E(n)
+const at = spec => typeof spec === "number" ? L(spec) + .15 : spec.startsWith("e") ? E(+spec.slice(1)) : P(+spec.split("@")[0], +spec.split("@")[1]);
+// 部品を並べた画面: items = [[data-k, 出す時刻, "show"|"pop"], ...]、hls = [[data-k, 光り始め, 光り終わり(省略で最後まで)], ...]
+function play(v, t, items, hls = []) {
+  for (const [k, s, how] of items) for (const e of qa(v, k)) (how === "pop" ? pop : show)(e, seg(t, at(s), at(s) + .45));
+  for (const [k, a, b] of hls) for (const e of qa(v, k)) e.classList.toggle("hl", t > at(a) && (b === undefined || t < at(b)));
+}
+const card = (k, x, y, w, h, html, st = "") => `<div class="card center" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;font-size:40px;line-height:1.35;${st}">${html}</div>`;
+const text = (k, x, y, w, html, st = "") => `<div class="abs center" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;font-size:42px;font-weight:700;line-height:1.4;${st}">${html}</div>`;
+const note = (k, x, y, w, html, st = "") => `<div class="note abs center" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;line-height:1.5;${st}">${html}</div>`;
+const CODE = (k, x, y, html, st = "") => `<div class="code" data-k="${k}" style="left:${x}px;top:${y}px;${st}">${html}</div>`;
+const H1 = (k, html, top = 140) => `<div class="h1" data-k="${k}" style="top:${top}px">${html}</div>`;
+const A = (d, k, acc = false, dash = false) => arrowSvg(d, k, acc, dash);
+const blueArrow = (d, k) => `<path data-k="${k}" d="${d}" stroke="var(--blue)" stroke-width="6" fill="none" marker-end="url(#ahB)"/>`;
+const tag = (k, x, y, html, bg = "var(--acc)") => `<div class="abs" data-k="${k}" style="left:${x}px;top:${y}px;background:${bg};color:#fff;font-size:32px;font-weight:700;padding:8px 22px;border-radius:999px;white-space:nowrap">${html}</div>`;
+// 出典の札（旬の題材なので、確かめた日付を必ず添える）
+const src = (k, x, y, w, html) => note(k, x, y, w, html, "justify-content:flex-start;font-size:26px");
+// 吹き出し（電話のたとえ）。side = "s"（サポートの人・右・オレンジ）/ "h"（手を動かす人・左・青）
+const bubble = (k, x, y, w, html, side) => `<div class="abs" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;background:#fff;border:4px solid ${side === "s" ? "var(--acc)" : "var(--blue)"};border-radius:28px;padding:16px 26px;font-size:36px;font-weight:700;line-height:1.35">${html}</div>`;
+// 光る文字（コードの一部を、話している間だけオレンジの地にする）
+function mark(v, k, on) { const e = q(v, k); if (!e) return; e.style.background = on ? "#E4572E" : "transparent"; e.style.borderRadius = "8px"; }
+// 人（抽象化した丸と胴）。名前もキャラクター付けもしない
+const person = (k, cx, cy, color, headset = false) => `<g data-k="${k}"><circle cx="${cx}" cy="${cy}" r="46" fill="#fff" stroke="#1F2937" stroke-width="5"/>
+  <path d="M${cx - 70} ${cy + 170} Q${cx - 70} ${cy + 60} ${cx} ${cy + 60} Q${cx + 70} ${cy + 60} ${cx + 70} ${cy + 170} Z" fill="${color}" stroke="#1F2937" stroke-width="5"/>
+  </g>`;
 
-// 0 つかみ: 大きな問い
+
+// 文の帯（トークンの札を横に並べる）。札は data-k=k+番号
+const strip = (k, x, y, toks, o = {}) => `<div class="abs" data-k="${k}" style="left:${x}px;top:${y}px;display:flex;gap:10px;align-items:center">
+  ${toks.map((s, i) => `<span data-k="${k}${i}" style="display:inline-block;background:${o.bg || "#fff"};border:4px solid #1F2937;border-radius:14px;padding:8px 20px;font-size:${o.fs || 46}px;font-weight:700">${s}</span>`).join("")}</div>`;
+// 論文や用語集の引用の札（左に出典、右に引用）
+const quote = (k, x, y, w, who, html, fs = 40) => `<div class="card" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;padding:28px 36px;border-color:var(--line)">
+  <div style="font-size:28px;color:var(--gray);margin-bottom:12px">${who}</div><div style="font-size:${fs}px;line-height:1.45">${html}</div></div>`;
+const ACCS = s => `<span style="color:var(--acc)">${s}</span>`;
+
+
+// ===== この回の画面（AIはどうやって意味の近さを測る？） =====
+// 軸のたとえはスーパーの売り場（架空のスーパー）。商品＝文章、売り場の住所＝ベクトル、住所を決める係＝埋め込みモデル
+// 色: 質問はオレンジ、近い文書は青、遠い文書は灰色。2つの数の図の数字は説明のために作った例（画面に出す）
+
+// 社内ヘルプの検索画面（抽象化）
+const helpBox = (k, x, y, w) => `<div class="card" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;padding:24px 34px;border-color:var(--line)">
+  <div style="font-size:28px;color:var(--gray);margin-bottom:14px">社内ヘルプ（架空）</div>
+  <div style="border:4px solid #1F2937;border-radius:14px;padding:12px 22px;font-size:42px;margin-bottom:22px">検索: <span data-k="${k}q" style="color:var(--acc)">パスワード 忘れた</span></div>
+  <div data-k="${k}r0" style="border:4px solid var(--blue);border-radius:14px;padding:14px 22px;font-size:40px;margin-bottom:14px;background:var(--blue-t)">1. <span style="color:var(--blue)">ログインできないときは</span></div>
+  <div data-k="${k}r1" style="border:3px solid var(--line);border-radius:14px;padding:12px 22px;font-size:36px;color:var(--gray);margin-bottom:12px">2. アカウントの作り方</div>
+  <div data-k="${k}r2" style="border:3px solid var(--line);border-radius:14px;padding:12px 22px;font-size:36px;color:var(--gray)">3. 経費の申請方法</div></div>`;
+// スーパーの売り場（上から見た図）。棚は data-k=k+名前
+const SHELF = [["shoyu", "醤油", 0, 0], ["miso", "味噌", 0, 1], ["mirin", "みりん", 1, 0], ["kome", "米", 1, 1], ["sen", "洗剤", 4, 0], ["tp", "ティッシュ", 4, 1]];
+const store = (k, x, y, extra = "") => `<div class="abs" data-k="${k}" style="left:${x}px;top:${y}px;width:1300px;height:560px;background:#fff;border:6px solid #1F2937;border-radius:20px">
+  ${[0, 1, 2, 3, 4].map(i => `<div style="position:absolute;left:${40 + i * 250}px;top:30px;width:120px;height:500px;background:#F3F4F6;border-radius:12px"></div><div style="position:absolute;left:${40 + i * 250}px;top:534px;width:120px;text-align:center;font-size:26px;font-weight:700;color:var(--gray)">通路${i + 1}</div>`).join("")}
+  ${SHELF.map(([s, n, a, b]) => `<div data-k="${k}${s}" style="position:absolute;left:${30 + a * 250}px;top:${60 + b * 230}px;width:140px;height:180px;background:#FFFBEA;border:4px solid #1F2937;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:${n.length > 3 ? 28 : 36}px;font-weight:700">${n}</div>`).join("")}
+  ${extra}</div>`;
+// 2つの数の平面（原点から矢印）。vec = [[data-k, x, y, 色, 名前]]
+const plane = (k, cx, cy, s, vecs) => `<g data-k="${k}"><line x1="${cx - 40}" y1="${cy}" x2="${cx + s + 60}" y2="${cy}" stroke="#9CA3AF" stroke-width="4"/><line x1="${cx}" y1="${cy + 40}" x2="${cx}" y2="${cy - s - 60}" stroke="#9CA3AF" stroke-width="4"/>
+  <circle cx="${cx}" cy="${cy}" r="10" fill="#1F2937"/></g>` + vecs.map(([vk, a, b, c, name, dx = 16, dy = -10]) => `<g data-k="${vk}"><path d="M ${cx} ${cy} L ${cx + a * s} ${cy - b * s}" stroke="${c}" stroke-width="10" fill="none" marker-end="url(#${c === "var(--acc)" ? "ahA" : c === "var(--blue)" ? "ahB" : "ah"})"/>
+  <text x="${cx + a * s + dx}" y="${cy - b * s + dy}" font-size="36" font-weight="700" fill="${c === "var(--acc)" ? "#E4572E" : c === "var(--blue)" ? "#2F6FB0" : "#6B7280"}">${name}</text></g>`).join("");
+
+// ---------- 0 つかみ ----------
 V(0, v => {
-  el(v, `<div class="abs center" data-k="q" style="left:240px;right:240px;top:300px;font-size:84px;font-weight:700">最初の<span style="color:var(--acc)">疑問</span>を大きく</div>`);
-  el(v, `<div class="note abs center" data-k="s" style="left:240px;right:240px;top:470px">補足は小さく、灰色で</div>`);
-}, (v, t) => { pop(q(v, "q"), seg(t, .2, .7)); show(q(v, "s"), seg(t, P(1, .3), P(1, .45))); });
+  el(v, H1("q", `同じ言葉がないのに、${ACCS("なぜ見つかる")}？`, 110));
+  el(v, helpBox("h", 360, 220, 1200));
+  el(v, text("no", 360, 820, 1200, "「パスワード」「忘れた」は、どちらも入っていない", "font-size:44px;color:var(--blue)"));
+}, (v, t) => play(v, t, [["q", 0, "pop"], ["h", "0@.1"], ["no", 1, "pop"]], [["hr0", "0@.6", 3]]));
+V(4, v => {
+  el(v, text("big", 160, 160, 1600, `文章を${ACCS("数字の並び")}にして、近いものを探す`, "font-size:62px"));
+  el(v, card("a", 160, 360, 700, 140, "パスワード 忘れた", "font-size:46px;border-color:var(--acc)"));
+  el(v, CODE("av", 960, 370, "[0.12, -0.31, 0.08, …]", "font-size:40px"));
+  el(v, card("b", 160, 560, 700, 140, "ログインできないときは", "font-size:46px;border-color:var(--blue)"));
+  el(v, CODE("bv", 960, 570, "[0.10, -0.29, 0.11, …]", "font-size:40px"));
+  svg(v, 1920, 1080, A("M 870 430 L 940 430", "a1", true) + A("M 870 630 L 940 630", "a2", true));
+  el(v, src("ex", 160, 740, 1600, "数字は例として作ったもの"));
+  el(v, text("em", 160, 820, 1600, `この数字の並び＝${ACCS("埋め込み")}（エンベディング）`, "font-size:54px"));
+}, (v, t) => play(v, t, [["big", 4, "pop"], ["a", "4@.3"], ["a1", "4@.45"], ["av", "4@.5"], ["b", "4@.6"], ["a2", "4@.7"], ["bv", "4@.75"], ["ex", "4@.8"], ["em", 6, "pop"]], [["av", "4@.8", 6], ["bv", "4@.8", 6]]));
 
-// 2 図: 構成図（部品はアイコン付きのカード。左から右へ流す。いま話している部品を .hl で光らせる）
-V(2, v => {
-  el(v, PARTS2D.partCard("device", "a", 220, 330, { name: "利用者の端末" }));
-  el(v, PARTS2D.partCard("server", "b", 820, 330, { name: "アプリサーバー" }));
-  el(v, PARTS2D.partCard("db", "c", 1420, 330, { name: "データベース" }));
-  svg(v, 1920, 1080, arrowSvg("M 520 455 L 800 455", "ar1", true) + arrowSvg("M 1120 455 L 1400 455", "ar2", true));
-  el(v, PARTS2D.stepBadge(1, "n1", 660, 400)); el(v, PARTS2D.stepBadge(2, "n2", 1260, 400));
+// ---------- 1 文章に「住所」を付ける ----------
+V(7, v => {
+  el(v, text("q", 160, 120, 1600, "埋め込みを、ひとことで言うと？", "font-size:52px;color:var(--blue)"));
+  el(v, quote("d", 160, 240, 1600, "OpenAIのドキュメント（Vector embeddings）より、2026年12月に確認", `埋め込みは、小数の並び（${ACCS("ベクトル")}）。2つのベクトルの距離が、関係の深さを表す`, 44));
+  el(v, card("n", 160, 560, 760, 170, `<div>距離が${ACCS("小さい")}<br><span style="font-size:34px;color:var(--gray)">関係が深い</span></div>`, "font-size:48px;border-color:var(--acc)"));
+  el(v, card("f", 1000, 560, 760, 170, `<div>距離が大きい<br><span style="font-size:34px;color:var(--gray)">関係が薄い</span></div>`, "font-size:48px"));
+  el(v, text("dq", 160, 800, 1600, "数字の並びに、距離？", "font-size:46px;color:var(--blue)"));
+}, (v, t) => play(v, t, [["q", 7, "pop"], ["d", 8], ["n", 10], ["f", "10@.4"], ["dq", 11, "pop"]], [["d", 9, 10]]), 0);
+V(12, v => {
+  el(v, text("h", 160, 100, 1600, `たとえるなら、${ACCS("スーパーの売り場")}`, "font-size:58px"));
+  el(v, store("s", 310, 200));
+  el(v, tag("ad", 330, 790, "住所 ＝ 通路と棚の番地", "var(--blue)"));
+  el(v, src("ex", 1110, 800, 500, "架空のスーパー（上から見た図）"));
+  el(v, tag("lost", 1000, 860, "洗剤の棚に着いたら、迷子", "var(--gray)"));
+}, (v, t) => play(v, t, [["h", 12, "pop"], ["s", "12@.2"], ["ex", "12@.3"], ["ad", 13, "pop"], ["lost", 14, "pop"]], [["sshoyu", "12@.3", 13], ["smiso", "12@.4", 13], ["smirin", "12@.5", 13], ["ssen", "12@.75", 13], ["ssen", 14]]), 0);
+const MAP = [["商品", "文章"], ["売り場の住所（通路と棚の番地）", "ベクトル（数字の並び）"], ["住所を決める係", "埋め込みモデル"], ["近くの棚", "意味が近い"], ["「〜はどこ？」と聞くお客さん", "検索の質問"]];
+V(15, v => {
+  MAP.forEach(([a, b], i) => el(v, `<div class="card" data-k="m${i}" style="left:160px;top:${150 + i * 130}px;width:1600px;height:110px;display:flex;align-items:center;padding:0 40px;border-color:var(--line);font-size:42px">
+    <span style="width:700px">${a}</span><span style="color:var(--gray);width:80px">＝</span><span>${b}</span></div>`));
+  el(v, text("qq", 160, 830, 1600, `質問にも、${ACCS("同じ係が住所を付ける")}`, "font-size:48px"));
+}, (v, t) => play(v, t, [["m0", 15], ["m1", "15@.2"], ["m2", "15@.5"], ["m3", "15@.8"], ["m4", 16], ["qq", 17, "pop"]], [["m2", "15@.5", 16], ["m4", 16]]), 0);
+V(18, v => {
+  el(v, text("h", 160, 100, 1600, "質問の住所に、一番近い棚を持ってくる", "font-size:52px"));
+  el(v, store("s", 310, 200, `<div data-k="sq" style="position:absolute;left:530px;top:250px;background:var(--acc);color:#fff;border-radius:999px;padding:8px 22px;font-size:32px;font-weight:700;white-space:nowrap">質問: パスワード 忘れた</div>
+    <div data-k="sl" style="position:absolute;left:530px;top:330px;width:170px;height:150px;background:var(--blue-t);border:4px solid var(--blue);border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:700;text-align:center">ログイン<br>できない<br>ときは</div>`));
+  el(v, text("why", 160, 820, 1600, `言葉は違っても、${ACCS("使われる場面が近い")} → 住所も近い`, "font-size:46px"));
+}, (v, t) => play(v, t, [["h", 18, "pop"], ["s", "18@.1"], ["sq", "18@.3", "pop"], ["sl", "18@.6", "pop"], ["why", 19, "pop"]], [["sl", "18@.6"]]), 0);
+
+// ---------- 2 住所は、1024個の数字 ----------
+V(20, v => {
+  el(v, text("q", 160, 110, 1600, "本物の住所は、どんな形？", "font-size:52px;color:var(--blue)"));
+  el(v, src("ds", 160, 200, 1600, "Anthropicのドキュメント（Embeddings）の答えの例（2026年12月に確認）"));
+  el(v, CODE("c", 160, 260, `{
+  "object": "embedding",
+  "embedding": [<span data-k="n1">-0.013131560757756233</span>, <span data-k="n2">0.019828535616397858</span>, ...],
+  "index": 0
+}`, "font-size:34px"));
+  el(v, text("cnt", 160, 600, 1600, `この小数が ${ACCS("1024個")}`, "font-size:76px"));
+  el(v, text("two", 160, 760, 1600, "スーパーなら、通路と棚の2つで足りるのに", "font-size:44px;color:var(--blue)"));
 }, (v, t) => {
-  show(q(v, "a"), seg(t, L(2) + .1, L(2) + .5));
-  const k1 = seg(t, P(2, .4), P(2, .55)); q(v, "ar1").style.opacity = k1; pop(q(v, "n1"), k1); pop(q(v, "b"), k1);
-  const k2 = seg(t, P(2, .7), P(2, .85)); q(v, "ar2").style.opacity = k2; pop(q(v, "n2"), k2); pop(q(v, "c"), k2);
-  q(v, "c").classList.toggle("hl", t > P(3, .3));
-}, 0);
+  play(v, t, [["q", 20, "pop"], ["ds", "20@.3"], ["c", 21], ["cnt", 22, "pop"], ["two", 23, "pop"]]);
+  mark(v, "n1", t > P(21, .5) && t < E(21)); mark(v, "n2", t > P(21, .7) && t < E(21));
+}, 1);
+V(24, v => {
+  el(v, src("ds", 160, 110, 1600, "モデルごとの数字の個数（AnthropicとOpenAIのドキュメント、2026年12月に確認）"));
+  [["voyage-4（Voyage AI）", "1024", "256・512・2048も選べる"], ["text-embedding-3-small（OpenAI）", "1536", ""], ["text-embedding-3-large（OpenAI）", "3072", ""]].forEach(([a, b, c], i) =>
+    el(v, `<div class="card" data-k="r${i}" style="left:160px;top:${170 + i * 130}px;width:1600px;height:110px;display:flex;align-items:center;padding:0 40px;border-color:var(--line);font-size:40px">
+    <span style="width:820px">${a}</span><span class="mono" style="width:200px;color:var(--acc)">${b}</span><span style="font-size:30px;color:var(--gray)">${c}</span></div>`));
+  el(v, card("d2", 160, 600, 480, 160, `<div>2つ → 平面</div>`, "font-size:44px"));
+  el(v, card("d3", 720, 600, 480, 160, `<div>3つ → 立体</div>`, "font-size:44px"));
+  el(v, card("dn", 1280, 600, 480, 160, `<div>1024 → ${ACCS("1024の向き")}</div>`, "font-size:44px;border-color:var(--acc)"));
+  el(v, text("ok", 160, 820, 1600, "計算のやり方は同じ。2つで考えれば十分", "font-size:46px;color:var(--blue)"));
+}, (v, t) => play(v, t, [["ds", 24], ["r0", "24@.1"], ["r1", "24@.4"], ["r2", "24@.6"], ["d2", 25], ["d3", "25@.3"], ["dn", "25@.6"], ["ok", 27, "pop"]], [["dn", "25@.6", 27]]), 1);
+V(28, v => {
+  el(v, text("q", 160, 110, 1600, "住所を付けるのは、文章を書くAI？", "font-size:52px;color:var(--blue)"));
+  el(v, quote("d", 160, 220, 1600, "Anthropicのドキュメント（Embeddings）より、2026年12月に確認", `Anthropicは${ACCS("自分の埋め込みモデルを提供していない")}。例として Voyage AI のモデルで説明している`, 40));
+  el(v, PARTS2D.partCard("model", "w", 160, 500, { name: "文章を書くモデル", sub: "次の言葉を当てる", w: 720, h: 260 }));
+  el(v, PARTS2D.partCard("model", "e", 1040, 500, { name: "埋め込みモデル", sub: "文章に住所を付ける", w: 720, h: 260 }));
+  el(v, text("len", 160, 820, 1600, `入れられる長さにも上限: voyage-4 は ${ACCS("3万2000")}、text-embedding-3-small は ${ACCS("8192")} トークン`, "font-size:38px"));
+}, (v, t) => play(v, t, [["q", 28, "pop"], ["d", 29], ["w", 31], ["e", "31@.5"], ["len", 32, "pop"]], [["e", "31@.5", 32]]), 1);
 
-// 3 3D: 依頼の粒が 端末 → サーバー → データベース と流れる（scene3d.js の demo）
-V(3, v => {
-  const p = panel3d(v, "demo");
-  el(p, `<div class="p3cap" data-k="title" style="left:72px;top:112px;font-size:48px">3Dの見せ場</div>`);
-  el(p, p3tag("device", "t0", "利用者の端末")); el(p, p3tag("server", "t1", "アプリサーバー")); el(p, p3tag("db", "t2", "データベース"));
+// ---------- 3 近さは、向きのそろい具合で測る ----------
+V(34, v => {
+  el(v, text("q", 160, 100, 1600, "近さは、どう測る？ 定規？", "font-size:52px;color:var(--blue)"));
+  svg(v, 1920, 1080, plane("pl", 300, 820, 560, [["vq", .6, .8, "var(--acc)", "質問: パスワード 忘れた"], ["va", .8, .6, "var(--blue)", "A: ログインできないときは"], ["vb", 1, 0, "#6B7280", "B: 経費の申請方法", -120, 50]]));
+  el(v, src("ex", 1100, 300, 700, "2つの数で描いた例（例として作った数）"));
+  el(v, card("cos", 1100, 400, 700, 220, `<div>向きがそろうほど近い<br>＝ ${ACCS("コサイン類似度")}</div>`, "font-size:44px;border-color:var(--acc)"));
+}, (v, t) => play(v, t, [["q", 34, "pop"], ["pl", "34@.3"], ["vq", 35], ["va", "35@.3"], ["vb", "35@.6"], ["ex", "35@.4"], ["cos", 36, "pop"]]), 2);
+V(37, v => {
+  el(v, text("q", 160, 110, 1600, "高校の数学の、あのコサイン", "font-size:52px;color:var(--blue)"));
+  const box = (k, x, ang, val, lab) => svg(v, 1920, 1080, `<g data-k="${k}"><rect x="${x}" y="250" width="460" height="420" rx="24" fill="#fff" stroke="#1F2937" stroke-width="5"/>
+    <path d="M ${x + 230} 520 L ${x + 400} 520" stroke="#2F6FB0" stroke-width="10" marker-end="url(#ahB)"/>
+    <path d="M ${x + 230} 520 L ${x + 230 + 170 * Math.cos(ang)} ${520 - 170 * Math.sin(ang)}" stroke="#E4572E" stroke-width="10" marker-end="url(#ahA)"/>
+    <text x="${x + 230}" y="330" text-anchor="middle" font-size="40" font-weight="700" fill="#1F2937">${lab}</text>
+    <text x="${x + 230}" y="640" text-anchor="middle" font-size="64" font-weight="700" fill="#E4572E">${val}</text></g>`);
+  box("c1", 220, 0.12, "1", "同じ向き"); box("c2", 730, Math.PI / 2, "0", "直角"); box("c3", 1240, Math.PI * .96, "−1", "真逆");
+  el(v, text("w", 160, 740, 1600, "角度が開くほど、数が小さくなる", "font-size:46px"));
+}, (v, t) => play(v, t, [["q", 37, "pop"], ["c1", 38], ["c2", "38@.25"], ["c3", "38@.45"], ["w", "38@.7", "pop"]]), 2);
+V(40, v => {
+  el(v, text("h", 160, 110, 1600, `掛けて、足すだけ（${ACCS("内積")}）`, "font-size:56px"));
+  el(v, CODE("a", 200, 240, `質問 (0.6, 0.8) と A (0.8, 0.6)
+  0.6×0.8 ＋ 0.8×0.6 ＝ <span data-k="ra">0.96</span>`, "font-size:42px"));
+  el(v, CODE("b", 200, 450, `質問 (0.6, 0.8) と B (1, 0)
+  0.6×1 ＋ 0.8×0 ＝ <span data-k="rb">0.6</span>`, "font-size:42px"));
+  el(v, src("ex", 200, 650, 1400, "例として作った数（どれも矢印の長さは1）"));
+  el(v, text("win", 160, 730, 1600, `数が大きい ${ACCS("A のほうが近い")}`, "font-size:50px"));
+  el(v, text("n", 160, 830, 1600, "1024個なら、1024組を掛けて全部足す", "font-size:44px;color:var(--blue)"));
+}, (v, t) => {
+  play(v, t, [["h", 40, "pop"], ["a", "40@.3"], ["b", "40@.6"], ["ex", "40@.7"], ["win", 41, "pop"], ["n", 43, "pop"]]);
+  mark(v, "ra", t > L(41) && t < L(42)); mark(v, "rb", t > P(41, .3) && t < L(42));
+}, 2);
+V(44, v => {
+  el(v, text("h", 160, 110, 1600, `掛けて足すだけでいいのは、${ACCS("長さが1")}のとき`, "font-size:52px"));
+  svg(v, 1920, 1080, plane("pl", 260, 760, 300, [["v1", .6, .8, "var(--acc)", "長さ1"], ["v2", 1.6, .4, "#6B7280", "長い矢印 → 数が大きく出る", -260, -30]]));
+  el(v, quote("d", 1000, 230, 760, "Anthropicのドキュメントより、2026年12月に確認", `Voyage AIの埋め込みは${ACCS("長さが1にそろえてある")}。だから内積とコサイン類似度は同じで、内積のほうが速い。定規で測る距離（ユークリッド距離）とも順位は同じ`, 36));
+}, (v, t) => play(v, t, [["h", 44, "pop"], ["pl", "44@.3"], ["v1", "44@.4"], ["v2", 46], ["d", 47]]), 2);
+
+// ---------- 4 意味の引き算と足し算 ----------
+V(48, v => {
+  el(v, text("q", 160, 110, 1600, "数字の並びになると、ほかに何ができる？", "font-size:50px;color:var(--blue)"));
+  el(v, quote("p", 160, 230, 1600, "Mikolov ほか「Efficient Estimation of Word Representations in Vector Space」（2013年）より",
+    `vector("King") − vector("Man") + vector("Woman") に一番近いのは ${ACCS('vector("Queen")')}`, 42));
+  el(v, `<div class="abs" data-k="eq" style="left:160px;top:520px;width:1600px;display:flex;justify-content:center;gap:24px;align-items:center;font-size:60px;font-weight:700">
+    <span data-k="e0" class="card" style="position:static;padding:14px 30px">王</span><span data-k="e1">−</span><span data-k="e2" class="card" style="position:static;padding:14px 30px">男</span><span data-k="e3">＋</span><span data-k="e4" class="card" style="position:static;padding:14px 30px">女</span><span data-k="e5">≒</span><span data-k="e6" class="card" style="position:static;padding:14px 30px;border-color:var(--acc);color:var(--acc)">女王</span></div>`);
+  el(v, text("sub", 160, 760, 1600, "意味を、引き算できる？", "font-size:48px;color:var(--blue)"));
+}, (v, t) => {
+  play(v, t, [["q", 48, "pop"], ["p", 49], ["sub", 51, "pop"]]);
+  for (let i = 0; i < 7; i++) show(q(v, "e" + i), seg(t, P(50, i * .12), P(50, i * .12 + .1)));
+}, 3);
+// 3Dの見せ場: 王・女王・男・女の4つの点と、平行な2本の矢印
+V(52, v => {
+  const p = panel3d(v, "analogy");
+  el(p, `<div class="p3cap" data-k="title" style="left:72px;top:112px;font-size:46px">男 → 女 と、王 → 女王 が、ほぼ同じ向き</div>`);
+  el(p, `<div class="p3cap" data-k="src" style="left:72px;top:182px;font-size:28px;color:var(--gray)">3つの向きで描いたイメージ。本物はもっと多くの向き。点の位置は例として作ったもの</div>`);
+  ["男", "女", "王", "女王"].forEach((s, i) => el(p, `<div class="p3tag" data-k="t${i}">${s}</div>`));
+  el(p, `<div class="abs" data-k="cap" style="left:72px;bottom:60px;font-size:40px;font-weight:700;background:#fff;border:4px solid #1F2937;border-radius:16px;padding:10px 28px">同じ論文: フランス → パリ と同じ関係で、イタリア → ローマ、日本 → 東京</div>`);
 }, (v, t) => {
   use3d(v);
-  const r = G3D.demo.draw(t, T3());
-  q(v, "title").style.opacity = seg(t, L(3), L(3) + .6);
-  [r.dev, r.srv, r.db].forEach((pos, i) => { tagAt(q(v, "t" + i), pos); q(v, "t" + i).style.opacity = seg(t, L(3) + .1 + i * .15, L(3) + .5 + i * .15); });
-}, 1);
+  const r = G3D.analogy.draw(t, T3());
+  q(v, "title").style.opacity = seg(t, L(52), L(52) + .5);
+  q(v, "src").style.opacity = seg(t, L(52) + .2, L(52) + .6);
+  r.tags.forEach((x, i) => { const e = q(v, "t" + i); tagAt(e, x.pos); e.style.opacity = x.op; e.classList.toggle("hl", !!x.hl); });
+  q(v, "cap").style.opacity = seg(t, L(53), L(53) + .5);
+}, 3);
+V(54, v => {
+  el(v, text("h", 160, 110, 1600, `たとえが${ACCS("外れる")}所`, "font-size:56px"));
+  el(v, card("st", 160, 230, 760, 360, `<div>スーパー<br><span style="font-size:36px">床の上の2つの向き</span><br><span style="font-size:36px;color:var(--gray)">「調味料の通路」と、人が名前を付ける</span></div>`, "font-size:48px"));
+  el(v, card("em", 1000, 230, 760, 360, `<div>埋め込み<br><span style="font-size:36px">1024などの向き</span><br><span style="font-size:36px;color:var(--acc)">学習で決まり、向きに名前はない</span></div>`, "font-size:48px;border-color:var(--acc)"));
+  el(v, text("mix", 160, 650, 1600, "王と女王の矢印も、たくさんの向きが少しずつ混ざった結果", "font-size:42px;color:var(--blue)"));
+  el(v, text("tag", 160, 760, 1600, `${ACCS("名札のない通路が1024本")}。人には読めないが、近さは測れる`, "font-size:46px"));
+}, (v, t) => play(v, t, [["h", 54, "pop"], ["st", 55], ["em", 56], ["mix", 58, "pop"], ["tag", 59, "pop"]], [["st", 55, 56], ["em", 56]]), 3);
 
-// 5 まとめ: つかみの問いへの答えと、要点
-V(4, v => {
-  el(v, `<div class="abs center" data-k="a" style="left:240px;right:240px;top:260px;font-size:84px;font-weight:700">ひとことで<span style="color:var(--acc)">まとめる</span></div>`);
-  // このシリーズはBGMなし（series.json）なので、BGMのクレジットは出さない。要点を2〜3行で残す
-  el(v, `<div class="note abs center" data-k="pt" style="left:240px;right:240px;top:470px;font-size:40px">要点を2〜3行で</div>`);
-}, (v, t) => { pop(q(v, "a"), seg(t, L(4) + .1, L(4) + .5)); show(q(v, "pt"), seg(t, P(4, .5), P(4, .65))); });
+// ---------- 5 探す・まとめる・おすすめする ----------
+const DOCS6 = ["地中海の食事", "光合成", "20世紀の発明", "川と生き物", "ある会社の決算の電話会議", "シェイクスピア"];
+V(61, v => {
+  el(v, text("q", 160, 100, 1600, "仕事では、どんなときに使う？", "font-size:52px;color:var(--blue)"));
+  el(v, src("ds", 160, 180, 1600, "Anthropicのドキュメント（Embeddings）の例を日本語にしたもの、2026年12月に確認"));
+  DOCS6.forEach((s, i) => el(v, `<div class="card" data-k="d${i}" style="left:160px;top:${240 + i * 92}px;width:980px;height:78px;display:flex;align-items:center;padding:0 30px;font-size:34px;border-color:var(--line)">${i + 1}. ${s}</div>`));
+  el(v, card("qq", 1220, 300, 540, 160, `<div>質問<br><span style="font-size:34px;color:var(--acc)">決算の電話会議はいつ？</span></div>`, "font-size:40px;border-color:var(--acc)"));
+  el(v, text("win", 1220, 520, 540, `内積が一番大きいのは${ACCS("5つ目")}`, "font-size:42px"));
+  el(v, text("pre", 160, 820, 1600, "文書は前もって住所に → 質問が来たら、質問だけ住所に", "font-size:44px;color:var(--blue)"));
+}, (v, t) => play(v, t, [["q", 61, "pop"], ["ds", "61@.4"], ["d0", 62], ["d1", "62@.1"], ["d2", "62@.2"], ["d3", "62@.3"], ["d4", "62@.4"], ["d5", "62@.5"], ["qq", "63@.5", "pop"], ["win", 64, "pop"], ["pre", 66, "pop"]], [["d4", 64]]), 4);
+V(67, v => {
+  el(v, text("q", 160, 110, 1600, "検索のほかには？", "font-size:52px;color:var(--blue)"));
+  el(v, src("ds", 160, 200, 1600, "OpenAIのドキュメント（Vector embeddings）より、2026年12月に確認"));
+  [["u0", "似たものをまとめる", "クラスタリング"], ["u1", "おすすめを出す", ""], ["u2", "いつもと違うものを見つける", "異常検知"], ["u3", "分類する", ""]].forEach(([k, a, b], i) =>
+    el(v, card(k, 160 + (i % 2) * 820, 270 + Math.floor(i / 2) * 200, 780, 170, `<div>${a}${b ? `<br><span style="font-size:30px;color:var(--gray)">${b}</span>` : ""}</div>`, "font-size:42px")));
+  el(v, text("ex", 160, 720, 1600, `例: 問い合わせを似たもの同士でまとめる → ${ACCS("多い困りごと")}が見える`, "font-size:42px"));
+}, (v, t) => play(v, t, [["q", 67, "pop"], ["ds", "67@.4"], ["u0", 68], ["u1", "68@.2"], ["u2", "68@.4"], ["u3", "68@.6"], ["ex", 69, "pop"]], [["u0", 69]]), 4);
+V(70, v => {
+  el(v, text("q", 160, 110, 1600, "質問と文書は、同じやり方で住所にする？", "font-size:50px;color:var(--blue)"));
+  el(v, CODE("c", 160, 230, `vo.embed([query], model="voyage-4", input_type=<span data-k="it">"query"</span>)`, "font-size:36px"));
+  el(v, card("qq", 160, 400, 1600, 140, `<div><span style="color:var(--acc)">質問</span>の頭に: <span class="mono" style="font-size:30px">Represent the query for retrieving supporting documents: </span></div>`, "font-size:36px;justify-content:flex-start;text-align:left;padding:0 36px"));
+  el(v, card("dd", 160, 580, 1600, 140, `<div><span style="color:var(--blue)">文書</span>の頭に: <span class="mono" style="font-size:30px">Represent the document for retrieval: </span></div>`, "font-size:36px;justify-content:flex-start;text-align:left;padding:0 36px"));
+  el(v, src("ds", 160, 750, 1600, "Anthropicのドキュメント（Embeddings）より、2026年12月に確認。探すときは input_type を省かない"));
+}, (v, t) => {
+  play(v, t, [["q", 70, "pop"], ["c", 71], ["qq", 72], ["dd", "72@.3"], ["ds", "72@.6"]]);
+  mark(v, "it", t > P(71, .6) && t < L(72));
+}, 4);
+
+// ---------- 6 どれかは必ず出る・縮めたら長さ直し・置き場所 ----------
+const trouble = (n, sym, cause, fix) => v => {
+  el(v, text("h", 160, 110, 1600, `つまずき${n}`, "font-size:46px;color:var(--gray)"));
+  el(v, card("s", 160, 200, 1600, 140, `症状: ${sym}`, "font-size:44px;justify-content:flex-start;text-align:left;padding:0 40px;border-color:var(--acc)"));
+  el(v, card("c", 160, 380, 1600, 140, `原因: ${cause}`, "font-size:42px;justify-content:flex-start;text-align:left;padding:0 40px"));
+  el(v, card("f", 160, 560, 1600, 160, `対策: ${fix}`, "font-size:42px;justify-content:flex-start;text-align:left;padding:0 40px;border-color:var(--blue)"));
+};
+V(73, v => {
+  trouble(1, "関係のない質問にも、何かしらの文書が出てくる", "一番近いものを選ぶので、近いものがなくても1番は決まる", `順位だけでなく、${ACCS("近さの数")}も見る。低すぎたら「見つからなかった」と扱う`)(v);
+  el(v, text("lost", 160, 780, 1600, "迷子のお客さんにも、とりあえず一番近い棚を案内してしまう", "font-size:40px;color:var(--blue)"));
+}, (v, t) => play(v, t, [["h", 73, "pop"], ["s", 73], ["c", 74], ["lost", 75, "pop"], ["f", 76]], [["f", 76]]), 5);
+V(77, v => {
+  trouble(2, "数字を短く切ったら、検索の順位がおかしい", "切ると、矢印の長さが1ではなくなる", `切ったら${ACCS("長さを1に直す")}（正規化）`)(v);
+  el(v, src("ds", 160, 760, 1600, "AnthropicとOpenAIのドキュメントより、2026年12月に確認。例のモデルは前から256個だけ残す、などができる"));
+}, (v, t) => play(v, t, [["h", 77, "pop"], ["s", 77], ["c", 78], ["ds", "78@.5"], ["f", 79]], [["f", 79]]), 5);
+V(80, v => {
+  el(v, text("h", 160, 110, 1600, "つまずき3: 置き場所", "font-size:46px;color:var(--gray)"));
+  el(v, CODE("calc", 160, 210, `小数1つ ＝ 4バイト（32ビット）
+4バイト × 1024個 ＝ 4,096バイト（約4キロバイト）
+× 100万文書 ＝ <span data-k="gb">約4ギガバイト</span>`, "font-size:40px"));
+  el(v, card("i8", 160, 560, 760, 150, `<div>8ビットの整数 → ${ACCS("4分の1")}</div>`, "font-size:42px"));
+  el(v, card("b1", 1000, 560, 760, 150, `<div>1ビット → ${ACCS("32分の1")}</div>`, "font-size:42px"));
+  el(v, src("ds", 160, 740, 1600, "Anthropicのドキュメント（Embeddings）より、2026年12月に確認。100万文書の数は、そこから計算したもの"));
+  el(v, text("acc", 160, 820, 1600, "そのぶん、正確さは少し落ちる", "font-size:44px;color:var(--blue)"));
+}, (v, t) => {
+  play(v, t, [["h", 80, "pop"], ["calc", "80@.4"], ["i8", 82], ["b1", "82@.5"], ["ds", "82@.6"], ["acc", 83, "pop"]]);
+  mark(v, "gb", t > P(81, .6) && t < L(82));
+}, 5);
+
+// ---------- 7 数字の並びにして、向きで比べる ----------
+V(84, v => {
+  el(v, helpBox("h", 160, 200, 860));
+  svg(v, 1920, 1080, plane("pl", 1140, 700, 420, [["vq", .6, .8, "var(--acc)", "パスワード 忘れた", -40, -20], ["va", .8, .6, "var(--blue)", "ログインできないときは", -60, 50]]));
+  el(v, text("a", 160, 780, 1600, `言葉ではなく、${ACCS("数字の並びの向き")}で比べていた`, "font-size:54px"));
+}, (v, t) => play(v, t, [["h", 84], ["pl", "84@.3"], ["vq", "84@.4"], ["va", "84@.5"], ["a", 85, "pop"]], [["hr0", 84]]), 6);
+V(86, v => {
+  el(v, text("h", 160, 110, 1600, "この回のまとめ", "font-size:56px"));
+  ["埋め込みは、文章を数字の並び（ベクトル）にしたもの。意味が近いほど近くなる",
+   "近さは向きのそろい具合（コサイン類似度）。長さが1なら、掛けて足すだけ",
+   "探す・まとめる・おすすめに使う。一番近いものは必ず出るので、近さの数も見る"].forEach((s, i) =>
+    el(v, card("p" + i, 160, 220 + i * 200, 1600, 170, s, "font-size:40px;justify-content:flex-start;text-align:left;padding:0 44px")));
+  el(v, text("you", 160, 850, 1600, `名札のない通路が1024本でも、${ACCS("近い棚には連れていける")}`, "font-size:46px"));
+}, (v, t) => play(v, t, [["h", 86, "pop"], ["p0", "86@.3"], ["p1", "86@.6"], ["p2", "86@.85"], ["you", 87, "pop"]]), 6);
 
 // ---------- 初期化 ----------
 function init(data) {
@@ -170,7 +412,7 @@ function init(data) {
   VIEWS.forEach((w, i) => { w.el = el(root, `<div class="view"></div>`); w.build(w.el); w.next = VIEWS[i + 1] ? VIEWS[i + 1].from : null; });
   // .center（横並びのflex）の直下に<br>があると、行が横に並んでしまう。中身を1つのdivに包んで普通の改行にする
   document.querySelectorAll("#views .center").forEach(e => {
-    if ([...e.childNodes].some(n => n.nodeName === "BR")) { const w = document.createElement("div"); while (e.firstChild) w.appendChild(e.firstChild); e.appendChild(w); }
+    if (e.childNodes.length > 1) { const w = document.createElement("div"); while (e.firstChild) w.appendChild(e.firstChild); e.appendChild(w); }
   });
   return VIEWS.length;
 }

@@ -1,44 +1,64 @@
-// 3D場面（three.js）の見本。作り方の決まりは docs/3d-scenes.md
+// 動画b007 AIはどうやって意味の近さを測る？ の3D場面（three.js）。作り方の決まりは docs/3d-scenes.md
 //
-// - 見た目は「明るい背景の立体」。部品は共通の部品 tools/scene-parts/parts3d.js を使う（形の辞書: サーバー = ラック、
-//   データベース = 円柱、キャッシュ = メモリと稲妻、利用者の端末 = ノートPC など）。回ごとに部品を作り直さない
-// - 場面ごとに自分の <canvas> を持ち、window.G3D = { demo, ..., ready: true } として出す
-// - scene.html の画面（VIEWS）が canvas をパネル（.panel3d）に入れ、setT から G3D.<場面>.draw(t, ctx) を呼ぶ
-//   ctx = { L, E, P }（セリフの開始・終了・途中の時刻）。動きはすべて t から計算する（毎回同じ絵になる）
-// - 文字は3Dの中に描かず、scene.html 側のHTMLで重ねる。3Dの点の画面上の位置は toPanel() で求めて返す
-// - 見本の demo: 端末 → サーバー → データベースと、依頼の粒（オレンジ）が流れ、届いた部品が目立つ
+// analogy: 単語の住所を、明るい床の上の空間に置いた点で見せる（第4章、セリフ52〜53）
+//   4つの点（男・女・王・女王）。男 → 女 の矢印（青）と、王 → 女王 の矢印（オレンジ）が、ほぼ平行に伸びる。
+//   本物の埋め込みは1024などの向きがあるので、これは3つの向きで描いたイメージ。点の位置は説明のために作ったもの
+//   （scene.html の画面に注記を出す）。点は部品の辞書の「部品」ではなく、数の並び（住所）そのものなので、球で描く
 import * as THREE from 'three';
-import { W, H, ACC, isoStage, part, wire, packet } from '../../../tools/scene-parts/parts3d.js';
+import { W, H, ACC, BLUE, isoStage, tone } from '../../../tools/scene-parts/parts3d.js';
 
-// ---------- 小道具 ----------
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const ease = x => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
 const seg = (t, a, b) => ease((t - a) / (b - a));
-const pulse = (t, at, w = .5) => Math.max(0, 1 - Math.abs(t - at) / w);   // at 秒の前後 w 秒だけ 0→1→0
 
-// =====================================================================
-// demo: 端末 → サーバー → データベースへ、依頼の粒が流れる（セリフ3の開始から動き出す）
-// =====================================================================
-const demo = (() => {
-  // 構成図と同じく左から右へ並べる。center はカメラが見る点（部品の並びの中央）、halfWidth は画面の半分の幅
-  const S = isoStage({ center: [0, .8, 0], halfWidth: 8 });
-  const X = { dev: new THREE.Vector3(-5, 0, 0), srv: new THREE.Vector3(0, 0, 0), db: new THREE.Vector3(5, 0, 0) };
-  const P = { dev: part('device'), srv: part('server'), db: part('db') };
-  for (const k in P) { P[k].g.position.copy(X[k]); S.scene.add(P[k].g); }
-  const w1 = wire(S.scene, X.dev, X.srv), w2 = wire(S.scene, X.srv, X.db);
-  const dot = packet(S.scene, ACC);
+// 点の位置（例として作ったもの）。y は床からの高さ
+const PTS = [[-4.2, 1.2, 2.4], [-1.2, 2.0, 2.6], [-3.4, 3.6, -1.6], [-.4, 4.4, -1.4]];   // 男・女・王・女王
 
-  function draw(t, { L }) {
-    const a = L(3) + .3, m = a + 1.6, b = m + 1.6;   // 端末を出る → サーバーに届く → データベースに届く
-    const at = tt => tt < m ? w1.at(seg(tt, a, m)) : w2.at(seg(tt, m + .2, b));
-    dot.place(i => at(t - i * .07).setY(.75), t > a - .05 && t < b + .3);
-    w1.set(t > a && t < m + .1 ? ACC : null); w2.set(t > m + .1 && t < b + .1 ? ACC : null);   // いま粒が通る線に色を付ける
-    P.srv.flash(pulse(t, m + .15, .6)); P.db.flash(pulse(t, b + .15, .6));
+const analogy = (() => {
+  const S = isoStage({ center: [-1.8, 2.6, .4], halfWidth: 8.4 });
+  S.scene.add(new THREE.AmbientLight('#ffffff', 1.0));
+  const cols = [tone(BLUE, .55), tone(BLUE, .55), new THREE.Color(ACC), new THREE.Color(ACC)];
+  const balls = PTS.map((p, i) => {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(.42, 28, 20), new THREE.MeshStandardMaterial({ color: cols[i], roughness: .45 }));
+    m.position.set(...p); m.castShadow = true; S.scene.add(m);
+    // 床までの細い柱（宙に浮いた点の位置が分かるように）
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(.04, .04, p[1], 8), new THREE.MeshStandardMaterial({ color: '#94A3B8' }));
+    pole.position.set(p[0], p[1] / 2, p[2]); S.scene.add(pole);
+    const shadow = new THREE.Mesh(new THREE.CircleGeometry(.3, 24), new THREE.MeshBasicMaterial({ color: '#CBD5E1' }));
+    shadow.rotation.x = -Math.PI / 2; shadow.position.set(p[0], .01, p[2]); S.scene.add(shadow);
+    return { m, pole, shadow };
+  });
+  function arrow(color) {
+    const mat = new THREE.MeshStandardMaterial({ color, roughness: .5 });
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(.09, .09, 1, 12), mat);
+    const head = new THREE.Mesh(new THREE.ConeGeometry(.24, .55, 16), mat);
+    S.scene.add(shaft); S.scene.add(head);
+    return (a, b, k) => {
+      const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), d = B.clone().sub(A), len = d.length();
+      const dir = d.clone().normalize(), from = A.clone().add(dir.clone().multiplyScalar(.45));
+      const L = Math.max(.001, (len - .45 - .45 - .5) * k);
+      shaft.visible = head.visible = k > .01;
+      shaft.scale.y = L; shaft.position.copy(from.clone().add(dir.clone().multiplyScalar(L / 2)));
+      shaft.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      head.position.copy(from.clone().add(dir.clone().multiplyScalar(L + .27)));
+      head.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    };
+  }
+  const a1 = arrow(tone(BLUE, .45)), a2 = arrow(ACC);
+
+  function draw(t, { L, E, P }) {
+    const tags = [];
+    balls.forEach((b, i) => {
+      const k = seg(t, L(52) + .1 + i * .15, L(52) + .5 + i * .15);
+      b.m.scale.setScalar(Math.max(.001, k)); b.pole.visible = b.shadow.visible = k > .05;
+      tags.push({ pos: S.toPanel(new THREE.Vector3(PTS[i][0], PTS[i][1] + .6, PTS[i][2])), op: k, hl: i === 3 && t > P(52, .7) });
+    });
+    a1(PTS[0], PTS[1], seg(t, P(52, .3), P(52, .5)));
+    a2(PTS[2], PTS[3], seg(t, P(52, .55), P(52, .75)));
     S.render();
-    const lab = k => S.toPanel(X[k].clone().setY(P[k].top));
-    return { dev: lab('dev'), srv: lab('srv'), db: lab('db') };
+    return { tags };
   }
   return { canvas: S.canvas, draw };
 })();
 
-window.G3D = { W, H, demo, ready: true };
+window.G3D = { W, H, analogy, ready: true };
