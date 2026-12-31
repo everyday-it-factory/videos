@@ -224,7 +224,8 @@ V(16, v => {
   el(v, bubble("aa", 1340, 190, 470, `週3日までです<br><span style="color:var(--blue);font-size:30px">（〇ページより）</span>`, "h"));
   [["nu", 200, "利用者"], ["ns", 690, "本棚"], ["nl", 1040, "司書"], ["na", 1490, "答える人"]].forEach(([k, x, s]) => el(v, text(k, x, 720, 200 + (k === "ns" ? 100 : 0), s, "font-size:38px;color:var(--gray)")));
   el(v, src("ex", 160, 810, 1600, "架空の図書館"));
-}, (v, t) => play(v, t, [["h", 16, "pop"], ["u", "16@.1"], ["nu", "16@.1"], ["uq", "16@.15", "pop"], ["shelf", "16@.25"], ["ns", "16@.25"], ["lib", "16@.35"], ["nl", "16@.35"], ["cp1", "16@.7", "pop"], ["ex", "16@.5"], ["ans", 17], ["na", 17], ["desk", 17], ["go", "17@.1"], ["cp2", "17@.25", "pop"], ["aa", "17@.6", "pop"]], [["aa", "17@.6", 18]]), 0);
+  el(v, tag("pg", 1360, 330, "見たページも伝える", "var(--blue)"));
+}, (v, t) => play(v, t, [["h", 16, "pop"], ["u", "16@.1"], ["nu", "16@.1"], ["uq", "16@.15", "pop"], ["shelf", "16@.25"], ["ns", "16@.25"], ["lib", "16@.35"], ["nl", "16@.35"], ["cp1", "16@.7", "pop"], ["ex", "16@.5"], ["ans", 17], ["na", 17], ["desk", 17], ["go", "17@.1"], ["cp2", "17@.25", "pop"], ["aa", "17@.45", "pop"], ["pg", "17@.8", "pop"]], [["aa", "17@.45", 18]]), 0);
 const MAP8 = [["本棚の本", "社内の文書"], ["ページのコピー", "文書を切り分けたかけら（チャンク）"], ["司書が探す", "検索"], ["机にコピーを置く", "プロンプトに入れる"], ["ページ番号を添える", "出典を付ける"]];
 V(19, v => {
   MAP8.forEach(([a, b], i) => el(v, `<div class="card" data-k="m${i}" style="left:160px;top:${120 + i * 112}px;width:1600px;height:96px;display:flex;align-items:center;padding:0 40px;border-color:var(--line);font-size:40px">
@@ -394,18 +395,18 @@ const trouble = (n, sym, cause, fix) => v => {
 V(69, v => {
   trouble(1, "資料にあるのに、AIが「分からない」と答える", "探す段階で、正しいかけらを取ってこられていない", `${ACCS("何を取ってきたか")}を記録して見る。答えより先に、探した結果を確かめる`)(v);
   el(v, text("lib", 160, 770, 1600, "机に置かれなかったコピーは、読みようがない", "font-size:42px;color:var(--blue)"));
-}, (v, t) => play(v, t, [["h", 69, "pop"], ["s", 70], ["c", 71], ["lib", 72, "pop"], ["f", 74]], [["c", 71, 72], ["f", 74]]), 5);
+}, (v, t) => play(v, t, [["h", 69, "pop"], ["s", "69@.3"], ["c", 71], ["lib", 72, "pop"], ["f", 74]], [["c", 71, 72], ["f", 74]]), 5);
 V(75, v => {
   trouble(2, "規程が変わったのに、古い内容で答える", "古い文書のかけらが、置き場に残ったまま", `文書を直したら、${ACCS("置き場のかけらも入れ替える")}`)(v);
   el(v, text("good", 160, 760, 1600, `入れ替えるだけで新しくなる。${ACCS("モデルの学習し直しは不要")}`, "font-size:42px"));
   el(v, src("ds", 160, 840, 1600, "Lewisほか（2020年）では、外の文書の集まりを入れ替えて、答えを新しくできた"));
-}, (v, t) => play(v, t, [["h", 75, "pop"], ["s", 76], ["c", "76@.55"], ["f", 77], ["good", 78, "pop"], ["ds", "78@.4"]], [["f", 77]]), 5);
+}, (v, t) => play(v, t, [["h", 75, "pop"], ["s", "75@.3"], ["c", "76@.55"], ["f", 77], ["good", 78, "pop"], ["ds", "78@.4"]], [["f", 77]]), 5);
 V(79, v => {
   trouble(3, "型番やエラーコードで聞くと、外れる", "意味の近さで探すと、似た番号のかけらを持ってくる", `言葉が${ACCS("そのまま一致するか")}で探す方法（BM25など）も組み合わせる`)(v);
   el(v, `<div class="abs" data-k="ex" style="left:160px;top:770px;display:flex;gap:24px;align-items:center;font-size:40px;font-weight:700">
     <span style="background:var(--acc);color:#fff;border-radius:12px;padding:8px 22px" class="mono">E-1042</span><span>で聞いたのに</span>
     <span style="border:4px solid var(--line);border-radius:12px;padding:6px 20px;color:var(--gray)" class="mono">E-1024</span><span>の説明が来る</span><span class="note" style="font-size:28px">（例として作った番号）</span></div>`);
-}, (v, t) => play(v, t, [["h", 79, "pop"], ["s", 80], ["c", 81], ["ex", "81@.3"], ["f", 82]], [["f", 82]]), 5);
+}, (v, t) => play(v, t, [["h", 79, "pop"], ["s", "79@.3"], ["c", 81], ["ex", "81@.3"], ["f", 82]], [["f", 82]]), 5);
 
 // ---------- 7 覚えるのではなく、探して見せる ----------
 V(83, v => {
