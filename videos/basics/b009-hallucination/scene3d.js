@@ -18,7 +18,7 @@ const NAME = ["正解", "間違い", "分かりません"];
 const K = 4.2 / 100;   // 1% の高さ（100% で 4.2。名札が上の見出しにかからない高さ）
 
 const towers = (() => {
-  const S = isoStage({ center: [.4, 1.6, 0], halfWidth: 9.4 });
+  const S = isoStage({ center: [.4, 1.5, .4], halfWidth: 9.4 });
   S.scene.add(new THREE.AmbientLight('#ffffff', 1.0));
   const cols = [tone(BLUE, .55), new THREE.Color(ACC), new THREE.Color('#CBD5E1')];
   const X = { a: -3.2, b: 3.2 };
@@ -45,10 +45,10 @@ const towers = (() => {
         const h = Math.max(.001, p * K * grow[i]);
         const b = blocks[m][i];
         b.visible = grow[i] > .005; b.scale.y = h; b.position.set(X[m], y + h / 2, 0);
-        tags.push({ k: m + i, text: `${NAME[i]} ${p}%`, pos: S.toPanel(new THREE.Vector3(X[m] + (m === "a" ? -1.2 : 1.2), y + h / 2 + .25, 1.1)), op: seg(grow[i], .6, 1), hl: (m === "b" && i === 0 && t > L(41)) || (m === "b" && i === 1 && t > L(40) && t < L(41)) });
+        tags.push({ k: m + i, text: `${NAME[i]} ${p}%`, pos: S.toPanel(new THREE.Vector3(X[m] + (m === "a" ? -1.2 : 1.2), y + h / 2 + .25 + (m === "b" && i === 2 ? .6 : 0), 1.1)), op: seg(grow[i], .6, 1), hl: (m === "b" && i === 0 && t > L(41)) || (m === "b" && i === 1 && t > L(40) && t < L(41)) });
         y += h;
       });
-      tags.push({ k: "n" + m, pos: S.toPanel(new THREE.Vector3(X[m], y + .4, 0)), op: show });
+      tags.push({ k: "n" + m, pos: S.toPanel(new THREE.Vector3(X[m], -1.1, 2.0)), op: show });   // 柱の手前の下（柱が伸びても見出しにかからない）
     }
     S.render();
     return { tags };
