@@ -45,7 +45,7 @@ const towers = (() => {
         const h = Math.max(.001, p * K * grow[i]);
         const b = blocks[m][i];
         b.visible = grow[i] > .005; b.scale.y = h; b.position.set(X[m], y + h / 2, 0);
-        tags.push({ k: m + i, text: `${NAME[i]} ${p}%`, pos: S.toPanel(new THREE.Vector3(X[m] + (m === "a" ? -1.2 : 1.2), y + h / 2 + .25 + (m === "b" && i === 2 ? .6 : 0), 1.1)), op: seg(grow[i], .6, 1), hl: (m === "b" && i === 0 && t > L(41)) || (m === "b" && i === 1 && t > L(40) && t < L(41)) });
+        tags.push({ k: m + i, text: `${NAME[i]} ${p}%`, pos: S.toPanel(new THREE.Vector3(X[m] + (m === "a" ? -1.2 : 1.2), y + h / 2 + .25 + (m === "b" && i === 2 ? .6 : 0), 1.1)), op: seg(grow[i], .6, 1), hl: (m === "b" && i === 0 && t > P(41, .45)) || (m === "b" && i === 1 && t > L(40) && t < L(41)) });
         y += h;
       });
       tags.push({ k: "n" + m, pos: S.toPanel(new THREE.Vector3(X[m], -1.1, 2.0)), op: show });   // 柱の手前の下（柱が伸びても見出しにかからない）
