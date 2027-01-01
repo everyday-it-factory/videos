@@ -292,17 +292,17 @@ V(49, v => {
   el(v, text("h", 160, 100, 1600, "AIの中をのぞくと", "font-size:50px"));
   el(v, src("ds", 160, 180, 1600, "Anthropic「Tracing the thoughts of a large language model」（2025年3月）より。スイッチは、中の働きをたとえたもの"));
   el(v, sw("s1", 160, 250, "「答えられません」のスイッチ"));
-  el(v, card("k", 160, 400, 760, 200, `<div>よく知っている名前<br><span style="font-size:34px;color:var(--gray)">例: バスケットボール選手のマイケル・ジョーダン</span></div>`, "font-size:42px;border-color:var(--blue)"));
-  el(v, text("kr", 160, 630, 760, `スイッチが切れる → ${ACCS("答える")}`, "font-size:40px"));
-  el(v, card("u", 1000, 400, 760, 200, `<div>聞いたことのない名前<br><span style="font-size:34px;color:var(--gray)">例: マイケル・バトキン</span></div>`, "font-size:42px"));
-  el(v, text("ur", 1000, 630, 760, "オンのまま → 答えません", "font-size:40px"));
+  el(v, card("k", 160, 400, 760, 220, `<div>よく知っている名前<br><span style="font-size:32px;color:var(--gray)">例: バスケットボール選手の<br>マイケル・ジョーダン</span></div>`, "font-size:42px;border-color:var(--blue)"));
+  el(v, text("kr", 160, 650, 760, `スイッチが切れる → ${ACCS("答える")}`, "font-size:40px"));
+  el(v, card("u", 1000, 400, 760, 220, `<div>聞いたことのない名前<br><span style="font-size:34px;color:var(--gray)">例: マイケル・バトキン</span></div>`, "font-size:42px"));
+  el(v, text("ur", 1000, 650, 760, "オンのまま → 答えません", "font-size:40px"));
 }, (v, t) => {
   play(v, t, [["h", 49, "pop"], ["ds", "49@.2"], ["s1", "49@.4"], ["k", 50], ["kr", "50@.6"], ["u", 51], ["ur", 52]], [["k", 50, 51], ["u", 51]]);
   setSw(v, "s1", !(t > P(50, .55) && t < L(51)));
 }, 3);
 V(53, v => {
   el(v, text("q", 160, 110, 1600, "では、どこで間違える？", "font-size:52px;color:var(--blue)"));
-  el(v, `<div>${stepRow("f", 160, 260, ["名前に<br>見覚えがある", "「答えられません」<br>が切れる", "でも、中身は<br>知らない", `それらしい<br>${ACCS("作り話")}`], 340, 180, 80)}</div>`);
+  el(v, `<div>${stepRow("f", 160, 260, ["名前に<br>見覚えがある", "「答えられない」<br>が切れる", "でも、中身は<br>知らない", `それらしい<br>${ACCS("作り話")}`], 340, 180, 80)}</div>`);
   svg(v, 1920, 1080, stepArrows("ar", 160, 350, 4, 340, 80));
   el(v, text("mv", 160, 560, 1600, "名前だけ聞いたことのある映画を、観た気になって語る", "font-size:44px;color:var(--blue)"));
   el(v, text("nw", 160, 680, 1600, `わざとではなく、${ACCS("止まるはずの所で止まらない")}`, "font-size:50px"));

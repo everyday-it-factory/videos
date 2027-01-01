@@ -15,10 +15,10 @@ const seg = (t, a, b) => ease((t - a) / (b - a));
 // [正解, 間違い, 分かりません]（%）
 const DATA = { a: [22, 26, 52], b: [24, 75, 1] };
 const NAME = ["正解", "間違い", "分かりません"];
-const K = 6 / 100;   // 1% の高さ
+const K = 4.2 / 100;   // 1% の高さ（100% で 4.2。名札が上の見出しにかからない高さ）
 
 const towers = (() => {
-  const S = isoStage({ center: [0, 2.6, 0], halfWidth: 8.6 });
+  const S = isoStage({ center: [.4, 1.6, 0], halfWidth: 9.4 });
   S.scene.add(new THREE.AmbientLight('#ffffff', 1.0));
   const cols = [tone(BLUE, .55), new THREE.Color(ACC), new THREE.Color('#CBD5E1')];
   const X = { a: -3.2, b: 3.2 };
