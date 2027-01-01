@@ -264,7 +264,7 @@ V(34, v => {
   el(p, `<div class="p3cap" data-k="src" style="left:72px;top:182px;font-size:28px;color:var(--gray)">OpenAI「Why language models hallucinate」（2025年9月）の表より。問題集は SimpleQA</div>`);
   [["na", "分からないと言うモデル", "gpt-5-thinking-mini"], ["nb", "ほぼ必ず答えるモデル", "OpenAI o4-mini"]].forEach(([k, a, b]) => el(p, `<div class="p3tag" data-k="${k}">${a}<small class="mono">${b}</small></div>`));
   ["a0", "a1", "a2", "b0", "b1", "b2"].forEach(k => el(p, `<div class="p3tag" data-k="${k}"></div>`));
-  el(p, `<div class="abs" data-k="rank" style="right:72px;top:250px;font-size:40px;font-weight:700;background:#fff;border:4px solid #1F2937;border-radius:16px;padding:10px 28px">正解の数だけで順位を付けると、<span style="color:var(--acc)">間違いの多いほうが上</span></div>`);
+  el(p, `<div class="abs" data-k="rank" style="right:72px;top:420px;font-size:40px;font-weight:700;line-height:1.45;background:#fff;border:4px solid #1F2937;border-radius:16px;padding:14px 30px">正解の数だけで順位を付けると<br><span style="color:var(--acc)">間違いの多いほうが上</span></div>`);
 }, (v, t) => {
   use3d(v);
   const r = G3D.towers.draw(t, T3());
