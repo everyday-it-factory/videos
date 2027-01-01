@@ -425,7 +425,7 @@ A(27, 1,
   ARCH2({ at: 27, noArr: true, dbAt: "29@.5", hlDb: "29-31" }) +
   SV(AR("M 200 370 C 300 140, 800 140, 955 300", { at: "28@.3", col: "b", k: "r1" }) + AR("M 1000 470 C 800 700, 330 700, 250 610", { at: "28@.6", col: "n", k: "r2" }) + AR("M 320 490 L 420 490", { at: "29@.2", col: "n" })) +
   BADGE(1, 560, 190, { at: "28@.3" }) + BADGE(2, 620, 680, { at: "28@.6" }) + BADGE(3, 370, 450, { at: "29@.2" }) +
-  `<span class="ktag abs" data-at="28@.65" style="left:250px;top:620px;font-size:26px">宛先の札 a1f3…9c</span>` +
+  `<span class="ktag abs" data-at="28@.65" style="left:60px;top:650px;font-size:26px">宛先の札 a1f3…9c</span>` +
   CL(760, 820, 1040, 120, `利用者 ／ 宛先の札 ／ <span data-k="dt">受け取った日時</span>`, { at: "29@.6", fs: 32, bc: "var(--green)" }) +
   T(760, 950, 1040, "しばらく使われていない札を、あとで見分ける", { at: 31, fs: 30, c: "var(--green)", al: "left" }),
   (v, t) => { q(v, "dt").style.color = t > L(30) ? "var(--acc)" : ""; });
@@ -450,7 +450,7 @@ V(36, v => {
 // ================= 3 一斉送信で発送の知らせが遅れる（3Dの見せ場） =================
 V(38, v => {
   const p = panel3d(v, "jam");
-  el(p, `<div class="p3cap" data-k="title" style="left:72px;top:112px;font-size:46px">注文サーバーが、1通ずつ順に送る</div>`);
+  el(p, `<div class="p3cap" data-k="title" style="right:72px;top:112px;font-size:46px">注文サーバーが、1通ずつ順に送る</div>`);
   el(p, p3tag("server", "ns", "注文サーバー"));
   el(p, p3tag("ext", "ne", "通知サービス"));
   el(p, `<div class="p3tag" data-k="np" style="border-color:var(--blue)">告知 1,000万通</div>`);
@@ -613,7 +613,7 @@ V(91, v => {
   const m = q(v, "memo"), k1 = seg(t, P(91, .1), P(91, .35)), k2 = seg(t, P(92, .05), P(92, .35));
   const x = lerp(lerp(220, 830, k1), 830, k2), y = lerp(lerp(340, 470, k1), 800, k2);
   m.style.left = x + "px"; m.style.top = y + "px"; m.style.opacity = seg(t, L(91), L(91) + .3);
-});
+}, 4);
 
 V(93, v => {
   v.innerHTML =
@@ -710,10 +710,10 @@ V(125, v => {
     PC("db", 700, 700, { name: "送った記録", w: 320, h: 190, icon: 80 }, { at: "126@.5", k: "rec", hl: "127-127", hc: "hlG" }) +
     PC("ext", 1340, 380, { name: "通知サービス", w: 340, h: 230, fs: 32 }, { at: 125 }) +
     SV(AR("M 490 495 L 690 495", { at: 125 }) + AR("M 1030 495 L 1330 495", { at: "128@.2", col: "a" }) + AR("M 860 620 L 860 690", { at: "126@.5", noHead: true })) +
-    C(160, 230, 1100, 110, "冪等性の回: 同じ依頼に名札を付けて、2回目を見分ける", { at: 126, fs: 32, bc: "var(--blue)" }) +
+    C(160, 230, 1040, 110, "冪等性の回: 同じ依頼に名札を付けて、2回目を見分ける", { at: 126, fs: 32, bc: "var(--blue)" }) +
     `<span class="ktag abs" data-at="127@.3" style="left:1060px;top:700px">注文A: 送り終えた</span>` +
     TAG(1060, 790, "記録があれば、送らずにメモを消す", { at: "127@.6", bg: "var(--green)" }) +
-    C(1240, 230, 560, 120, "記録の前に落ちると、2回送る", { at: 128, fs: 32, cls: "bad" }) +
+    C(1260, 230, 540, 120, "記録の前に落ちると、2回送る", { at: 128, fs: 32, cls: "bad" }) +
     TAG(1380, 650, "→ 目印で1つにまとまる", { at: "128@.6", bg: "var(--green)" });
 }, (v, t) => auto(v, t), 5);
 
