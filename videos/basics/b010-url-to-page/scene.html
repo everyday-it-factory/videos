@@ -166,7 +166,7 @@ const ACCS = s => `<span style="color:var(--acc)">${s}</span>`;
 // 色: ブラウザから出る依頼はオレンジ、サーバーから戻る返事は青、直したやり方は緑
 
 // 横に並んだ流れの箱（番号つき）と、その間の矢印（矢印は1本ずつ別の path にする）
-const stepRow = (k, x, y, items, w = 300, h = 150, gap = 50, st = "font-size:34px") => items.map((s, i) => card(k + i, x + i * (w + gap), y, w, h, s, st)).join("");
+const stepRow = (k, x, y, items, w = 300, h = 150, gap = 50, st = "font-size:34px") => `<div>${items.map((s, i) => card(k + i, x + i * (w + gap), y, w, h, s, st)).join("")}</div>`;   // el() は最初の1つしか入れないので、1つの div に包む
 const stepArrows = (k, x, y, n, w = 300, gap = 50) => Array.from({ length: n - 1 }, (_, i) => A(`M ${x + (i + 1) * w + i * gap + 6} ${y} L ${x + (i + 1) * (w + gap) - 10} ${y}`, k + i)).join("");
 // ブラウザの窓（抽象化）。アドレスバーの文字は data-k=k+"u"、中身は data-k=k+"b"
 const BROWSER = (k, x, y, w, h, url, body = "") => `<div class="card" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;padding:0;border-color:#1F2937;overflow:hidden">
@@ -251,9 +251,9 @@ V(20, v => {
     A("M 650 420 L 690 250", "q1", true) + blueArrow("M 700 290 L 660 450", "r1") +
     A("M 650 480 L 1050 450", "q2", true) + blueArrow("M 1050 500 L 660 510", "r2") +
     A("M 650 530 L 1410 650", "q3", true) + blueArrow("M 1410 700 L 660 560", "r3"));
-  el(v, tag("t1", 760, 360, "「.comはあっち」", "var(--blue)"));
-  el(v, tag("t2", 1060, 560, "「example.comはあっち」", "var(--blue)"));
-  el(v, tag("t3", 900, 800, "「203.0.113.10です」", "var(--blue)"));
+  el(v, tag("t1", 330, 280, "「.comはあっち」", "var(--blue)"));
+  el(v, tag("t2", 900, 720, "「example.comはあっち」", "var(--blue)"));
+  el(v, tag("t3", 900, 810, "「203.0.113.10です」", "var(--blue)"));
   el(v, card("big", 360, 150, 1200, 150, `全部が載った<br>大きな電話帳は1冊？`, "font-size:40px;border-color:var(--gray)"));
   el(v, text("rf", 160, 920, 1600, `近い係を案内する ＝ ${ACCS("リファラル")}（紹介）`, "font-size:42px"));
 }, (v, t) => {
@@ -389,7 +389,7 @@ V(66, v => {
   [["style.css", 260, 2], ["photo.jpg", 500, 6], ["app.js", 560, 7]].forEach(([s, y, c], i) => {
     el(v, tag("o" + i, 980, 250 + i * 170, `${s} も注文`));
   });
-  svg(v, 1920, 1080, [0, 1, 2].map(i => A(`M 880 ${290 + i * 170} L 1470 ${400 + i * 40}`, "a" + i, true)).join(""));
+  svg(v, 1920, 1080, [0, 1, 2].map(i => A(`M 1320 ${276 + i * 170} L 1470 ${420 + i * 40}`, "a" + i, true)).join(""));
   el(v, card("kit", 980, 760, 800, 140, `ミールキットなら1箱で届く<br>→ ${ACCS("ここがたとえと違う")}`, "font-size:36px;border-color:var(--acc)"));
   el(v, card("pre", 120, 800, 800, 150, `先を走って要る物を探す係<br>＝ プリロードスキャナ`, "font-size:36px;border-color:var(--blue)"));
 }, (v, t) => {
@@ -445,18 +445,22 @@ V(78, v => {
 
 V(84, v => {
   el(v, text("h", 160, 110, 1600, "curlで、段ごとに時間を出す", "font-size:46px"));
-  el(v, CODE("cmd", 120, 220, `curl -o /dev/null -s -w \\
-  "<span data-k="v0">名前 %{time_namelookup}</span>\\n<span data-k="v1">接続 %{time_connect}</span>\\n<span data-k="v2">TLS %{time_appconnect}</span>\\n<span data-k="v3">最初の1バイト %{time_starttransfer}</span>\\n<span data-k="v4">合計 %{time_total}</span>\\n" \\
-  https://www.example.com`, "font-size:30px;line-height:1.5"));
-  el(v, CODE("out", 120, 560, `名前 0.012
+  el(v, CODE("cmd", 120, 220, `curl -o /dev/null -s -w '
+<span data-k="v0">名前 %{time_namelookup}</span>
+<span data-k="v1">接続 %{time_connect}</span>
+<span data-k="v2">TLS %{time_appconnect}</span>
+<span data-k="v3">最初の1バイト %{time_starttransfer}</span>
+<span data-k="v4">合計 %{time_total}</span>
+' https://www.example.com`, "font-size:32px;line-height:1.5"));
+  el(v, CODE("out", 1040, 220, `名前 0.012
 接続 0.037
 TLS 0.063
 最初の1バイト 0.118
 合計 0.124`, "font-size:34px;background:#111827"));
-  el(v, note("ex", 120, 900, 600, "数字は例として作った値（単位は秒）", "font-size:26px;justify-content:flex-start"));
-  el(v, card("sw", 900, 600, 880, 150, "章ごとのストップウォッチ", "font-size:42px;border-color:var(--blue)"));
-  el(v, text("job", 900, 800, 880, "障害の調査を任されたときに頼りになる", "font-size:36px;color:var(--blue)"));
-  el(v, src("s", 900, 950, 880, "出典: Everything curl「Available --write-out variables」"));
+  el(v, note("ex", 1040, 520, 700, "数字は例として作った値（単位は秒）", "font-size:26px;justify-content:flex-start"));
+  el(v, card("sw", 1040, 600, 740, 130, "章ごとのストップウォッチ", "font-size:42px;border-color:var(--blue)"));
+  el(v, text("job", 1040, 760, 740, "障害の調査を任されたときに頼りになる", "font-size:36px;color:var(--blue)"));
+  el(v, src("s", 120, 860, 1600, "出典: Everything curl「Available --write-out variables」"));
 }, (v, t) => {
   play(v, t, [["h", 84], ["cmd", 85], ["out", 86], ["ex", "86@.3"], ["sw", 87, "pop"], ["job", 88], ["s", "86@.5"]]);
   for (let i = 0; i < 5; i++) mark(v, "v" + i, t > P(86, .1 + i * .17) && t < P(86, .27 + i * .17));
@@ -480,7 +484,7 @@ V(89, v => {
 V(94, v => {
   el(v, text("h", 160, 110, 1600, "つまずき②: ある日、急に見られない", "font-size:44px"));
   el(v, card("cert", 160, 240, 620, 360, `<div>証明書<br><span style="font-size:30px;color:var(--gray)">有効期限: 〜の日まで</span></div>`, "font-size:46px;border-color:var(--green)"));
-  el(v, `<div class="abs" data-k="stamp" style="left:420px;top:400px;transform:rotate(-12deg);border:6px solid #DC2626;color:#DC2626;font-size:52px;font-weight:700;padding:6px 26px;border-radius:12px;background:rgba(255,255,255,.8)">期限切れ</div>`);
+  el(v, `<div class="abs" data-k="stamp" style="left:330px;top:490px;transform:rotate(-12deg);border:6px solid #DC2626;color:#DC2626;font-size:52px;font-weight:700;padding:6px 26px;border-radius:12px;background:rgba(255,255,255,.8)">期限切れ</div>`);
   el(v, card("len", 900, 240, 860, 200, `<div>最長の有効期間<br><span class="mono">398日</span> → <span style="color:var(--acc)" class="mono">47日</span>（2029年3月）</div>`, "font-size:40px"));
   el(v, src("s", 900, 460, 860, "出典: CA/Browser Forum「Ballot SC081v3」（2025年4月）"));
   el(v, card("fix", 900, 560, 860, 140, `${ACCS("自動で更新")}する仕組みが前提に`, "font-size:42px;border-color:var(--green)"));
@@ -491,14 +495,14 @@ V(100, v => {
   el(v, CODE("bad", 120, 230, `&lt;head&gt;
   <span data-k="s1">&lt;script src="big.js"&gt;&lt;/script&gt;</span>
 &lt;/head&gt;`, "font-size:32px"));
-  el(v, BROWSER("w1", 120, 500, 720, 380, "www.example.com", ""));
-  el(v, text("wt", 120, 900, 720, "真っ白のまま待つ", "font-size:36px;color:var(--acc)"));
+  el(v, BROWSER("w1", 120, 560, 720, 380, "www.example.com", ""));
+  el(v, text("wt", 120, 960, 720, "真っ白のまま待つ", "font-size:36px;color:var(--acc)"));
   el(v, CODE("good", 1000, 230, `&lt;head&gt;
   &lt;script src="big.js" <span data-k="df" style="color:#86EFAC">defer</span>&gt;&lt;/script&gt;
 &lt;/head&gt;`, "font-size:32px"));
-  el(v, BROWSER("w2", 1000, 500, 720, 380, "www.example.com", PAGEBODY));
-  el(v, text("gt", 1000, 900, 720, "HTMLを読み続けて、先に画面が出る", "font-size:36px;color:var(--green)"));
-  el(v, card("warn", 460, 380, 1000, 100, "実行の順番・タイミングが変わる → 動きを確かめる", "font-size:34px;border-color:var(--acc)"));
+  el(v, BROWSER("w2", 1000, 560, 720, 380, "www.example.com", PAGEBODY));
+  el(v, text("gt", 1000, 960, 720, "HTMLを読み続けて、先に画面が出る", "font-size:36px;color:var(--green)"));
+  el(v, card("warn", 460, 440, 1000, 96, "実行の順番・タイミングが変わる → 動きを確かめる", "font-size:34px;border-color:var(--acc)"));
 }, (v, t) => {
   play(v, t, [["h", 100], ["bad", 101], ["w1", "101@.3"], ["wt", "101@.6"], ["good", 102], ["w2", "102@.3"], ["gt", "102@.6"], ["warn", 104, "pop"]]);
   mark(v, "s1", t > P(101, .4) && t < E(101));
