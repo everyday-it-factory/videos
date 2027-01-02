@@ -275,10 +275,10 @@ V(28, v => {
   el(v, PC2("server", "sv", 1440, 300, { name: "サーバー", w: 320, h: 250 }));
   el(v, CODE("q", 540, 250, "If-None-Match: \"v12\"", "font-size:34px"));
   svg(v, 1920, 1080, A("M 500 400 L 1420 400", "go", true) + blueArrow("M 1420 480 L 500 480", "bk"));
-  el(v, SLIP("s", 760, 520, 420, 200, "304", "前にお渡しした物と同じです", 30));
+  el(v, SLIP("s", 700, 520, 540, 200, "304", "前にお渡しした物と同じです", 30));
   el(v, card("cache", 160, 620, 320, 170, `<div>手元の控え<br><span style="font-size:26px;color:var(--gray)">キャッシュ</span></div>`, "font-size:36px;border-color:var(--green)"));
   el(v, text("lite", 160, 860, 1600, `中身を送り直さない → ${ACCS("速くて軽い")}`, "font-size:46px"));
-  el(v, note("ex", 540, 330, 700, "例として作った印", "font-size:24px;justify-content:flex-start"));
+  el(v, note("ex", 540, 196, 700, "例として作った印", "font-size:24px;justify-content:flex-start"));
 }, (v, t) => play(v, t, [["cl", 28], ["sv", 28], ["q", "28@.3"], ["ex", "28@.4"], ["go", "28@.5"], ["bk", 29], ["s", "29@.2", "pop"], ["cache", "29@.6", "pop"], ["lite", 30, "pop"]], [["cache", "29@.7"]]), 1);
 
 // ---------- 3 頼んだ側の問題 ----------
@@ -302,11 +302,11 @@ V(35, v => {
   el(v, SLIP("a", 160, 150, 760, 220, "401", "誰なのか、確かめられない", 34));
   el(v, SLIP("b", 1000, 150, 760, 220, "403", "分かったけれど、通さない", 34));
   el(v, CODE("r", 160, 420, `HTTP/1.1 401 Unauthorized\n<span data-k="wa">WWW-Authenticate: Bearer</span>`, "font-size:36px"));
-  el(v, tag("wt", 160, 560, "「この方法で本人確認を」の行", "var(--acc)"));
+  el(v, tag("wt", 160, 600, "「この方法で本人確認を」の行", "var(--acc)"));
   el(v, text("re", 1000, 430, 760, "確かめ直しても、結果は変わらない", "font-size:34px;color:#DC2626"));
   el(v, card("house", 1000, 620, 760, 280, `<div data-k="hb" style="transition:none">権限のない人には<br><span class="mono" style="font-size:60px;color:var(--acc)">404</span><br>「そんな物はありません」</div>`, "font-size:34px;border-color:var(--acc)"));
   el(v, `<div class="abs" data-k="fog" style="left:1000px;top:620px;width:760px;height:280px;border-radius:24px;background:rgba(203,213,225,.75)"></div>`);
-  el(v, text("hide", 160, 700, 760, `403だと「何かある」ことは伝わる<br>→ 404で、${ACCS("あること自体を隠す")}`, "font-size:36px"));
+  el(v, text("hide", 160, 740, 760, `403だと「何かある」ことは伝わる<br>→ 404で、${ACCS("あること自体を隠す")}`, "font-size:36px"));
 }, (v, t) => {
   play(v, t, [["a", 35, "pop"], ["b", "35@.4", "pop"], ["r", 37], ["wt", "37@.6"], ["re", "39@.5"], ["hide", 40], ["house", 41, "pop"]], [["a", 36, "36@.5"], ["b", "36@.5", 37], ["b", 40, 41]]);
   mark(v, "wa", t > P(37, .5) && t < E(39));
@@ -368,7 +368,7 @@ V(51, v => {
   wr.textContent = cur ? cur[2] : ""; wr.style.opacity = cur ? seg(t, cur[0] + .1, cur[0] + .4) : 0;
   const hg = q(v, "hg"); hg.style.opacity = seg(t, P(56, .25), P(56, .35)) * (1 - seg(t, L(59), L(59) + .3)); tagAt(hg, r.nodes[2], -40, -200);
   hg.style.transform = `rotate(${Math.floor(Math.max(0, t - P(56, .25)) / 1.2) * 180}deg)`;
-  const cl = q(v, "closed"); cl.style.opacity = seg(t, P(59, .2), P(59, .35)); tagAt(cl, r.nodes[2], -200, -170);
+  const cl = q(v, "closed"); cl.style.opacity = seg(t, P(59, .2), P(59, .35)); tagAt(cl, r.nodes[2], -200, -240);
   const N = [[L(52), L(53), "配達で言えば、中継所と奥の倉庫"], [L(57), L(59), "504なら、奥の処理が遅い・止まっている・つながっていない を疑う"], [L(60), E(61) + 5, "503の返事は、キャッシュに長く残さない"]];
   const nc = N.find(([a, b]) => t >= a && t < b); const no = q(v, "note");
   no.textContent = nc ? nc[2] : ""; no.style.opacity = nc ? seg(t, nc[0] + .1, nc[0] + .4) : 0;
@@ -451,7 +451,7 @@ V(80, v => {
   el(v, text("h", 160, 100, 1600, "つまずき③: 入力ミスに 500", "font-size:46px"));
   el(v, PC2("device", "cl", 160, 260, { name: "呼ぶ側", w: 300, h: 240 }));
   el(v, PC2("server", "sv", 1460, 260, { name: "API", w: 300, h: 240 }));
-  el(v, SLIP("s", 800, 260, 320, 150, "500", "", 30));
+  el(v, SLIP("s", 800, 150, 320, 130, "500", "", 30));
   svg(v, 1920, 1080, [0, 1, 2].map(i => A(`M 480 ${330 + i * 40} L 1440 ${330 + i * 40}`, "r" + i, true, true)).join(""));
   el(v, text("th", 480, 470, 960, "「サーバーの不調だ」→ 頼み直しをくり返す", "font-size:34px;color:#DC2626"));
   el(v, tag("al", 1460, 540, "警報が鳴る", "#DC2626"));
