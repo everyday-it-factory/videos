@@ -166,6 +166,9 @@ const ACCS = s => `<span style="color:var(--acc)">${s}</span>`;
 // はかり・料理長の味見＝採点の仕組み、料理人＝AIのモデルとプロンプト
 // 色: 不合格・間違い・注意はオレンジ、合格・正しいものは青
 
+// 横に並んだ流れの箱（番号つき）と、その間の矢印
+const stepRow = (k, x, y, items, w = 360, h = 170, gap = 60) => items.map((s, i) => card(k + i, x + i * (w + gap), y, w, h, s, "font-size:38px")).join("");
+const stepArrows = (k, x, y, n, w = 360, gap = 60) => Array.from({ length: n - 1 }, (_, i) => A(`M ${x + (i + 1) * w + i * gap + 6} ${y} L ${x + (i + 1) * (w + gap) - 10} ${y}`, k)).join("");
 const BLUES = s => `<span style="color:var(--blue)">${s}</span>`;
 const row = (k, x, y, w, h, html, st = "") => card(k, x, y, w, h, html, "justify-content:flex-start;text-align:left;padding:0 40px;" + st);
 // 社内ボットの画面（抽象化）。ok = true なら正しい答え（青）、false なら規程にない日付（オレンジ）
