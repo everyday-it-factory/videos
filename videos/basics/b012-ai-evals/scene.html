@@ -220,12 +220,13 @@ V(10, v => {
   el(v, text("h", 160, 110, 1600, `たとえるなら、${ACCS("新メニューの試食会")}`, "font-size:56px"));
   svg(v, 1920, 1080, person("chef", 330, 300, "#fff") + `<g data-k="pl">${dish("d0", 1240, 760, "#E5E7EB", 60)}${dish("d1", 1420, 760, "#E5E7EB", 60)}${dish("d2", 1600, 760, "#E5E7EB", 60)}</g>`);
   el(v, note("cl", 180, 560, 300, "料理人", "font-size:34px"));
-  el(v, text("no", 560, 220, 1200, `なんとなく食べて「おいしいね」、<br>では${ACCS("終わらない")}`, "font-size:44px"));
+  el(v, text("no", 560, 200, 1200, `なんとなく食べて「おいしいね」、`, "font-size:44px"));
+  el(v, text("no2", 560, 270, 1200, `では${ACCS("終わらない")}`, "font-size:44px"));
   ["辛さ控えめ", "卵抜き", "大盛り"].forEach((s, i) => el(v, card("oc" + i, 560, 400 + i * 130, 460, 110, `注文カード: ${s}`, "font-size:36px;border-color:var(--line)")));
   el(v, card("ck", 1120, 420, 640, 180, `<div>チェック表<br><span style="font-size:34px">卵抜き → 卵が入っていないこと</span></div>`, "font-size:40px"));
   el(v, text("rep", 1120, 850, 640, `同じ注文で何回か作る → ${BLUES("合格の割合")}`, "font-size:34px"));
 }, (v, t) => {
-  play(v, t, [["h", "10@.02", "pop"], ["chef", "10@.2"], ["cl", "10@.3"], ["no", 12], ["oc0", 14], ["oc1", "14@.3"], ["oc2", "14@.5"], ["ck", 15], ["pl", 17], ["rep", "17@.5"]], [["oc1", "15@.2", 16], ["ck", "15@.2", 16]]);
+  play(v, t, [["h", "10@.02", "pop"], ["chef", "10@.2"], ["cl", "10@.3"], ["no", 12], ["no2", "12@.5", "pop"], ["oc0", 14], ["oc1", "14@.3"], ["oc2", "14@.5"], ["ck", 15], ["pl", 17], ["rep", "17@.5"]], [["oc1", "15@.2", 16], ["ck", "15@.2", 16]]);
   ["d0", "d1", "d2"].forEach((k, i) => q(v, k).setAttribute("fill", t > P(17, .3 + i * .15) ? (i === 1 ? "#E4572E" : "#2F6FB0") : "#E5E7EB"));
 }, 0);
 V(18, v => {
@@ -330,7 +331,7 @@ V(48, v => {
   el(v, card("r1", 1000, 520, 760, 130, `中身が同じでも、${ACCS("長い答えを高く")}`, "font-size:38px;border-color:var(--acc)"));
   el(v, card("r2", 1000, 680, 760, 130, `2つ並べると、${ACCS("順番で判定が変わる")}`, "font-size:38px;border-color:var(--acc)"));
   el(v, note("rn", 1000, 450, 760, "AIの採点役", "font-size:34px"));
-}, (v, t) => play(v, t, [["h", 49, "pop"], ["p", "48@.1"], ["bot", "48@.5"], ["rn", "48@.5"], ["l", "49@.3"], ["r1", 50], ["r2", 52]], [["r1", 50, 52], ["r2", 52]]), 2);
+}, (v, t) => play(v, t, [["h", 48, "pop"], ["p", "48@.1"], ["bot", "48@.5"], ["rn", "48@.5"], ["l", "49@.3"], ["r1", 50], ["r2", 52]], [["r1", 50, 52], ["r2", 52]]), 2);
 V(53, v => {
   el(v, text("h", 160, 110, 1600, "よく似た2つの答えの、順番を入れ替えると", "font-size:50px"));
   el(v, card("n", 460, 230, 1000, 300, `<div><span style="font-size:36px;color:var(--gray)">判定がそろったのは</span><br><span style="font-size:120px">65%</span></div>`, "font-size:44px"));
@@ -374,10 +375,10 @@ V(58, v => {
 }, 3);
 V(63, v => {
   el(v, text("h", 160, 110, 1600, "割合の数え方は、2通り", "font-size:52px"));
-  el(v, card("a", 160, 230, 780, 420, `<div><span style="font-size:48px">1回でも合格でよい</span><br><span class="mono" style="font-size:34px;color:var(--gray)">pass@k</span><br><br><span style="font-size:36px">人が案から選べるとき<br>（コードの案を何個か出させて、<br>動くものを選ぶ）</span></div>`, "border-color:var(--blue)"));
-  el(v, card("b", 1000, 230, 760, 420, `<div><span style="font-size:48px">全部合格でないとだめ</span><br><span class="mono" style="font-size:34px;color:var(--gray)">pass^k</span><br><br><span style="font-size:36px">お客さんに直接答えるとき<br>（毎回ちゃんと答える必要がある）</span></div>`, "border-color:var(--acc)"));
+  el(v, card("a", 160, 230, 780, 420, `<div><span style="font-size:48px">1回でも合格でよい</span><br><span class="mono" style="font-size:34px;color:var(--gray)">pass@k</span><br><br><span data-k="ad" style="font-size:36px">人が案から選べるとき<br>（コードの案を何個か出させて、<br>動くものを選ぶ）</span></div>`, "border-color:var(--blue)"));
+  el(v, card("b", 1000, 230, 760, 420, `<div><span style="font-size:48px">全部合格でないとだめ</span><br><span class="mono" style="font-size:34px;color:var(--gray)">pass^k</span><br><br><span data-k="bd" style="font-size:36px">お客さんに直接答えるとき<br>（毎回ちゃんと答える必要がある）</span></div>`, "border-color:var(--acc)"));
   el(v, note("s", 160, 690, 1600, "Anthropic「Demystifying evals for AI agents」（2026年1月）", "font-size:28px"));
-}, (v, t) => play(v, t, [["h", "63@.02", "pop"], ["a", "63@.1"], ["b", "63@.3"], ["s", "63@.5"]], [["a", 63, 65], ["b", 65]]), 3);
+}, (v, t) => play(v, t, [["h", 63, "pop"], ["a", "63@.1"], ["b", "63@.3"], ["s", "63@.5"], ["ad", 64], ["bd", 66]], [["a", 63, 65], ["b", 65]]), 3);
 V(67, v => {
   el(v, text("h", 160, 110, 1600, "1回で合格する割合が 75% のお題を、3回とも合格するには", "font-size:46px"));
   el(v, text("f", 160, 280, 1600, `<span class="mono">0.75 × 0.75 × 0.75 ≒ <span data-k="r" style="color:var(--acc)">0.42</span></span>`, "font-size:84px"));
@@ -437,7 +438,7 @@ const trouble = (n, sym, cause, fix) => v => {
   el(v, row("f", 160, 560, 1600, 160, `対策: ${fix}`, "font-size:42px;border-color:var(--blue)"));
 };
 V(85, v => trouble(1, "AIが悪いと思ったら、採点が正しい答えを落としていた", `何回やっても0%なら、${ACCS("お題か採点が壊れている")}ことが多い`, `答えと採点の${BLUES("記録を、実際に何件も読む")}`)(v),
-  (v, t) => play(v, t, [["h", "85@.02", "pop"], ["s", 86], ["f", 88], ["c", 89]], [["f", 88, 89], ["c", 89]]), 5);
+  (v, t) => play(v, t, [["h", 85, "pop"], ["s", "85@.2"], ["f", 88], ["c", 89]], [["s", 86, 88], ["f", 88, 89], ["c", 89]]), 5);
 V(90, v => {
   el(v, text("h", 160, 110, 1600, "評価の側を直したら、点数はこう変わった", "font-size:50px"));
   el(v, bar("b1", 160, 240, 1600, "直す前", "var(--acc)"));
@@ -457,11 +458,11 @@ V(92, v => {
     <div style="font-size:30px;color:var(--gray)">予約の記録</div><div style="font-size:44px;margin-top:10px">本当に<span style="color:var(--blue)">できているか</span>を見る</div></div>`);
   el(v, text("x", 160, 460, 760, `${ACCS("言ったこと")}で合格にしない`, "font-size:42px"));
   el(v, text("o", 1000, 460, 760, `${BLUES("結果")}を見る`, "font-size:42px"));
-  el(v, card("st", 160, 600, 1600, 150, `<div><s>この順番で道具を使えば合格</s> → 手順で縛ると、${ACCS("別の正しいやり方")}を落とす</div>`, "font-size:38px;border-color:var(--acc)"));
+  el(v, card("st", 160, 600, 1600, 150, `<div><s>この順番で道具を使えば合格</s><span data-k="st2"> → 手順で縛ると、${ACCS("別の正しいやり方")}を落とす</span></div>`, "font-size:38px;border-color:var(--acc)"));
   el(v, note("ex", 160, 790, 1600, "予約の例は Anthropic「Demystifying evals for AI agents」（2026年1月）より", "font-size:28px"));
-}, (v, t) => play(v, t, [["h", "92@.02", "pop"], ["say", "92@.3"], ["x", "92@.6"], ["db", 94], ["o", "94@.4"], ["ex", "94@.6"], ["st", 95]], [["say", "92@.3", 94], ["db", 94, 95], ["st", 96]]), 5);
+}, (v, t) => play(v, t, [["h", "92@.02", "pop"], ["say", "92@.3"], ["x", "92@.6"], ["db", 94], ["o", "94@.4"], ["ex", "94@.6"], ["st", 95], ["st2", 96]], [["say", "92@.3", 94], ["db", 94, 95], ["st", 96]]), 5);
 V(97, v => trouble(3, "全部合格して、良くなっても差が出ない", `束が${ACCS("やさしすぎる")}・本番の質問と違う`, `本番の失敗や、${BLUES("難しいお題を足し続ける")}`)(v),
-  (v, t) => play(v, t, [["h", "97@.02", "pop"], ["s", 98], ["c", "98@.6"], ["f", 99]], [["c", "98@.6", 99], ["f", 99]]), 5);
+  (v, t) => play(v, t, [["h", 97, "pop"], ["s", "97@.2"], ["c", "98@.6"], ["f", 99]], [["s", 98, "98@.6"], ["c", "98@.6", 99], ["f", 99]]), 5);
 
 // ---------- 7 同じ束で、直す前と後を比べる ----------
 V(100, v => {
