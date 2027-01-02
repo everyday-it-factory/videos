@@ -1,44 +1,71 @@
-// 3D場面（three.js）の見本。作り方の決まりは docs/3d-scenes.md
+// 動画b012 答えが毎回変わるAI、どうやってテストする？ の3D場面（three.js）。作り方の決まりは docs/3d-scenes.md
 //
-// - 見た目は「明るい背景の立体」。部品は共通の部品 tools/scene-parts/parts3d.js を使う（形の辞書: サーバー = ラック、
-//   データベース = 円柱、キャッシュ = メモリと稲妻、利用者の端末 = ノートPC など）。回ごとに部品を作り直さない
-// - 場面ごとに自分の <canvas> を持ち、window.G3D = { demo, ..., ready: true } として出す
-// - scene.html の画面（VIEWS）が canvas をパネル（.panel3d）に入れ、setT から G3D.<場面>.draw(t, ctx) を呼ぶ
-//   ctx = { L, E, P }（セリフの開始・終了・途中の時刻）。動きはすべて t から計算する（毎回同じ絵になる）
-// - 文字は3Dの中に描かず、scene.html 側のHTMLで重ねる。3Dの点の画面上の位置は toPanel() で求めて返す
-// - 見本の demo: 端末 → サーバー → データベースと、依頼の粒（オレンジ）が流れ、届いた部品が目立つ
+// trials: お題のカード10枚が横に並び、それぞれの手前に3回分の皿（1回目・2回目・3回目）。第4章、セリフ58〜62
+//   セリフ58: カードと白い皿が出る。59: 左から順に、皿が採点されて色が付く（合格＝青、不合格＝オレンジ）。
+//   4番目のお題（1回目は合格、2回目は不合格）を、59 の途中から光らせる。
+//   61〜62: 合格した皿を数える（数は scene.html が出す）。
+//   合否の並びは説明のために作った例（scene.html の注記に出す）。名札・数字は scene.html が出す
 import * as THREE from 'three';
-import { W, H, ACC, isoStage, part, wire, packet } from '../../../tools/scene-parts/parts3d.js';
+import { W, H, ACC, BLUE, isoStage, tone } from '../../../tools/scene-parts/parts3d.js';
 
-// ---------- 小道具 ----------
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const ease = x => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
 const seg = (t, a, b) => ease((t - a) / (b - a));
-const pulse = (t, at, w = .5) => Math.max(0, 1 - Math.abs(t - at) / w);   // at 秒の前後 w 秒だけ 0→1→0
 
-// =====================================================================
-// demo: 端末 → サーバー → データベースへ、依頼の粒が流れる（セリフ3の開始から動き出す）
-// =====================================================================
-const demo = (() => {
-  // 構成図と同じく左から右へ並べる。center はカメラが見る点（部品の並びの中央）、halfWidth は画面の半分の幅
-  const S = isoStage({ center: [0, .8, 0], halfWidth: 8 });
-  const X = { dev: new THREE.Vector3(-5, 0, 0), srv: new THREE.Vector3(0, 0, 0), db: new THREE.Vector3(5, 0, 0) };
-  const P = { dev: part('device'), srv: part('server'), db: part('db') };
-  for (const k in P) { P[k].g.position.copy(X[k]); S.scene.add(P[k].g); }
-  const w1 = wire(S.scene, X.dev, X.srv), w2 = wire(S.scene, X.srv, X.db);
-  const dot = packet(S.scene, ACC);
+// 1 = 合格、0 = 不合格（お題ごとに [1回目, 2回目, 3回目]）。合格は 23 / 30
+export const PATTERN = [[1,1,1],[1,0,1],[1,1,1],[1,0,1],[1,1,1],[1,1,0],[0,0,0],[1,1,1],[0,1,1],[1,1,1]];
+const N = PATTERN.length, GAP = 2.0;
+const X = i => (i - (N - 1) / 2) * GAP;
+const Z = j => 1.6 + j * 1.55;
 
-  function draw(t, { L }) {
-    const a = L(3) + .3, m = a + 1.6, b = m + 1.6;   // 端末を出る → サーバーに届く → データベースに届く
-    const at = tt => tt < m ? w1.at(seg(tt, a, m)) : w2.at(seg(tt, m + .2, b));
-    dot.place(i => at(t - i * .07).setY(.75), t > a - .05 && t < b + .3);
-    w1.set(t > a && t < m + .1 ? ACC : null); w2.set(t > m + .1 && t < b + .1 ? ACC : null);   // いま粒が通る線に色を付ける
-    P.srv.flash(pulse(t, m + .15, .6)); P.db.flash(pulse(t, b + .15, .6));
+const trials = (() => {
+  const S = isoStage({ center: [0, .2, 3.0], halfWidth: 11.5 });
+  S.scene.add(new THREE.AmbientLight('#ffffff', .8));
+  const white = '#FFFFFF', gray = '#E5E7EB';
+  const edge = m => { m.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: '#1F2937', transparent: true, opacity: .55 }))); return m; };
+  const cards = [], plates = [];
+  for (let i = 0; i < N; i++) {
+    const c = edge(new THREE.Mesh(new THREE.BoxGeometry(1.5, .9, .12), new THREE.MeshStandardMaterial({ color: white, roughness: .8 })));
+    c.position.set(X(i), .6, 0); c.castShadow = true; S.scene.add(c); cards.push(c);
+    plates.push([0, 1, 2].map(j => {
+      const p = edge(new THREE.Mesh(new THREE.CylinderGeometry(.62, .5, .16, 40), new THREE.MeshStandardMaterial({ color: gray, roughness: .6 })));
+      p.position.set(X(i), .08, Z(j)); p.castShadow = true; p.receiveShadow = true; S.scene.add(p); return p;
+    }));
+  }
+  const cPass = tone(BLUE, .55), cFail = new THREE.Color(ACC), cNone = new THREE.Color(gray);
+
+  // 皿 (i, j) が採点される時刻。セリフ59の頭〜セリフ60の終わりで、左から順に
+  const gradeAt = (i, j, L, E) => L(59) + .3 + (E(60) - L(59) - 1.2) * (i * 3 + j) / (N * 3 - 1);
+
+  function draw(t, { L, E, P }) {
+    const appear = seg(t, L(58) + .05, L(58) + .6);
+    const hi = t > P(59, .35) && t < L(61);   // 4番目のお題（1回目は合格、2回目は不合格）
+    for (let i = 0; i < N; i++) {
+      const a = clamp(appear * 1.6 - i * .06);
+      cards[i].scale.setScalar(Math.max(.001, a));
+      cards[i].material.color.set(hi && i === 3 ? '#FDECE7' : white);
+      for (let j = 0; j < 3; j++) {
+        const p = plates[i][j];
+        p.scale.setScalar(Math.max(.001, a));
+        const g = seg(t, gradeAt(i, j, L, E), gradeAt(i, j, L, E) + .35);
+        const to = PATTERN[i][j] ? cPass : cFail;
+        p.material.color.copy(cNone).lerp(to, g);
+        p.position.y = .08 + .35 * Math.sin(Math.PI * g);   // 採点のときに少し跳ねる
+      }
+    }
     S.render();
-    const lab = k => S.toPanel(X[k].clone().setY(P[k].top));
-    return { dev: lab('dev'), srv: lab('srv'), db: lab('db') };
+    const graded = [];
+    for (let i = 0; i < N; i++) for (let j = 0; j < 3; j++) graded.push(t > gradeAt(i, j, L, E) + .2);
+    return {
+      appear,
+      card: i => S.toPanel(new THREE.Vector3(X(i), 1.15, 0)),
+      row: j => S.toPanel(new THREE.Vector3(X(0) - 1.0, .1, Z(j))),
+      hi,
+      passed: PATTERN.flat().filter((x, k) => x && graded[k]).length,
+      done: graded.filter(Boolean).length,
+    };
   }
   return { canvas: S.canvas, draw };
 })();
 
-window.G3D = { W, H, demo, ready: true };
+window.G3D = { W, H, trials, ready: true };
