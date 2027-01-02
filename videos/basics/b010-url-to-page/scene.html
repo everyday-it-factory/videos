@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<script type="importmap">{"imports":{
+  "three": "../../../node_modules/three/build/three.module.js",
+  "three/addons/": "../../../node_modules/three/examples/jsm/"}}</script>
+<script type="module" src="scene3d.js"></script>
+<!-- 2Dの構成図の部品（アイコン付きのカード）。3Dの部品 tools/scene-parts/parts3d.js と同じ「形の辞書」 -->
+<script src="../../../tools/scene-parts/icons2d.js"></script>
+<!--
+  動画の画面（雛形）。render.py が init(data) でデータを渡し、setT(秒) で1コマずつ描く。
+  画面の主役は映像。2人の会話は映像の説明に徹する。字幕は画面に出さない（audio/subtitles.srt をYouTubeの字幕として上げる）
+
+  - 画面（VIEWS）: 「何番目のセリフから表示するか(from)」と、組み立て(build)・描画(draw)の組。
+      V(from, build, draw, crumb) で足す。次の画面の from が来たら 0.35秒でクロスフェードして切り替わる。
+      時刻は L(i)=セリフiの開始, E(i)=終了, P(i,割合)=セリフiの途中 で書く。音声を作り直しても図が追従する。
+      セリフの番号は台本の「解:」「聞:」の行を上から 0, 1, 2… と数えたもの（audio/timeline.json の並び）
+  - 3Dの場面は scene3d.js。canvas をパネル（.panel3d）に入れて G3D.<場面>.draw(t, T3()) を呼ぶ
+  - 部品（サーバー・データベース・キャッシュ・端末など）は、形で種類が分かるように共通の部品を使う（docs/3d-scenes.md の「形の辞書」）
+      2D: PARTS2D.partCard('server', 'k', x, y, { name: 'アプリサーバー' })（tools/scene-parts/icons2d.js）
+      3D: part('server')（tools/scene-parts/parts3d.js）。ただの箱や文字だけのカードで部品を描かない
+  - 配置の決まり: 図は x120〜1800・y100〜860 に描けば、fitView() が場面ごとに画面いっぱい（FIT の枠）へ自動で拡大する。
+    3Dのパネルは画面全体（1920x1080）。3Dの上の文字は、上のヘッダーを避けて top:110px より下に置く
+  - 動きはすべて t（秒）から計算する（同じ t なら毎回同じ絵になる。1コマずつ撮影するため）
+
+  見ている人を離さないための決まり（書き出す前に python render.py check で確かめる）
+  - 画面を真っ白にしない: 画面は L(from) で切り替わるので、見出しか主役の部品を1つ、L(from)+0.1〜0.5秒で出す。
+      細かい部品はセリフの途中（P(i, 0.5) など）から足してよいが、「最初に出す物」を P(...) にしない。
+      悪い例: show(q(v,"title"), seg(t, P(5,.5), P(5,.6)))  → セリフ5の前半、画面が空っぽになる
+      よい例: show(q(v,"title"), seg(t, L(5)+.1, L(5)+.5)); show(q(v,"detail"), seg(t, P(5,.5), P(5,.6)))
+  - 止めたままにしない: 5〜8秒に1回は何かが変わるようにする。話している言葉に合わせて箱を光らせる（.hl）、
+      数字を数え上げる、矢印を伸ばす、など。長いセリフは台本の側で2つに分けて、その間に変化を入れてもよい
+  - 「今日の順番」（章の一覧）を長く出さない: 1画面・5秒前後まで。章の位置は右上の道しるべ（#crumb）が毎回示すので、
+      つかみのあとに全章を1つずつ出す必要はない
+  - 小さい文字を作らない: スマホで見られる。fitView() で拡大される前の大きさで、本文は36px以上、出典などの補足も26px以上
+-->
+<style>
+  :root { --ink:#1F2937; --gray:#6B7280; --line:#C9CED6; --acc:#E4572E; --acc-t:#FDECE7; --blue:#2F6FB0; --blue-t:#E8F0FA;
+          --green:#2E8B57; --green-t:#E6F4EC; --bg:#F7F8FA; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { width:1920px; height:1080px; overflow:hidden; background:var(--bg); font-family:"Noto Sans CJK JP","Noto Sans JP",sans-serif; color:var(--ink); }
+  .mono { font-family:"DejaVu Sans Mono","Noto Sans CJK JP",monospace; }
+  .view { position:absolute; inset:0; opacity:0; }
+  .abs { position:absolute; }
+  .center { display:flex; align-items:center; justify-content:center; text-align:center; }
+  .h1 { position:absolute; left:0; right:0; top:120px; text-align:center; font-size:58px; font-weight:700; }
+  .card { position:absolute; background:#fff; border:4px solid var(--ink); border-radius:24px; font-weight:700; }
+  .hl { border-color:var(--acc) !important; box-shadow:0 0 0 10px var(--acc-t); }
+  .note { font-size:28px; color:var(--gray); font-weight:700; }
+  .pill { display:inline-block; padding:4px 18px; border-radius:999px; font-size:24px; font-weight:700; color:#fff; }
+  /* 章タイトルと道しるべ（今どの章かを右上に出す。V の4つ目の引数 crumb で光らせる番号を指定） */
+  #chapter { position:absolute; left:56px; top:40px; font-size:30px; font-weight:700; color:var(--gray); letter-spacing:.04em; }
+  #crumb { position:absolute; right:48px; top:36px; display:flex; gap:10px; }
+  #crumb span { font-size:22px; font-weight:700; padding:6px 16px; border-radius:999px; background:#fff; border:2px solid var(--line); color:var(--gray); }
+  #crumb span.on { background:var(--acc); border-color:var(--acc); color:#fff; }
+  /* 字幕（画面には出さない。出したくなったら display:none を外す） */
+  #sub { display:none; position:absolute; left:240px; right:240px; bottom:44px; min-height:128px; background:#fff; border:3px solid var(--line);
+         border-radius:20px; padding:20px 34px 22px; font-size:38px; line-height:1.45; font-weight:700; }
+  #sub .name { position:absolute; top:-24px; left:26px; font-size:24px; color:#fff; padding:3px 18px; border-radius:999px; }
+  /* 3Dのパネル（画面全体。大きさは scene3d.js の W, H と同じ）。上のヘッダーは3Dの上に重なる */
+  /* 3Dは明るい背景（tools/scene-parts/parts3d.js の BG と同じ色）。2Dの図と同じく、文字は墨色 */
+  .panel3d { position:absolute; left:0; top:0; width:1920px; height:1080px; overflow:hidden; background:#EEF2F7; }
+  .panel3d.dark { background:#070d1c; }   /* 昔の暗い3D（001〜008）を作り直すときだけ使う */
+  body.dark #chapter { color:#9aa7bd; }
+  .panel3d canvas { display:block; }
+  .p3cap { position:absolute; font-weight:700; color:var(--ink); }
+  /* 3Dの部品に添える名札。transform で「点の真上」に置く。色の丸は部品の種類の色（PARTS2D.TYPE[種類].c） */
+  .p3tag { position:absolute; font-weight:700; font-size:32px; line-height:1.25; padding:6px 20px; border-radius:12px; background:#fff; color:var(--ink);
+           border:2px solid #CBD5E1; box-shadow:0 2px 8px rgba(15,23,42,.12); white-space:nowrap; text-align:center; transform:translate(-50%,calc(-100% - 10px)); }
+  .p3tag i { display:inline-block; width:18px; height:18px; border-radius:50%; margin-right:10px; vertical-align:1px; }
+  .p3tag small { display:block; font-size:26px; color:var(--gray); }
+  .code { position:absolute; background:#1F2937; color:#F3F4F6; border-radius:18px; padding:22px 34px; font-family:"DejaVu Sans Mono","Noto Sans CJK JP",monospace; font-size:38px; font-weight:700; white-space:pre; line-height:1.5; }
+  .p3tag.hl { border-color:var(--acc); box-shadow:0 0 0 8px var(--acc-t); }
+</style>
+</head>
+<body>
+<svg id="defs" width="0" height="0" style="position:absolute"><defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#6B7280"/></marker>
+  <marker id="ahA" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#E4572E"/></marker>
+  <marker id="ahB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+  <path d="M0,0 L10,5 L0,10 z" fill="#2F6FB0"/></marker></defs></svg>
+<div id="views"></div>
+<div id="chapter">URLを打ってから画面が出るまで</div>
+<div id="crumb"><span>4つの段</span><span>住所を引く</span><span>つなぐ</span><span>頼む</span><span>組み立てる</span><span>測る</span><span>つまずき</span></div>  <!-- 道しるべの札は、台本の章名（その章で見せることの短い要約）を2〜6字に縮めたもの -->
+<div id="sub"><span class="name"></span><span class="text"></span></div>
+
+<script>
+const FPS = 30;
+let D = null;
+// 字幕の色（話者の記号ごと。voices.json の記号と合わせる）
+const SPEAKER_COLOR = { "解": "var(--blue)", "聞": "var(--acc)" };
+
+// ---------- 小道具 ----------
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const ease = x => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const seg = (t, a, b) => ease((t - a) / (b - a));       // a秒〜b秒で 0→1 に変わる（なめらかに）
+const lerp = (a, b, k) => a + (b - a) * k;
+function rng(seed) { return () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; }; }
+const L = i => D.L[i], E = i => D.E[i], P = (i, f) => D.L[i] + (D.E[i] - D.L[i]) * f;
+// 出現: 不透明度と、下からふわっと / 拡大しながら
+function show(e, k, dy = 24) { e.style.opacity = k; e.style.transform = `translateY(${(1 - k) * dy}px)`; }
+function pop(e, k) { e.style.opacity = k; e.style.transform = `scale(${0.85 + 0.15 * k})`; }
+// 要素を作る
+function el(parent, html) { const w = document.createElement("div"); w.innerHTML = html.trim(); const e = w.firstChild; parent.appendChild(e); return e; }
+function svg(parent, w, h, inner) { return el(parent, `<svg class="abs" style="left:0;top:0" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${inner}</svg>`); }
+const q = (v, k) => v.querySelector(`[data-k="${k}"]`);
+const qa = (v, k) => [...v.querySelectorAll(`[data-k="${k}"]`)];
+// 矢印（先端の部品は <body> 直下の svg#defs に1つだけ置く。同じidが複数あると、非表示の画面の定義が使われて先端が消えるため）
+const arrowSvg = (d, key, acc = false, dash = false) =>
+  `<path data-k="${key}" d="${d}" stroke="${acc ? "var(--acc)" : "var(--gray)"}" stroke-width="6" fill="none" ${dash ? 'stroke-dasharray="14 10"' : ""} marker-end="url(#${acc ? "ahA" : "ah"})"/>`;
+
+// ---------- 画面の定義 ----------
+const VIEWS = [];
+function V(from, build, draw, crumb = -1) { VIEWS.push({ from, build, draw, crumb }); }
+
+// 3Dのパネル（canvas は scene3d.js が作ったものを入れる）
+function panel3d(v, key) { const p = el(v, `<div class="panel3d"></div>`); p.appendChild(G3D[key].canvas); v.p3 = { p, key }; return p; }
+function use3d(v) { const c = G3D[v.p3.key].canvas; if (c.parentNode !== v.p3.p) v.p3.p.insertBefore(c, v.p3.p.firstChild); }
+const T3 = () => ({ L, E, P });
+// 3Dの部品の名札（.p3tag）。種類の色の丸＋名前（＋小さな補足）
+const p3tag = (type, k, name, sub = "") => `<div class="p3tag" data-k="${k}"><i style="background:${PARTS2D.TYPE[type].c}"></i>${name}${sub ? `<small>${sub}</small>` : ""}</div>`;
+// 3Dの上に重ねるラベル。pos は toPanel() の結果（パネル内の座標）
+function tagAt(e, pos, dx = 0, dy = 0) { e.style.left = (pos.x + dx) + "px"; e.style.top = (pos.y + dy) + "px"; }
+
+// ===== 共通の小道具（基礎シリーズの回で使っているもの） =====
+// 小道具: 出す時刻の書き方 at(spec) … 数 n → L(n)+.15、"n@f" → P(n,f)、"e n" → E(n)
+const at = spec => typeof spec === "number" ? L(spec) + .15 : spec.startsWith("e") ? E(+spec.slice(1)) : P(+spec.split("@")[0], +spec.split("@")[1]);
+// 部品を並べた画面: items = [[data-k, 出す時刻, "show"|"pop"], ...]、hls = [[data-k, 光り始め, 光り終わり(省略で最後まで)], ...]
+function play(v, t, items, hls = []) {
+  for (const [k, s, how] of items) for (const e of qa(v, k)) (how === "pop" ? pop : show)(e, seg(t, at(s), at(s) + .45));
+  for (const [k, a, b] of hls) for (const e of qa(v, k)) e.classList.toggle("hl", t > at(a) && (b === undefined || t < at(b)));
+}
+const card = (k, x, y, w, h, html, st = "") => `<div class="card center" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;font-size:40px;line-height:1.35;${st}">${html}</div>`;
+const text = (k, x, y, w, html, st = "") => `<div class="abs center" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;font-size:42px;font-weight:700;line-height:1.4;${st}">${html}</div>`;
+const note = (k, x, y, w, html, st = "") => `<div class="note abs center" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;line-height:1.5;${st}">${html}</div>`;
+const CODE = (k, x, y, html, st = "") => `<div class="code" data-k="${k}" style="left:${x}px;top:${y}px;${st}">${html}</div>`;
+const H1 = (k, html, top = 140) => `<div class="h1" data-k="${k}" style="top:${top}px">${html}</div>`;
+const A = (d, k, acc = false, dash = false) => arrowSvg(d, k, acc, dash);
+const blueArrow = (d, k) => `<path data-k="${k}" d="${d}" stroke="var(--blue)" stroke-width="6" fill="none" marker-end="url(#ahB)"/>`;
+const tag = (k, x, y, html, bg = "var(--acc)") => `<div class="abs" data-k="${k}" style="left:${x}px;top:${y}px;background:${bg};color:#fff;font-size:32px;font-weight:700;padding:8px 22px;border-radius:999px;white-space:nowrap">${html}</div>`;
+// 出典の札（旬の題材なので、確かめた日付を必ず添える）
+const src = (k, x, y, w, html) => note(k, x, y, w, html, "justify-content:flex-start;font-size:26px");
+// 吹き出し（電話のたとえ）。side = "s"（サポートの人・右・オレンジ）/ "h"（手を動かす人・左・青）
+const bubble = (k, x, y, w, html, side) => `<div class="abs" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;background:#fff;border:4px solid ${side === "s" ? "var(--acc)" : "var(--blue)"};border-radius:28px;padding:16px 26px;font-size:36px;font-weight:700;line-height:1.35">${html}</div>`;
+// 光る文字（コードの一部を、話している間だけオレンジの地にする）
+function mark(v, k, on) { const e = q(v, k); if (!e) return; e.style.background = on ? "#E4572E" : "transparent"; e.style.borderRadius = "8px"; }
+// 人（抽象化した丸と胴）。名前もキャラクター付けもしない
+const person = (k, cx, cy, color, headset = false) => `<g data-k="${k}"><circle cx="${cx}" cy="${cy}" r="46" fill="#fff" stroke="#1F2937" stroke-width="5"/>
+  <path d="M${cx - 70} ${cy + 170} Q${cx - 70} ${cy + 60} ${cx} ${cy + 60} Q${cx + 70} ${cy + 60} ${cx + 70} ${cy + 170} Z" fill="${color}" stroke="#1F2937" stroke-width="5"/>
+  </g>`;
+
+
+// 文の帯（トークンの札を横に並べる）。札は data-k=k+番号
+const strip = (k, x, y, toks, o = {}) => `<div class="abs" data-k="${k}" style="left:${x}px;top:${y}px;display:flex;gap:10px;align-items:center">
+  ${toks.map((s, i) => `<span data-k="${k}${i}" style="display:inline-block;background:${o.bg || "#fff"};border:4px solid #1F2937;border-radius:14px;padding:8px 20px;font-size:${o.fs || 46}px;font-weight:700">${s}</span>`).join("")}</div>`;
+// 論文や用語集の引用の札（左に出典、右に引用）
+const quote = (k, x, y, w, who, html, fs = 40) => `<div class="card" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;padding:28px 36px;border-color:var(--line)">
+  <div style="font-size:28px;color:var(--gray);margin-bottom:12px">${who}</div><div style="font-size:${fs}px;line-height:1.45">${html}</div></div>`;
+const ACCS = s => `<span style="color:var(--acc)">${s}</span>`;
+
+
+// ===== この回の画面（URLを打ってから画面が出るまで） =====
+// 軸のたとえは、電話でミールキットを頼む。電話帳＝DNS、もしもし・はい＝TCP、本物の店か・合言葉＝TLS、注文＝HTTP、台所で作る＝ブラウザの描画
+// 色: ブラウザから出る依頼はオレンジ、サーバーから戻る返事は青、直したやり方は緑
+
+// 横に並んだ流れの箱（番号つき）と、その間の矢印（矢印は1本ずつ別の path にする）
+const stepRow = (k, x, y, items, w = 300, h = 150, gap = 50, st = "font-size:34px") => items.map((s, i) => card(k + i, x + i * (w + gap), y, w, h, s, st)).join("");
+const stepArrows = (k, x, y, n, w = 300, gap = 50) => Array.from({ length: n - 1 }, (_, i) => A(`M ${x + (i + 1) * w + i * gap + 6} ${y} L ${x + (i + 1) * (w + gap) - 10} ${y}`, k + i)).join("");
+// ブラウザの窓（抽象化）。アドレスバーの文字は data-k=k+"u"、中身は data-k=k+"b"
+const BROWSER = (k, x, y, w, h, url, body = "") => `<div class="card" data-k="${k}" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;padding:0;border-color:#1F2937;overflow:hidden">
+  <div style="height:76px;background:#E5E7EB;border-bottom:3px solid #1F2937;display:flex;align-items:center;gap:14px;padding:0 22px">
+    <span style="width:20px;height:20px;border-radius:50%;background:#EF4444"></span><span style="width:20px;height:20px;border-radius:50%;background:#F59E0B"></span><span style="width:20px;height:20px;border-radius:50%;background:#22C55E"></span>
+    <div data-k="${k}u" class="mono" style="flex:1;margin-left:16px;background:#fff;border:3px solid #9CA3AF;border-radius:999px;padding:6px 24px;font-size:32px;font-weight:700;white-space:nowrap;overflow:hidden">${url}</div></div>
+  <div data-k="${k}b" style="position:absolute;left:0;right:0;top:79px;bottom:0">${body}</div></div>`;
+// 例のページの中身（見出しと段落と画像の四角）
+const PAGEBODY = `<div style="position:absolute;left:40px;top:36px;width:60%;height:46px;border-radius:10px;background:var(--blue)"></div>
+  <div style="position:absolute;left:40px;top:110px;width:80%;height:20px;border-radius:10px;background:#D1D5DB"></div>
+  <div style="position:absolute;left:40px;top:146px;width:70%;height:20px;border-radius:10px;background:#D1D5DB"></div>
+  <div style="position:absolute;left:40px;top:196px;width:42%;height:150px;border-radius:14px;background:#E8F0FA;border:3px solid var(--line)"></div>`;
+const PC2 = (type, k, x, y, o) => PARTS2D.partCard(type, k, x, y, o);
+
+// ---------- 0 つかみ ----------
+V(0, v => {
+  el(v, BROWSER("w", 360, 170, 1200, 620, "", PAGEBODY));
+  el(v, note("ex", 360, 800, 1200, "例として作った画面", "font-size:26px"));
+  el(v, text("q", 160, 880, 1600, `その一瞬に、${ACCS("何が起きている")}？`, "font-size:54px"));
+}, (v, t) => {
+  play(v, t, [["w", 0, "pop"], ["ex", "0@.3"], ["q", 2, "pop"]]);
+  const url = "https://www.example.com", n = Math.round(url.length * seg(t, P(0, .1), P(0, .55)));
+  q(v, "wu").textContent = url.slice(0, n);
+  q(v, "wb").style.opacity = seg(t, P(0, .8), P(0, .95));
+});
+V(3, v => {
+  el(v, BROWSER("w", 160, 160, 520, 340, "www.example.com", PAGEBODY));
+  el(v, PC2("server", "srv", 1400, 190, { name: "サーバー", w: 300, h: 250 }));
+  svg(v, 1920, 1080, [0, 1, 2, 3].map(i => A(`M 700 ${240 + i * 50} L 1380 ${240 + i * 50}`, "go" + i, true)).join("") + [0, 1, 2, 3].map(i => blueArrow(`M 1380 ${265 + i * 50} L 700 ${265 + i * 50}`, "bk" + i)).join(""));
+  el(v, stepRow("s", 160, 580, ["住所を調べる", "道をつなぐ", "本物か確かめる", "頼む"], 360, 130, 50, "font-size:36px"));
+  el(v, tag("rt", 900, 460, "？往復"));
+  el(v, card("kit", 360, 800, 1200, 140, `届くのは完成品ではなく、${ACCS("組み立て式")}`, "font-size:44px"));
+}, (v, t) => {
+  play(v, t, [["w", 3], ["srv", 3], ["s0", "3@.2"], ["s1", "3@.4"], ["s2", "3@.6"], ["s3", "3@.85"], ["rt", "3@.9", "pop"], ["kit", 4, "pop"]]);
+  for (let i = 0; i < 4; i++) { q(v, "go" + i).style.opacity = seg(t, P(3, .2 + i * .2), P(3, .3 + i * .2)); q(v, "bk" + i).style.opacity = seg(t, P(3, .3 + i * .2), P(3, .4 + i * .2)); }
+});
+
+// ---------- 1 電話で頼み、台所で組み立てる ----------
+const KIT = ["①電話帳で<br>番号を調べる", "②もしもし<br>・はい", "③本物の店か<br>・合言葉", "④注文する", "⑤届いた材料で<br>台所で作る"];
+V(7, v => {
+  el(v, text("h", 160, 120, 1600, "相手を探して、つないで、頼んで、組み立てる", "font-size:46px"));
+  el(v, text("t", 160, 220, 1600, `たとえるなら、${ACCS("電話でミールキットを頼む")}`, "font-size:52px"));
+  el(v, stepRow("k", 120, 360, KIT, 300, 190, 40, "font-size:32px"));
+  svg(v, 1920, 1080, stepArrows("ka", 120, 455, 5, 300, 40));
+  el(v, card("box", 660, 620, 600, 200, `<div>材料 ＋ レシピ<br><span style="font-size:32px;color:var(--gray)">自分の台所で作る</span></div>`, "font-size:42px;border-color:var(--acc)"));
+}, (v, t) => {
+  play(v, t, [["h", 7], ["t", 9, "pop"], ["box", 10, "pop"], ["k0", 11], ["ka0", 12], ["k1", 12], ["ka1", "12@.5"], ["k2", "12@.5"], ["ka2", 13], ["k3", 13], ["ka3", "13@.4"], ["k4", "13@.4"]],
+    [["k0", 11, 12], ["k1", 12, "12@.5"], ["k2", "12@.5", 13], ["k3", 13, "13@.4"], ["k4", "13@.4"]]);
+}, 0);
+const MAP = [["電話帳で番号を調べる", "DNS"], ["もしもし・はい", "TCP"], ["本物の店か・合言葉", "TLS"], ["注文する", "HTTPのリクエスト"], ["材料とレシピ", "HTML・CSS・JavaScript"], ["台所", "ブラウザ"]];
+V(14, v => {
+  el(v, text("h", 160, 110, 1600, "本物の言葉では", "font-size:46px"));
+  MAP.forEach(([a, b], i) => {
+    el(v, card("a" + i, 200, 200 + i * 118, 640, 96, a, "font-size:34px"));
+    el(v, card("b" + i, 1060, 200 + i * 118, 660, 96, b, "font-size:36px;border-color:var(--blue);color:var(--blue)"));
+  });
+  svg(v, 1920, 1080, MAP.map((_, i) => A(`M 850 ${248 + i * 118} L 1050 ${248 + i * 118}`, "ar" + i)).join(""));
+}, (v, t) => {
+  const it = [["h", 14]];
+  MAP.forEach((_, i) => { const s = `14@${(.1 + i * .13).toFixed(2)}`; it.push(["a" + i, s], ["ar" + i, s], ["b" + i, s, "pop"]); });
+  play(v, t, it, [["b0", 16], ["a0", 16]]);
+}, 0);
+
+// ---------- 2 名前から住所を引く ----------
+V(17, v => {
+  el(v, card("url", 160, 300, 620, 130, `<span class="mono">www.example.com</span>`, "font-size:42px"));
+  svg(v, 1920, 1080, A("M 800 365 L 1100 365", "ar", true));
+  el(v, card("ip", 1120, 300, 640, 130, `<span class="mono">203.0.113.10</span>`, "font-size:46px;border-color:var(--blue);color:var(--blue)"));
+  el(v, text("l1", 160, 450, 620, "名前", "font-size:36px;color:var(--gray)"));
+  el(v, text("l2", 1120, 450, 640, "住所（IPアドレス）", "font-size:36px;color:var(--gray)"));
+  el(v, note("ex", 1120, 510, 640, "例として作った住所", "font-size:26px"));
+  el(v, text("d", 160, 640, 1600, `名前を住所に引き直す仕組み ＝ ${ACCS("DNS")}`, "font-size:54px"));
+  el(v, note("d2", 160, 740, 1600, "Domain Name System（ドメイン・ネーム・システム）", "font-size:34px"));
+}, (v, t) => play(v, t, [["url", 17], ["l1", 17], ["ar", 18], ["ip", "18@.3", "pop"], ["l2", "18@.3"], ["ex", "18@.5"], ["d", 19, "pop"], ["d2", "19@.5"]]), 1);
+
+const HOPS = [["root", "ルート", 700, 160], ["com", "「.com」の係", 1060, 360], ["ex", "「example.com」の係", 1420, 560]];
+V(20, v => {
+  el(v, PC2("device", "br", 80, 360, { name: "ブラウザ", w: 240, h: 210 }));
+  el(v, PC2("dns", "res", 380, 360, { name: "名前解決の<br>サーバー", w: 260, h: 210, fs: 30 }));
+  HOPS.forEach(([k, n, x, y]) => el(v, PC2("dns", k, x, y, { name: n, w: 320, h: 180, icon: 76, fs: 30 })));
+  svg(v, 1920, 1080, A("M 330 465 L 370 465", "a0") +
+    A("M 650 420 L 690 250", "q1", true) + blueArrow("M 700 290 L 660 450", "r1") +
+    A("M 650 480 L 1050 450", "q2", true) + blueArrow("M 1050 500 L 660 510", "r2") +
+    A("M 650 530 L 1410 650", "q3", true) + blueArrow("M 1410 700 L 660 560", "r3"));
+  el(v, tag("t1", 760, 360, "「.comはあっち」", "var(--blue)"));
+  el(v, tag("t2", 1060, 560, "「example.comはあっち」", "var(--blue)"));
+  el(v, tag("t3", 900, 800, "「203.0.113.10です」", "var(--blue)"));
+  el(v, card("big", 360, 150, 1200, 150, `全部が載った<br>大きな電話帳は1冊？`, "font-size:40px;border-color:var(--gray)"));
+  el(v, text("rf", 160, 920, 1600, `近い係を案内する ＝ ${ACCS("リファラル")}（紹介）`, "font-size:42px"));
+}, (v, t) => {
+  play(v, t, [["big", 20], ["br", 21], ["res", 21], ["a0", 21], ["root", 22], ["q1", 22], ["r1", "22@.5"], ["t1", "22@.6"], ["com", 23], ["q2", 23], ["r2", "23@.3"], ["t2", "23@.35"], ["ex", "23@.5"], ["q3", "23@.6"], ["r3", "23@.85"], ["t3", "23@.9"], ["rf", 25, "pop"]]);
+  q(v, "big").style.opacity = Math.min(+q(v, "big").style.opacity, 1 - seg(t, L(21), L(21) + .4));
+}, 1);
+
+V(26, v => {
+  el(v, text("h", 160, 110, 1600, "ルートは1台？", "font-size:48px"));
+  "abcdefghijklm".split("").forEach((c, i) => el(v, card("r" + i, 160 + (i % 7) * 230, 240 + Math.floor(i / 7) * 190, 190, 150, `<span class="mono">${c}</span>`, "font-size:60px" + (c === "m" ? ";border-color:var(--acc)" : ""))));
+  el(v, tag("wide", 1560, 600, "WIDE Project（日本）"));
+  el(v, card("sum", 160, 680, 1300, 130, "13の名前 ・ 12の組織 ・ 世界中に数百台", "font-size:44px;border-color:var(--blue)"));
+  el(v, src("s", 160, 860, 1600, "出典: IANA「Root Servers」"));
+}, (v, t) => {
+  const it = [["h", 26]];
+  for (let i = 0; i < 13; i++) it.push(["r" + i, `27@${(.05 + i * .05).toFixed(2)}`, "pop"]);
+  it.push(["sum", "27@.75"], ["wide", "28@.6", "pop"], ["s", "28@.2"]);
+  play(v, t, it, [["r12", "28@.55"]]);
+}, 1);
+
+V(29, v => {
+  el(v, PC2("device", "br", 120, 330, { name: "ブラウザ", w: 260, h: 220 }));
+  el(v, PC2("dns", "res", 560, 330, { name: "名前解決のサーバー", w: 380, h: 220, fs: 32 }));
+  svg(v, 1920, 1080, A("M 390 420 L 550 420", "q", true) + blueArrow("M 550 470 L 390 470", "r"));
+  el(v, card("memo", 1020, 300, 760, 200, `<div><span class="mono">www.example.com → 203.0.113.10</span><br><span style="color:var(--acc)" data-k="ttl">あと3600秒</span></div>`, "font-size:34px;background:#FEF3C7;border-color:#D99A1E"));
+  el(v, note("ex", 1020, 510, 760, "例として作ったメモ", "font-size:26px"));
+  el(v, text("t", 160, 640, 1600, `覚えていい時間 ＝ ${ACCS("TTL")}（Time To Live）`, "font-size:50px"));
+  el(v, text("t2", 160, 750, 1600, "TTLの間は、ルートからたどらずに、すぐ答える", "font-size:40px;color:var(--blue)"));
+  el(v, text("t3", 160, 860, 1600, "ブラウザは「これの住所を教えて」と頼むだけ", "font-size:40px"));
+}, (v, t) => {
+  play(v, t, [["br", 29], ["res", 29], ["q", "29@.4"], ["memo", 30], ["ex", "30@.3"], ["t", "30@.5", "pop"], ["r", 31], ["t2", "31@.3"], ["t3", 33]], [["res", 33]]);
+  const n = Math.max(0, Math.round(3600 - (t - L(30)) * 20)); q(v, "ttl").textContent = `あと${t < L(30) ? 3600 : n}秒`;
+}, 1);
+
+// ---------- 3 つないで、本物か確かめる（3Dの見せ場） ----------
+V(34, v => {
+  const p = panel3d(v, "shake");
+  el(p, `<div class="p3cap" data-k="title" style="left:72px;top:112px;font-size:46px">頼む前に、道をつないで、確かめる</div>`);
+  el(p, p3tag("device", "nb", "ブラウザ"));
+  el(p, p3tag("server", "ns", "サーバー"));
+  el(p, `<div class="p3cap" data-k="cnt" style="right:72px;top:112px;font-size:46px;background:#fff;padding:12px 30px;border-radius:16px;border:4px solid var(--ink)">0往復</div>`);
+  ["SYN", "SYN,ACK", "ACK"].forEach((s, i) => el(p, `<div class="p3cap mono" data-k="m${i}" style="font-size:40px;background:#fff;padding:8px 22px;border-radius:12px;border:3px solid ${i === 1 ? "var(--blue)" : "var(--acc)"};color:${i === 1 ? "var(--blue)" : "var(--acc)"}">${s}</div>`));
+  el(p, `<div class="p3cap" data-k="hs" style="left:72px;bottom:60px;font-size:40px;background:#fff;padding:12px 28px;border-radius:14px;border:3px solid var(--line)">TCP: 3回の合図（3-way handshake）</div>`);
+  el(p, `<div class="p3cap" data-k="tls" style="left:72px;bottom:60px;font-size:40px;background:#fff;padding:12px 28px;border-radius:14px;border:3px solid var(--green)">TLS 1.3: 証明書を見せて、暗号の鍵を決める</div>`);
+  el(p, `<div class="p3cap" data-k="cert" style="font-size:36px;background:#E6F4EC;padding:8px 22px;border-radius:12px;border:3px solid var(--green);color:var(--green)">証明書</div>`);
+  el(p, `<div class="p3cap" data-k="why" style="right:72px;bottom:60px;font-size:36px;background:#fff;padding:12px 28px;border-radius:14px;border:3px solid var(--blue)">3回目で、サーバーも「自分の返事が届いた」と分かる</div>`);
+}, (v, t) => {
+  use3d(v);
+  const r = G3D.shake.draw(t, T3());
+  q(v, "title").style.opacity = seg(t, L(34), L(34) + .5);
+  tagAt(q(v, "nb"), r.client); tagAt(q(v, "ns"), r.server);
+  q(v, "nb").style.opacity = q(v, "ns").style.opacity = seg(t, L(34) + .2, L(34) + .6);
+  const c = q(v, "cnt"); c.textContent = `${r.trips}往復`; c.style.opacity = seg(t, L(35), L(35) + .4);
+  r.msgs.forEach((m, i) => { const e = q(v, "m" + i); e.style.opacity = m.op; if (m.op > 0) tagAt(e, m.pos, -60, -70); });
+  q(v, "hs").style.opacity = seg(t, P(38, .6), E(38)) * (1 - seg(t, L(43), L(43) + .3));
+  q(v, "why").style.opacity = seg(t, L(41), L(41) + .4) * (1 - seg(t, L(42), L(42) + .3));
+  q(v, "tls").style.opacity = seg(t, L(43) + .2, L(43) + .6);
+  const ce = q(v, "cert"); ce.style.opacity = r.cert.op; if (r.cert.op > 0) tagAt(ce, r.cert.pos, -70, -60);
+}, 2);
+
+V(47, v => {
+  el(v, text("h", 160, 110, 1600, "頼む前の往復の数", "font-size:48px"));
+  [["TLS 1.3", 1], ["TLS 1.2", 2]].forEach(([n, k], i) => {
+    el(v, text("n" + i, 160, 240 + i * 150, 300, n, "font-size:40px;justify-content:flex-end"));
+    el(v, `<div class="abs" data-k="b${i}" style="left:500px;top:${240 + i * 150}px;height:90px;width:${k * 400}px;background:${i ? "var(--gray)" : "var(--green)"};border-radius:12px"></div>`);
+    el(v, text("v" + i, 520 + k * 400, 240 + i * 150, 300, `${k}往復`, "font-size:40px;justify-content:flex-start"));
+  });
+  el(v, card("c3", 160, 580, 780, 150, `TCP ＋ TLS 1.3<br>＝ <span style="color:var(--green)">2往復</span>`, "font-size:40px"));
+  el(v, card("c2", 980, 580, 780, 150, `TCP ＋ TLS 1.2<br>＝ 3往復`, "font-size:40px"));
+  el(v, text("nt", 160, 760, 1600, "ここまでで、まだ何も頼んでいない", "font-size:40px;color:var(--acc)"));
+  el(v, card("f", 360, 860, 1200, 130, `仮に1往復50ミリ秒 × 2往復 ＝ ${ACCS("100ミリ秒")}`, "font-size:44px"));
+}, (v, t) => {
+  play(v, t, [["h", 47], ["n0", 48], ["b0", 48], ["v0", "48@.3"], ["n1", "48@.55"], ["b1", "48@.55"], ["v1", "48@.8"], ["c3", 49], ["c2", "49@.3"], ["nt", "49@.65"], ["f", "51@.4", "pop"]]);
+  ["b0", "b1"].forEach((k, i) => { const e = q(v, k); e.style.transformOrigin = "left"; e.style.transform = `scaleX(${seg(t, i ? P(48, .55) : L(48), (i ? P(48, .55) : L(48)) + .6)})`; });
+}, 2);
+
+// ---------- 4 頼んで、少しずつ届く ----------
+V(52, v => {
+  el(v, text("h", 160, 110, 1600, "HTTPの注文票で頼む", "font-size:48px"));
+  el(v, CODE("req", 160, 240, `<span data-k="l1">GET / HTTP/1.1</span>\n<span data-k="l2">Host: www.example.com</span>`, "font-size:46px"));
+  el(v, card("memo", 1160, 230, 600, 280, `<div>注文票<br><span style="font-size:30px;color:var(--gray)">何を ・ どの店あて</span></div>`, "font-size:42px;background:#FEF3C7;border-color:#D99A1E"));
+  el(v, note("ap", 160, 470, 900, "くわしくはAPIの回（注文票＝リクエスト）", "font-size:30px;justify-content:flex-start"));
+  el(v, PC2("server", "srv", 160, 580, { name: "1台のサーバー", w: 340, h: 260 }));
+  ["www.example.com", "shop.example.com", "blog.example.com"].forEach((s, i) => el(v, card("s" + i, 620, 580 + i * 95, 620, 80, `<span class="mono">${s}</span>`, "font-size:32px")));
+  el(v, text("nt", 1280, 650, 500, "どのサイトあてかは、Hostの行で分かる", "font-size:36px;color:var(--blue)"));
+}, (v, t) => {
+  play(v, t, [["h", 52], ["req", 53], ["memo", "53@.3"], ["ap", "53@.5"], ["srv", 56], ["s0", "56@.15"], ["s1", "56@.25"], ["s2", "56@.35"], ["nt", "56@.6"]], [["s0", "56@.6"]]);
+  mark(v, "l1", t > L(54) && t < P(54, .4)); mark(v, "l2", t > P(54, .4) && t < E(56));
+}, 3);
+
+V(57, v => {
+  el(v, text("h", 160, 110, 1600, "返事は、少しずつ増やしながら届く", "font-size:46px"));
+  el(v, PC2("server", "srv", 120, 330, { name: "サーバー", w: 260, h: 230 }));
+  el(v, PC2("device", "br", 1580, 330, { name: "ブラウザ", w: 240, h: 230 }));
+  [1, 2, 4, 8].forEach((m, i) => el(v, `<div class="abs" data-k="p${i}" style="left:${440 + i * 280}px;top:${445 - m * 12}px;width:220px;height:${m * 24}px;background:var(--blue);border-radius:10px"></div>`));
+  el(v, tag("k14", 440, 480, "最初 約14KB", "var(--blue)"));
+  el(v, text("x2", 700, 640, 860, "往復ごとに、およそ倍", "font-size:40px"));
+  el(v, card("tip", 260, 760, 1400, 140, `描き始めに要る物は、${ACCS("最初の14KB")}に入れる`, "font-size:42px;border-color:var(--green)"));
+  el(v, src("s", 160, 930, 1600, "出典: MDN「Populating the page: how browsers work」"));
+}, (v, t) => play(v, t, [["h", 57], ["srv", 57], ["br", 57], ["p0", 58], ["k14", "58@.4"], ["p1", 59], ["p2", "59@.3"], ["p3", "59@.6"], ["x2", "59@.5"], ["tip", 61, "pop"], ["s", "58@.6"]]), 3);
+
+// ---------- 5 届いた文字から画面を組み立てる ----------
+const HTML = `<span data-k="c0">&lt;html&gt;</span>
+  <span data-k="c1">&lt;head&gt;</span>
+    <span data-k="c2">&lt;link href="style.css"&gt;</span>
+  &lt;/head&gt;
+  <span data-k="c3">&lt;body&gt;</span>
+    <span data-k="c4">&lt;h1&gt;お知らせ&lt;/h1&gt;</span>
+    <span data-k="c5">&lt;p&gt;本日から…&lt;/p&gt;</span>
+    <span data-k="c6">&lt;img src="photo.jpg"&gt;</span>
+    <span data-k="c7">&lt;script src="app.js"&gt;</span>
+  &lt;/body&gt;
+&lt;/html&gt;`;
+const TREE = [["html", 1300, 200], ["head", 1080, 360], ["body", 1520, 360], ["h1", 1320, 540], ["p", 1520, 540], ["img", 1720, 540]];
+V(62, v => {
+  el(v, CODE("code", 120, 150, HTML, "font-size:32px;line-height:1.45"));
+  el(v, note("ex", 120, 880, 800, "例として作った短いHTML", "font-size:26px;justify-content:flex-start"));
+  svg(v, 1920, 1080, [[0, 1], [0, 2], [2, 3], [2, 4], [2, 5]].map(([a, b], i) => `<line data-k="e${i}" x1="${TREE[a][1]}" y1="${TREE[a][2] + 40}" x2="${TREE[b][1]}" y2="${TREE[b][2] - 40}" stroke="#9CA3AF" stroke-width="5"/>`).join(""));
+  TREE.forEach(([n, x, y], i) => el(v, card("n" + i, x - 90, y - 40, 180, 80, `<span class="mono">${n}</span>`, "font-size:32px;border-color:var(--blue)")));
+  el(v, text("dom", 1000, 650, 860, `部品の木 ＝ ${ACCS("DOM")}`, "font-size:48px"));
+  el(v, text("nest", 1000, 740, 860, "ページの中に本文、本文の中に見出しと段落", "font-size:32px;color:var(--gray)"));
+}, (v, t) => {
+  const it = [["code", 62], ["ex", "62@.4"], ["dom", "63@.6", "pop"], ["nest", 65]];
+  TREE.forEach((_, i) => it.push(["n" + i, `63@${(.15 + i * .07).toFixed(2)}`, "pop"]));
+  for (let i = 0; i < 5; i++) it.push(["e" + i, `63@${(.2 + i * .07).toFixed(2)}`]);
+  play(v, t, it, [["n3", 65], ["n4", 65]]);
+  for (let i = 0; i < 8; i++) mark(v, "c" + i, t > P(63, .1 + i * .06) && t < P(63, .16 + i * .06));
+}, 4);
+
+V(66, v => {
+  el(v, CODE("code", 120, 150, HTML, "font-size:32px;line-height:1.45"));
+  el(v, PC2("server", "srv", 1480, 360, { name: "サーバー", w: 300, h: 240 }));
+  [["style.css", 260, 2], ["photo.jpg", 500, 6], ["app.js", 560, 7]].forEach(([s, y, c], i) => {
+    el(v, tag("o" + i, 980, 250 + i * 170, `${s} も注文`));
+  });
+  svg(v, 1920, 1080, [0, 1, 2].map(i => A(`M 880 ${290 + i * 170} L 1470 ${400 + i * 40}`, "a" + i, true)).join(""));
+  el(v, card("kit", 980, 760, 800, 140, `ミールキットなら1箱で届く<br>→ ${ACCS("ここがたとえと違う")}`, "font-size:36px;border-color:var(--acc)"));
+  el(v, card("pre", 120, 800, 800, 150, `先を走って要る物を探す係<br>＝ プリロードスキャナ`, "font-size:36px;border-color:var(--blue)"));
+}, (v, t) => {
+  play(v, t, [["code", 66], ["srv", 66], ["o0", "66@.3"], ["a0", "66@.3"], ["o1", "66@.55"], ["a1", "66@.55"], ["o2", "66@.8"], ["a2", "66@.8"], ["kit", 68, "pop"], ["pre", "69@.4", "pop"]]);
+  mark(v, "c2", t > P(66, .25) && t < P(66, .5)); mark(v, "c6", t > P(66, .5) && t < P(66, .75)); mark(v, "c7", t > P(66, .75) && t < E(66));
+}, 4);
+
+V(70, v => {
+  el(v, card("dom", 120, 220, 360, 140, "DOM<br><span style='font-size:28px;color:var(--gray)'>HTMLから</span>", "font-size:40px;border-color:var(--blue)"));
+  el(v, card("css", 120, 420, 360, 140, "CSSOM<br><span style='font-size:28px;color:var(--gray)'>CSSから</span>", "font-size:40px;border-color:#7C3AED"));
+  svg(v, 1920, 1080, A("M 490 290 L 610 370", "a0") + A("M 490 490 L 610 410", "a1") + A("M 1010 390 L 1090 390", "a2") + A("M 1370 390 L 1450 390", "a3") + A("M 1660 480 L 1660 560", "a4"));
+  el(v, card("rt", 620, 310, 380, 160, "レンダーツリー<br><span style='font-size:28px;color:var(--gray)'>画面に出す物だけ</span>", "font-size:36px"));
+  el(v, card("lay", 1100, 310, 260, 160, "レイアウト<br><span style='font-size:26px;color:var(--gray)'>どこに・どの大きさ</span>", "font-size:34px"));
+  el(v, card("pt", 1460, 310, 380, 160, "ペイント<br>・合成", "font-size:38px"));
+  el(v, BROWSER("w", 1380, 570, 460, 330, "", PAGEBODY));
+  el(v, text("kt", 120, 700, 1200, "台所で、材料を並べて、盛り付ける", "font-size:40px;color:var(--acc)"));
+}, (v, t) => play(v, t, [["dom", 70], ["css", 71], ["a0", "71@.5"], ["a1", "71@.5"], ["rt", "71@.6", "pop"], ["a2", 72], ["lay", 72, "pop"], ["a3", 73], ["pt", 73, "pop"], ["a4", "73@.5"], ["w", "73@.5"], ["kt", 74]], [["lay", 72, 73], ["pt", 73, 74]]), 4);
+
+V(75, v => {
+  el(v, CODE("code", 120, 150, HTML, "font-size:32px;line-height:1.45"));
+  el(v, `<div class="abs" data-k="rd" style="left:80px;top:0;width:24px;height:24px;border-radius:50%;background:var(--acc)"></div>`);
+  el(v, card("stop", 1040, 300, 760, 180, `scriptタグで、HTMLを読むのを${ACCS("止める")}`, "font-size:42px;border-color:var(--acc)"));
+  el(v, card("why", 1040, 540, 760, 180, "JavaScriptが中身を<br>書き換えるかもしれないから", "font-size:38px"));
+  el(v, text("w", 1040, 780, 760, "止めている間、画面の組み立ても進まない", "font-size:34px;color:var(--acc)"));
+}, (v, t) => {
+  play(v, t, [["code", 75], ["rd", 75], ["stop", 76, "pop"], ["why", 77], ["w", "77@.5"]]);
+  const y = 183 + 371 * seg(t, P(75, .3), P(76, .4)); q(v, "rd").style.top = y + "px";
+  mark(v, "c7", t > P(76, .4));
+}, 4);
+
+// ---------- 6 開発者ツールとcurlで測る ----------
+const BARS = [["DNS lookup", 80, "住所を引く"], ["Initial connection", 160, "つなぐ・確かめる"], ["Waiting for server response", 240, "返事待ち"], ["Content download", 120, "ダウンロード"]];
+V(78, v => {
+  el(v, text("h", 160, 110, 1600, "開発者ツールの時間の内訳（描き直した図）", "font-size:44px"));
+  let x = 760;
+  BARS.forEach(([n, w, s], i) => {
+    el(v, text("n" + i, 40, 240 + i * 130, 700, `<span class="mono">${n}</span>`, "font-size:32px;justify-content:flex-end"));
+    el(v, `<div class="abs" data-k="b${i}" style="left:${x}px;top:${240 + i * 130}px;width:${w}px;height:70px;background:${i === 2 ? "var(--acc)" : "var(--blue)"};border-radius:10px"></div>`);
+    el(v, tag("t" + i, x + w + 20, 252 + i * 130, s, "var(--gray)"));
+    x += w;
+  });
+  el(v, card("slow", 160, 800, 1600, 130, "どの帯が長いかで、調べる場所の当たりを付ける", "font-size:42px;border-color:var(--green)"));
+  el(v, src("s", 160, 950, 1600, "出典: Chrome for Developers「Network features reference」"));
+}, (v, t) => {
+  const it = [["h", 78], ["s", 79]];
+  BARS.forEach((_, i) => it.push(["n" + i, `80@${(.1 + i * .2).toFixed(2)}`], ["b" + i, `80@${(.1 + i * .2).toFixed(2)}`], ["t" + i, 81]));
+  it.push(["slow", 82, "pop"]);
+  play(v, t, it);
+  const k = seg(t, P(83, .05), P(83, .4)); q(v, "b2").style.width = (240 + 260 * k) + "px";
+  q(v, "t2").style.left = (760 + 80 + 160 + 240 + 260 * k + 20) + "px";
+  q(v, "b3").style.left = (760 + 80 + 160 + 240 + 260 * k) + "px"; q(v, "t3").style.left = (760 + 80 + 160 + 240 + 260 * k + 120 + 20) + "px";
+}, 5);
+
+V(84, v => {
+  el(v, text("h", 160, 110, 1600, "curlで、段ごとに時間を出す", "font-size:46px"));
+  el(v, CODE("cmd", 120, 220, `curl -o /dev/null -s -w \\
+  "<span data-k="v0">名前 %{time_namelookup}</span>\\n<span data-k="v1">接続 %{time_connect}</span>\\n<span data-k="v2">TLS %{time_appconnect}</span>\\n<span data-k="v3">最初の1バイト %{time_starttransfer}</span>\\n<span data-k="v4">合計 %{time_total}</span>\\n" \\
+  https://www.example.com`, "font-size:30px;line-height:1.5"));
+  el(v, CODE("out", 120, 560, `名前 0.012
+接続 0.037
+TLS 0.063
+最初の1バイト 0.118
+合計 0.124`, "font-size:34px;background:#111827"));
+  el(v, note("ex", 120, 900, 600, "数字は例として作った値（単位は秒）", "font-size:26px;justify-content:flex-start"));
+  el(v, card("sw", 900, 600, 880, 150, "章ごとのストップウォッチ", "font-size:42px;border-color:var(--blue)"));
+  el(v, text("job", 900, 800, 880, "障害の調査を任されたときに頼りになる", "font-size:36px;color:var(--blue)"));
+  el(v, src("s", 900, 950, 880, "出典: Everything curl「Available --write-out variables」"));
+}, (v, t) => {
+  play(v, t, [["h", 84], ["cmd", 85], ["out", 86], ["ex", "86@.3"], ["sw", 87, "pop"], ["job", 88], ["s", "86@.5"]]);
+  for (let i = 0; i < 5; i++) mark(v, "v" + i, t > P(86, .1 + i * .17) && t < P(86, .27 + i * .17));
+}, 5);
+
+// ---------- 7 反映されない・急に見られない・真っ白 ----------
+V(89, v => {
+  el(v, text("h", 160, 110, 1600, "つまずき①: 一部の人だけ、古いサーバーを見ている", "font-size:44px"));
+  el(v, PC2("server", "old", 1120, 250, { name: "古いサーバー", w: 300, h: 230, fs: 30 }));
+  el(v, PC2("server", "new", 1480, 250, { name: "新しいサーバー", w: 300, h: 230, fs: 30 }));
+  el(v, PC2("dns", "res", 160, 250, { name: "名前解決のサーバー", w: 380, h: 230, fs: 30 }));
+  el(v, card("memo", 600, 270, 460, 190, `<div>古い住所のメモ<br><span style="color:var(--acc)" data-k="ttl">あと3600秒</span></div>`, "font-size:34px;background:#FEF3C7;border-color:#D99A1E"));
+  svg(v, 1920, 1080, A("M 1060 360 L 1110 360", "ao", true));
+  el(v, card("cause", 160, 560, 1600, 120, `原因: TTLが切れるまで、古い答えを返す`, "font-size:40px;border-color:var(--acc)"));
+  el(v, card("fix", 160, 720, 1600, 140, `引っ越しの前に、${ACCS("TTLを短く")}しておく`, "font-size:44px;border-color:var(--green)"));
+}, (v, t) => {
+  play(v, t, [["h", 89], ["res", 90], ["old", 90], ["new", 90], ["memo", "90@.4"], ["ao", "90@.6"], ["cause", 91, "pop"], ["fix", 93, "pop"]], [["old", "90@.6", 93]]);
+  q(v, "ttl").textContent = `あと${t > L(93) ? 60 : 3600}秒`;
+}, 6);
+
+V(94, v => {
+  el(v, text("h", 160, 110, 1600, "つまずき②: ある日、急に見られない", "font-size:44px"));
+  el(v, card("cert", 160, 240, 620, 360, `<div>証明書<br><span style="font-size:30px;color:var(--gray)">有効期限: 〜の日まで</span></div>`, "font-size:46px;border-color:var(--green)"));
+  el(v, `<div class="abs" data-k="stamp" style="left:420px;top:400px;transform:rotate(-12deg);border:6px solid #DC2626;color:#DC2626;font-size:52px;font-weight:700;padding:6px 26px;border-radius:12px;background:rgba(255,255,255,.8)">期限切れ</div>`);
+  el(v, card("len", 900, 240, 860, 200, `<div>最長の有効期間<br><span class="mono">398日</span> → <span style="color:var(--acc)" class="mono">47日</span>（2029年3月）</div>`, "font-size:40px"));
+  el(v, src("s", 900, 460, 860, "出典: CA/Browser Forum「Ballot SC081v3」（2025年4月）"));
+  el(v, card("fix", 900, 560, 860, 140, `${ACCS("自動で更新")}する仕組みが前提に`, "font-size:42px;border-color:var(--green)"));
+}, (v, t) => play(v, t, [["h", 94], ["cert", 96], ["stamp", "96@.6", "pop"], ["len", 97, "pop"], ["s", "97@.4"], ["fix", 99, "pop"]]), 6);
+
+V(100, v => {
+  el(v, text("h", 160, 110, 1600, "つまずき③: 開くと、しばらく真っ白", "font-size:44px"));
+  el(v, CODE("bad", 120, 230, `&lt;head&gt;
+  <span data-k="s1">&lt;script src="big.js"&gt;&lt;/script&gt;</span>
+&lt;/head&gt;`, "font-size:32px"));
+  el(v, BROWSER("w1", 120, 500, 720, 380, "www.example.com", ""));
+  el(v, text("wt", 120, 900, 720, "真っ白のまま待つ", "font-size:36px;color:var(--acc)"));
+  el(v, CODE("good", 1000, 230, `&lt;head&gt;
+  &lt;script src="big.js" <span data-k="df" style="color:#86EFAC">defer</span>&gt;&lt;/script&gt;
+&lt;/head&gt;`, "font-size:32px"));
+  el(v, BROWSER("w2", 1000, 500, 720, 380, "www.example.com", PAGEBODY));
+  el(v, text("gt", 1000, 900, 720, "HTMLを読み続けて、先に画面が出る", "font-size:36px;color:var(--green)"));
+  el(v, card("warn", 460, 380, 1000, 100, "実行の順番・タイミングが変わる → 動きを確かめる", "font-size:34px;border-color:var(--acc)"));
+}, (v, t) => {
+  play(v, t, [["h", 100], ["bad", 101], ["w1", "101@.3"], ["wt", "101@.6"], ["good", 102], ["w2", "102@.3"], ["gt", "102@.6"], ["warn", 104, "pop"]]);
+  mark(v, "s1", t > P(101, .4) && t < E(101));
+  q(v, "w2b").style.opacity = seg(t, P(102, .5), P(102, .8));
+}, 6);
+
+// ---------- 8 引いて、つないで、組み立てる ----------
+const FLOW = ["DNS<br><span style='font-size:26px'>住所を引く</span>", "TCP<br><span style='font-size:26px'>つなぐ</span>", "TLS<br><span style='font-size:26px'>確かめる</span>", "HTTP<br><span style='font-size:26px'>頼む</span>", "DOM・CSSOM<br><span style='font-size:26px'>木を作る</span>", "レイアウト<br><span style='font-size:26px'>置き場所</span>", "ペイント<br><span style='font-size:26px'>描く</span>"];
+V(105, v => {
+  el(v, stepRow("f", 60, 180, FLOW, 230, 150, 30, "font-size:32px"));
+  svg(v, 1920, 1080, stepArrows("fa", 60, 255, 7, 230, 30));
+  el(v, tag("r1", 360, 360, "1往復", "var(--gray)")); el(v, tag("r2", 620, 360, "1往復", "var(--gray)")); el(v, tag("r3", 880, 360, "1往復", "var(--gray)"));
+  el(v, card("kit", 360, 460, 1200, 130, `届くのは、材料（HTML・CSS）とレシピ。${ACCS("ブラウザが組み立てる")}`, "font-size:38px"));
+  ["名前は、DNSで住所に引き直す（TTLの間は覚えておく）", "httpsは、頼む前にTCPとTLSで2往復", "HTMLを読みながら部品を頼み、木を作って描く"].forEach((s, i) => el(v, card("p" + i, 160, 640 + i * 120, 1600, 100, s, "font-size:36px;justify-content:flex-start;padding-left:40px;border-color:var(--green)")));
+}, (v, t) => {
+  const it = [];
+  for (let i = 0; i < 7; i++) it.push(["f" + i, `105@${(.05 + i * .12).toFixed(2)}`, "pop"]);
+  for (let i = 0; i < 6; i++) it.push(["fa" + i, `105@${(.1 + i * .12).toFixed(2)}`]);
+  it.push(["r1", "105@.3"], ["r2", "105@.45"], ["r3", "105@.6"], ["kit", 106, "pop"], ["p0", "106@.6"], ["p1", 107], ["p2", "107@.5"]);
+  play(v, t, it, [["f4", 106, 107], ["f5", 106, 107], ["f6", 106, 107]]);
+});
+
+
+// ---------- 初期化 ----------
+function init(data) {
+  D = data;
+  const root = document.getElementById("views");
+  VIEWS.sort((a, b) => a.from - b.from);
+  VIEWS.forEach((w, i) => { w.el = el(root, `<div class="view"></div>`); w.build(w.el); w.next = VIEWS[i + 1] ? VIEWS[i + 1].from : null; });
+  // .center（横並びのflex）の直下に<br>があると、行が横に並んでしまう。中身を1つのdivに包んで普通の改行にする
+  document.querySelectorAll("#views .center").forEach(e => {
+    if (e.childNodes.length > 1) { const w = document.createElement("div"); while (e.firstChild) w.appendChild(e.firstChild); e.appendChild(w); }
+  });
+  return VIEWS.length;
+}
+
+// ---------- 2Dの場面を画面いっぱいに広げる ----------
+// 字幕を出さないので、ヘッダーの下〜画面の下端まで使える。場面ごとに「実際に見えている中身の範囲」を測り、
+// その範囲が FIT の枠に収まる最大の倍率で拡大して、枠の中央に置く（場面ごとに座標を手で直さなくて済む）
+const FIT = { x0: 72, x1: 1848, y0: 116, y1: 1036, max: 1.45 };
+function visibleOpacity(e, root) { let o = 1; for (let n = e; n && n !== root; n = n.parentNode) { if (n.nodeType !== 1) continue; const cs = getComputedStyle(n); if (cs.display === "none" || cs.visibility === "hidden") return 0; o *= +cs.opacity; } return o; }
+function visibleBox(v) {
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  const add = (r, m = 0) => { if (r.width < 1 && r.height < 1) return; b.x0 = Math.min(b.x0, r.left - m); b.y0 = Math.min(b.y0, r.top - m); b.x1 = Math.max(b.x1, r.right + m); b.y1 = Math.max(b.y1, r.bottom + m); };
+  // SVGの図形（線の太さは含まれないので少し余白を足す）
+  v.querySelectorAll("path,circle,ellipse,rect,line,polyline,polygon,text,image").forEach(e => { if (visibleOpacity(e, v) > .05) add(e.getBoundingClientRect(), 8); });
+  // HTMLの文字（要素の箱ではなく、文字そのものの範囲）
+  const w = document.createTreeWalker(v, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode());) { if (!n.textContent.trim() || n.parentNode.closest("svg")) continue; if (visibleOpacity(n.parentNode, v) <= .05) continue; const r = document.createRange(); r.selectNodeContents(n); [...r.getClientRects()].forEach(x => add(x)); }
+  // 枠線や背景のあるHTMLの箱（カードなど）
+  v.querySelectorAll("*").forEach(e => { if (e.closest("svg")) return; const cs = getComputedStyle(e); const deco = parseFloat(cs.borderTopWidth) > 0 || (cs.backgroundColor !== "rgba(0, 0, 0, 0)" && cs.backgroundColor !== "transparent") || cs.backgroundImage !== "none"; if (deco && visibleOpacity(e, v) > .05) add(e.getBoundingClientRect(), parseFloat(cs.boxShadow.match(/(\d+)px\s+[^,]*$/)?.[1] || 0)); });
+  return b;
+}
+function fitView(w) {
+  if (w.fit !== undefined) return;
+  w.fit = null;
+  if (w.el.querySelector(".panel3d")) return;          // 3Dはパネル自体が全面なので拡大しない
+  const v = w.el, s = w.from === 0 ? 0 : L(w.from), n = w.next === null ? E(D.E.length - 1) + 1.5 : L(w.next);
+  v.style.transform = ""; v.style.display = "block";
+  const b = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  for (let k = 0; k <= 16; k++) { const t = lerp(s + .35, n - .05, k / 16); w.draw(v, t); const x = visibleBox(v); b.x0 = Math.min(b.x0, x.x0); b.y0 = Math.min(b.y0, x.y0); b.x1 = Math.max(b.x1, x.x1); b.y1 = Math.max(b.y1, x.y1); }
+  if (!isFinite(b.x0)) return;
+  const k = Math.min((FIT.x1 - FIT.x0) / (b.x1 - b.x0), (FIT.y1 - FIT.y0) / (b.y1 - b.y0), FIT.max);
+  const tx = (FIT.x0 + FIT.x1) / 2 - k * (b.x0 + b.x1) / 2, ty = (FIT.y0 + FIT.y1) / 2 - k * (b.y0 + b.y1) / 2;
+  w.fit = { k, tx, ty, box: b };
+  v.style.transformOrigin = "0 0"; v.style.transform = `translate(${tx}px, ${ty}px) scale(${k})`;
+}
+
+// 時刻 t に話している（または直前に話した）セリフの番号
+function lastLineBefore(t) { let idx = -1; D.L.forEach((s, i) => { if (s <= t + 1e-6) idx = i; }); return idx; }
+
+// ---------- 1コマ描く ----------
+function setT(t) {
+  let crumb = -1, dark = false;
+  for (const w of VIEWS) {
+    const s = w.from === 0 ? -1 : L(w.from), n = w.next === null ? Infinity : L(w.next);
+    const fadeIn = w.from === 0 ? seg(t, 0, .6) : seg(t, s - .05, s + .3);
+    const fadeOut = n === Infinity ? 0 : seg(t, n - .05, n + .3);   // 最後の画面は消さない（Infinity-Infinity=NaN になるのを避ける）
+    const op = fadeIn * (1 - fadeOut);
+    const on = op > 0.001;
+    if (on) fitView(w);
+    w.el.style.opacity = op; w.el.style.display = on ? "block" : "none";
+    if (on) w.draw(w.el, t);
+    if (t >= s && t < n) { crumb = w.crumb; dark = !!w.el.querySelector(".panel3d.dark"); }
+  }
+  document.body.classList.toggle("dark", dark);
+  const cr = document.getElementById("crumb");
+  cr.style.opacity = crumb >= 0 ? 1 : 0;
+  [...cr.children].forEach((s, i) => s.classList.toggle("on", i === crumb));
+
+  // 字幕（#sub は display:none で出していない。出したくなったら CSS の display:none を外す）
+  const i = lastLineBefore(t), sub = document.getElementById("sub");
+  if (i < 0 || t > D.E[D.E.length - 1] + .6) { sub.style.opacity = 0; return; }
+  sub.style.opacity = 1;
+  const who = D.who[i], color = SPEAKER_COLOR[who] || "var(--gray)";
+  sub.querySelector(".name").textContent = D.names[who] || who;
+  sub.querySelector(".name").style.background = color;
+  sub.style.borderColor = color;
+  sub.querySelector(".text").textContent = D.texts[i];
+}
+</script>
+</body>
+</html>
