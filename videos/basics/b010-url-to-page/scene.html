@@ -200,14 +200,14 @@ V(3, v => {
   el(v, tag("rt", 900, 460, "？往復"));
   el(v, card("kit", 360, 800, 1200, 140, `届くのは完成品ではなく、${ACCS("組み立て式")}`, "font-size:44px"));
 }, (v, t) => {
-  play(v, t, [["w", 3], ["srv", 3], ["s0", "3@.2"], ["s1", "3@.4"], ["s2", "3@.6"], ["s3", "3@.85"], ["rt", "3@.9", "pop"], ["kit", 4, "pop"]]);
+  play(v, t, [["w", 3], ["srv", 3], ["s0", "3@.2"], ["s1", "3@.4"], ["s2", "3@.6"], ["s3", "3@.85"], ["rt", "3@.9", "pop"], ["kit", 4, "pop"]], [["w", 5, 6], ["kit", 5, 6], ["s0", 6]]);
   for (let i = 0; i < 4; i++) { q(v, "go" + i).style.opacity = seg(t, P(3, .2 + i * .2), P(3, .3 + i * .2)); q(v, "bk" + i).style.opacity = seg(t, P(3, .3 + i * .2), P(3, .4 + i * .2)); }
 });
 
 // ---------- 1 電話で頼み、台所で組み立てる ----------
 const KIT = ["①電話帳で<br>番号を調べる", "②もしもし<br>・はい", "③本物の店か<br>・合言葉", "④注文する", "⑤届いた材料で<br>台所で作る"];
 V(7, v => {
-  el(v, text("h", 160, 120, 1600, "相手を探して、つないで、頼んで、組み立てる", "font-size:46px"));
+  el(v, text("h", 160, 120, 1600, ["相手を探して", "つないで", "頼んで", "組み立てる"].map((w, i) => `<span data-k="w${i}">${w}</span>`).join("、"), "font-size:46px"));
   el(v, text("t", 160, 220, 1600, `たとえるなら、${ACCS("電話でミールキットを頼む")}`, "font-size:52px"));
   el(v, stepRow("k", 120, 360, KIT, 300, 190, 40, "font-size:32px"));
   svg(v, 1920, 1080, stepArrows("ka", 120, 455, 5, 300, 40));
@@ -215,6 +215,7 @@ V(7, v => {
 }, (v, t) => {
   play(v, t, [["h", 7], ["t", 9, "pop"], ["box", 10, "pop"], ["k0", 11], ["ka0", 12], ["k1", 12], ["ka1", "12@.5"], ["k2", "12@.5"], ["ka2", 13], ["k3", 13], ["ka3", "13@.4"], ["k4", "13@.4"]],
     [["k0", 11, 12], ["k1", 12, "12@.5"], ["k2", "12@.5", 13], ["k3", 13, "13@.4"], ["k4", "13@.4"]]);
+  for (let i = 0; i < 4; i++) q(v, "w" + i).style.color = t > P(8, .05 + i * .14) && t < E(9) ? "var(--acc)" : "";
 }, 0);
 const MAP = [["電話帳で番号を調べる", "DNS"], ["もしもし・はい", "TCP"], ["本物の店か・合言葉", "TLS"], ["注文する", "HTTPのリクエスト"], ["材料とレシピ", "HTML・CSS・JavaScript"], ["台所", "ブラウザ"]];
 V(14, v => {
@@ -265,13 +266,15 @@ V(26, v => {
   el(v, text("h", 160, 110, 1600, "ルートは1台？", "font-size:48px"));
   "abcdefghijklm".split("").forEach((c, i) => el(v, card("r" + i, 160 + (i % 7) * 230, 240 + Math.floor(i / 7) * 190, 190, 150, `<span class="mono">${c}</span>`, "font-size:60px" + (c === "m" ? ";border-color:var(--acc)" : ""))));
   el(v, tag("wide", 1560, 600, "WIDE Project（日本）"));
+  el(v, PC2("dns", "one", 760, 300, { name: "ルート", w: 400, h: 330 }));
   el(v, card("sum", 160, 680, 1300, 130, "13の名前 ・ 12の組織 ・ 世界中に数百台", "font-size:44px;border-color:var(--blue)"));
   el(v, src("s", 160, 860, 1600, "出典: IANA「Root Servers」"));
 }, (v, t) => {
   const it = [["h", 26]];
   for (let i = 0; i < 13; i++) it.push(["r" + i, `27@${(.05 + i * .05).toFixed(2)}`, "pop"]);
   it.push(["sum", "27@.75"], ["wide", "28@.6", "pop"], ["s", "28@.2"]);
-  play(v, t, it, [["r12", "28@.55"]]);
+  play(v, t, it, [["r12", "28@.55"], ["one", "26@.5"]]);
+  q(v, "one").style.opacity = Math.min(seg(t, L(26) + .3, L(26) + .8), 1 - seg(t, L(27), L(27) + .4));
 }, 1);
 
 V(29, v => {
@@ -299,6 +302,8 @@ V(34, v => {
   el(p, `<div class="p3cap" data-k="hs" style="left:72px;bottom:60px;font-size:40px;background:#fff;padding:12px 28px;border-radius:14px;border:3px solid var(--line)">TCP: 3回の合図（3-way handshake）</div>`);
   el(p, `<div class="p3cap" data-k="tls" style="left:72px;bottom:60px;font-size:40px;background:#fff;padding:12px 28px;border-radius:14px;border:3px solid var(--green)">TLS 1.3: 証明書を見せて、暗号の鍵を決める</div>`);
   el(p, `<div class="p3cap" data-k="cert" style="font-size:36px;background:#E6F4EC;padding:8px 22px;border-radius:12px;border:3px solid var(--green);color:var(--green)">証明書</div>`);
+  el(p, `<div class="p3cap" data-k="why0" style="right:72px;bottom:60px;font-size:36px;background:#fff;padding:12px 28px;border-radius:14px;border:3px solid var(--blue)">お互いに「送れた」「聞こえた」を確かめる</div>`);
+  el(p, `<div class="p3cap" data-k="key" style="right:72px;bottom:60px;font-size:36px;background:#fff;padding:12px 28px;border-radius:14px;border:3px solid var(--green)">合言葉＝暗号の鍵 → 途中で読めない・書き換えに気づける</div>`);
   el(p, `<div class="p3cap" data-k="why" style="right:72px;bottom:60px;font-size:36px;background:#fff;padding:12px 28px;border-radius:14px;border:3px solid var(--blue)">3回目で、サーバーも「自分の返事が届いた」と分かる</div>`);
 }, (v, t) => {
   use3d(v);
@@ -310,7 +315,9 @@ V(34, v => {
   r.msgs.forEach((m, i) => { const e = q(v, "m" + i); e.style.opacity = m.op; if (m.op > 0) tagAt(e, m.pos, -60, -70); });
   q(v, "hs").style.opacity = seg(t, P(38, .6), E(38)) * (1 - seg(t, L(43), L(43) + .3));
   q(v, "why").style.opacity = seg(t, L(41), L(41) + .4) * (1 - seg(t, L(42), L(42) + .3));
-  q(v, "tls").style.opacity = seg(t, L(43) + .2, L(43) + .6);
+  q(v, "tls").style.opacity = seg(t, L(43) + .2, L(43) + .6) * (1 - seg(t, L(46), L(46) + .3));
+  q(v, "why0").style.opacity = seg(t, L(39) + .3, L(39) + .7) * (1 - seg(t, L(41), L(41) + .3));
+  q(v, "key").style.opacity = seg(t, L(46) + .1, L(46) + .5);
   const ce = q(v, "cert"); ce.style.opacity = r.cert.op; if (r.cert.op > 0) tagAt(ce, r.cert.pos, -70, -60);
 }, 2);
 
@@ -324,9 +331,11 @@ V(47, v => {
   el(v, card("c3", 160, 580, 780, 150, `TCP ＋ TLS 1.3<br>＝ <span style="color:var(--green)">2往復</span>`, "font-size:40px"));
   el(v, card("c2", 980, 580, 780, 150, `TCP ＋ TLS 1.2<br>＝ 3往復`, "font-size:40px"));
   el(v, text("nt", 160, 760, 1600, "ここまでで、まだ何も頼んでいない", "font-size:40px;color:var(--acc)"));
+  el(v, tag("qq", 820, 880, "1往復 ＝ 何ミリ秒？"));
   el(v, card("f", 360, 860, 1200, 130, `仮に1往復50ミリ秒 × 2往復 ＝ ${ACCS("100ミリ秒")}`, "font-size:44px"));
 }, (v, t) => {
-  play(v, t, [["h", 47], ["n0", 48], ["b0", 48], ["v0", "48@.3"], ["n1", "48@.55"], ["b1", "48@.55"], ["v1", "48@.8"], ["c3", 49], ["c2", "49@.3"], ["nt", "49@.65"], ["f", "51@.4", "pop"]]);
+  play(v, t, [["h", 47], ["n0", 48], ["b0", 48], ["v0", "48@.3"], ["n1", "48@.55"], ["b1", "48@.55"], ["v1", "48@.8"], ["c3", 49], ["c2", "49@.3"], ["nt", "49@.65"], ["qq", 50, "pop"], ["f", "51@.4", "pop"]], [["c3", 50]]);
+  q(v, "qq").style.opacity = Math.min(+q(v, "qq").style.opacity, 1 - seg(t, P(51, .3), P(51, .4)));
   ["b0", "b1"].forEach((k, i) => { const e = q(v, k); e.style.transformOrigin = "left"; e.style.transform = `scaleX(${seg(t, i ? P(48, .55) : L(48), (i ? P(48, .55) : L(48)) + .6)})`; });
 }, 2);
 
@@ -340,7 +349,7 @@ V(52, v => {
   ["www.example.com", "shop.example.com", "blog.example.com"].forEach((s, i) => el(v, card("s" + i, 620, 580 + i * 95, 620, 80, `<span class="mono">${s}</span>`, "font-size:32px")));
   el(v, text("nt", 1280, 650, 500, "どのサイトあてかは、Hostの行で分かる", "font-size:36px;color:var(--blue)"));
 }, (v, t) => {
-  play(v, t, [["h", 52], ["req", 53], ["memo", "53@.3"], ["ap", "53@.5"], ["srv", 56], ["s0", "56@.15"], ["s1", "56@.25"], ["s2", "56@.35"], ["nt", "56@.6"]], [["s0", "56@.6"]]);
+  play(v, t, [["h", 52], ["req", 53], ["memo", "53@.3"], ["ap", "53@.5"], ["srv", 55], ["s0", "56@.15"], ["s1", "56@.25"], ["s2", "56@.35"], ["nt", "56@.6"]], [["memo", 55, 56], ["s0", "56@.6"]]);
   mark(v, "l1", t > L(54) && t < P(54, .4)); mark(v, "l2", t > P(54, .4) && t < E(56));
 }, 3);
 
@@ -393,7 +402,7 @@ V(66, v => {
   el(v, card("kit", 980, 760, 800, 140, `ミールキットなら1箱で届く<br>→ ${ACCS("ここがたとえと違う")}`, "font-size:36px;border-color:var(--acc)"));
   el(v, card("pre", 120, 800, 800, 150, `先を走って要る物を探す係<br>＝ プリロードスキャナ`, "font-size:36px;border-color:var(--blue)"));
 }, (v, t) => {
-  play(v, t, [["code", 66], ["srv", 66], ["o0", "66@.3"], ["a0", "66@.3"], ["o1", "66@.55"], ["a1", "66@.55"], ["o2", "66@.8"], ["a2", "66@.8"], ["kit", 68, "pop"], ["pre", "69@.4", "pop"]]);
+  play(v, t, [["code", 66], ["srv", 66], ["o0", "66@.3"], ["a0", "66@.3"], ["o1", "66@.55"], ["a1", "66@.55"], ["o2", "66@.8"], ["a2", "66@.8"], ["kit", 68, "pop"], ["pre", 69, "pop"]], [["o0", "68@.3", "68@.55"], ["o1", "68@.55", "68@.8"], ["o2", "68@.8", 69], ["pre", "69@.5"]]);
   mark(v, "c2", t > P(66, .25) && t < P(66, .5)); mark(v, "c6", t > P(66, .5) && t < P(66, .75)); mark(v, "c7", t > P(66, .75) && t < E(66));
 }, 4);
 
@@ -477,8 +486,8 @@ V(89, v => {
   el(v, card("cause", 160, 560, 1600, 120, `原因: TTLが切れるまで、古い答えを返す`, "font-size:40px;border-color:var(--acc)"));
   el(v, card("fix", 160, 720, 1600, 140, `引っ越しの前に、${ACCS("TTLを短く")}しておく`, "font-size:44px;border-color:var(--green)"));
 }, (v, t) => {
-  play(v, t, [["h", 89], ["res", 90], ["old", 90], ["new", 90], ["memo", "90@.4"], ["ao", "90@.6"], ["cause", 91, "pop"], ["fix", 93, "pop"]], [["old", "90@.6", 93]]);
-  q(v, "ttl").textContent = `あと${t > L(93) ? 60 : 3600}秒`;
+  play(v, t, [["h", 89], ["res", 90], ["old", 90], ["new", 90], ["memo", "90@.4"], ["ao", "90@.6"], ["cause", 91, "pop"], ["fix", 93, "pop"]], [["old", "90@.6", 93], ["memo", 92, 93]]);
+  q(v, "ttl").textContent = `あと${t > L(93) ? 60 : Math.round(3600 - 3400 * seg(t, L(91), E(92)))}秒`;
 }, 6);
 
 V(94, v => {
@@ -487,8 +496,9 @@ V(94, v => {
   el(v, `<div class="abs" data-k="stamp" style="left:330px;top:490px;transform:rotate(-12deg);border:6px solid #DC2626;color:#DC2626;font-size:52px;font-weight:700;padding:6px 26px;border-radius:12px;background:rgba(255,255,255,.8)">期限切れ</div>`);
   el(v, card("len", 900, 240, 860, 200, `<div>最長の有効期間<br><span class="mono">398日</span> → <span style="color:var(--acc)" class="mono">47日</span>（2029年3月）</div>`, "font-size:40px"));
   el(v, src("s", 900, 460, 860, "出典: CA/Browser Forum「Ballot SC081v3」（2025年4月）"));
+  el(v, tag("hand", 900, 740, "手での更新は、回数が増える"));
   el(v, card("fix", 900, 560, 860, 140, `${ACCS("自動で更新")}する仕組みが前提に`, "font-size:42px;border-color:var(--green)"));
-}, (v, t) => play(v, t, [["h", 94], ["cert", 96], ["stamp", "96@.6", "pop"], ["len", 97, "pop"], ["s", "97@.4"], ["fix", 99, "pop"]]), 6);
+}, (v, t) => play(v, t, [["h", 94], ["cert", 95], ["stamp", "96@.6", "pop"], ["len", 97, "pop"], ["s", "97@.4"], ["hand", 98, "pop"], ["fix", 99, "pop"]], [["len", 98, 99]]), 6);
 
 V(100, v => {
   el(v, text("h", 160, 110, 1600, "つまずき③: 開くと、しばらく真っ白", "font-size:44px"));

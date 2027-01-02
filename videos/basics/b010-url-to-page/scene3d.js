@@ -22,11 +22,13 @@ const shake = (() => {
   const cli = part('device'); cli.g.position.copy(CL); S.scene.add(cli.g);
   const srv = part('server'); srv.g.position.copy(SV); S.scene.add(srv.g);
   const w = wire(S.scene, CL, SV, { gap: 1.3, arrow: false });
-  const pk = [packet(S.scene, ACC, .34), packet(S.scene, BLUE, .34), packet(S.scene, ACC, .34), packet(S.scene, ACC, .34), packet(S.scene, GREEN, .38)];
+  const pk = [packet(S.scene, ACC, .45), packet(S.scene, BLUE, .45), packet(S.scene, ACC, .45), packet(S.scene, ACC, .45), packet(S.scene, GREEN, .5)];
   // [出発, 到着, 向き(1 = ブラウザ→サーバー)]
   const plan = P => [[P(36, .3), P(36, .8), 1], [P(38, .05), P(38, .35), -1], [P(38, .55), P(38, .85), 1], [P(43, .5), P(43, .9), 1], [P(44, .1), P(44, .5), -1]];
   function draw(t, { L, E, P }) {
     const pl = plan(P), msgs = [];
+    const flying = pl.findIndex(([a, b]) => t > a && t < b);
+    w.set(flying < 0 ? null : [ACC, BLUE, ACC, ACC, GREEN][flying]);   // 粒が通っている間、線をその色にする
     pl.forEach(([a, b, dir], i) => {
       const k = lin(t, a, b), on = t > a && t < b + .35;
       const pos = j => { const kk = clamp(lin(t - j * .05, a, b)); const p = w.at(dir > 0 ? kk : 1 - kk); return V3(p.x, p.y + .45, p.z); };
