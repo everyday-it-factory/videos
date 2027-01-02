@@ -510,7 +510,7 @@ V(100, v => {
 }, 6);
 
 // ---------- 8 引いて、つないで、組み立てる ----------
-const FLOW = ["DNS<br><span style='font-size:26px'>住所を引く</span>", "TCP<br><span style='font-size:26px'>つなぐ</span>", "TLS<br><span style='font-size:26px'>確かめる</span>", "HTTP<br><span style='font-size:26px'>頼む</span>", "DOM・CSSOM<br><span style='font-size:26px'>木を作る</span>", "レイアウト<br><span style='font-size:26px'>置き場所</span>", "ペイント<br><span style='font-size:26px'>描く</span>"];
+const FLOW = ["DNS<br><span style='font-size:26px'>住所を引く</span>", "TCP<br><span style='font-size:26px'>つなぐ</span>", "TLS<br><span style='font-size:26px'>確かめる</span>", "HTTP<br><span style='font-size:26px'>頼む</span>", "<span style='font-size:28px'>DOM・CSSOM</span><br><span style='font-size:26px'>木を作る</span>", "レイアウト<br><span style='font-size:26px'>置き場所</span>", "ペイント<br><span style='font-size:26px'>描く</span>"];
 V(105, v => {
   el(v, stepRow("f", 60, 180, FLOW, 230, 150, 30, "font-size:32px"));
   svg(v, 1920, 1080, stepArrows("fa", 60, 255, 7, 230, 30));
