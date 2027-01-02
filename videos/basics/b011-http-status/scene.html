@@ -194,14 +194,18 @@ const FIVE = [["200", "？"], ["301", "？"], ["404", "？"], ["500", "？"], ["
 V(2, v => {
   el(v, text("h", 160, 130, 1600, "番号は、ほかにもたくさん", "font-size:48px"));
   el(v, WRAP(FIVE.map(([c, s], i) => SLIP("s" + i, 130 + i * 340, 260, 300, 260, `<span data-k="d${i}">${c[0]}</span>${c.slice(1)}`, s, 40))));
+  svg(v, 1920, 1080, A("M 1060 530 L 700 720", "am", true) + A("M 1480 530 L 1300 720", "ay", false));
   el(v, text("one", 160, 580, 1600, `先頭の${ACCS("1桁")}で、だいたい分かる`, "font-size:50px"));
   el(v, card("me", 360, 720, 560, 150, "直すのは、自分？", "font-size:44px;border-color:var(--acc)"));
   el(v, card("you", 1000, 720, 560, 150, "それとも、相手？", "font-size:44px;border-color:#DC2626"));
 }, (v, t) => {
   const it = [["h", 2]]; FIVE.forEach((_, i) => it.push(["s" + i, `2@${(.2 + i * .12).toFixed(2)}`, "pop"]));
-  it.push(["one", 3, "pop"], ["me", 4, "pop"], ["you", "4@.3", "pop"]);
+  it.push(["one", 3, "pop"], ["me", 4, "pop"], ["you", "4@.3", "pop"], ["am", 5], ["ay", "5@.3"]);
   play(v, t, it, [["me", 5], ["you", 5]]);
-  for (let i = 0; i < 5; i++) { const e = q(v, "d" + i); const on = t > P(3, .3 + i * .1); e.style.background = on ? "#FDE68A" : "transparent"; e.style.borderRadius = "10px"; }
+  for (let i = 0; i < 5; i++) { const e = q(v, "d" + i); const on = t > P(3, .3 + i * .1) && t < L(4); e.style.background = on ? "#FDE68A" : "transparent"; e.style.borderRadius = "10px"; }
+  // セリフ4から、札を組の色に塗る（4の組はオレンジ＝自分、5の組は赤＝相手）
+  FIVE.forEach(([c], i) => { const sl = q(v, "s" + i), [col, bg] = CLS[c[0]], k = t > P(4, .1 + i * .08); sl.style.borderColor = k ? col : "var(--gray)"; sl.style.background = k ? bg : "#F3F4F6"; });
+  q(v, "s2").style.transform = t > L(5) ? "scale(1.08)" : ""; q(v, "s3").style.transform = t > P(5, .3) ? "scale(1.08)" : ""; q(v, "s4").style.transform = t > P(5, .3) ? "scale(1.08)" : "";
 });
 
 // ---------- 1 荷物の配達票にたとえると ----------
@@ -225,7 +229,9 @@ V(10, v => {
   el(v, WRAP(GROUPS.map(([d, a, b], i) => SLIP("g" + i, 100 + i * 350, 250, 320, 420, d + "xx", `<b>${a}</b><br><span style="font-size:28px;color:var(--gray)">${b}</span>`, 40))));
 }, (v, t) => {
   const it = [["h", 10]]; GROUPS.forEach((_, i) => it.push(["g" + i, `10@${(.1 + i * .15).toFixed(2)}`, "pop"]));
-  play(v, t, it, [["g1", 11, "11@.3"], ["g2", "11@.3", "11@.5"], ["g3", "11@.5", "11@.75"], ["g4", "11@.75", 12], ["g0", 12, 13]]);
+  const win = [[1, L(11), P(11, .3)], [2, P(11, .3), P(11, .5)], [3, P(11, .5), P(11, .75)], [4, P(11, .75), L(12)], [0, L(12), L(13)]];
+  const cur = win.find(([, a, b]) => t >= a && t < b);
+  GROUPS.forEach((_, i) => { const e = q(v, "g" + i); if (t < L(11)) return; e.style.opacity = cur ? (cur[0] === i ? 1 : .35) : 1; e.style.transform = cur && cur[0] === i ? "scale(1.1)" : ""; });
 }, 0);
 
 V(13, v => {
@@ -246,10 +252,11 @@ V(16, v => {
   el(v, SLIP("b", 700, 250, 520, 300, "201", "新しく作りました", 36));
   el(v, SLIP("c", 1280, 250, 520, 300, "204", "できました。<br>返す中身はありません", 34));
   el(v, CODE("loc", 700, 600, "Location: /users/123", "font-size:34px"));
+  el(v, CODE("j", 120, 600, `{"id": 123,\n "name": "山田"}`, "font-size:32px"));
   el(v, text("u", 700, 720, 520, "会員登録など", "font-size:34px;color:var(--gray)"));
   el(v, text("d", 1280, 640, 520, "消す・上書きの保存", "font-size:34px;color:var(--gray)"));
   el(v, note("ex", 700, 800, 520, "例として作った場所", "font-size:26px"));
-}, (v, t) => play(v, t, [["h", 16], ["a", 17, "pop"], ["b", 18, "pop"], ["u", "18@.3"], ["loc", "18@.6"], ["ex", "18@.7"], ["c", 19, "pop"], ["d", "19@.5"]], [["a", 17, 18], ["b", 18, 19], ["c", 19]]), 1);
+}, (v, t) => play(v, t, [["h", 16], ["a", 17, "pop"], ["j", "17@.5"], ["b", 18, "pop"], ["u", "18@.3"], ["loc", "18@.6"], ["ex", "18@.7"], ["c", 19, "pop"], ["d", "19@.5"]], [["a", 17, 18], ["b", 18, 19], ["c", 19]]), 1);
 
 V(20, v => {
   el(v, text("h", 160, 110, 1600, "3の組: 転居のお知らせ", "font-size:48px"));
@@ -286,6 +293,7 @@ const FOUR = ["400", "401", "403", "404", "405", "422", "429"];
 V(31, v => {
   el(v, text("h", 160, 100, 1600, "4の組: 直すのは頼む側", "font-size:48px"));
   el(v, WRAP(FOUR.map((c, i) => SLIP("f" + i, 80 + i * 252, 200, 228, 130, c, "", 30))));
+  el(v, card("fixme", 360, 420, 1200, 170, `頼み方を直さないと、何度送っても${ACCS("同じ札")}`, "font-size:42px;border-color:var(--acc)"));
   el(v, SLIP("s400", 160, 400, 760, 190, "400", "伝票が、そもそも読めません", 32));
   el(v, CODE("j1", 160, 620, `{"name": "山田", "age": 20<span style="color:#FCA5A5"> ← 閉じていない</span>`, "font-size:30px"));
   el(v, SLIP("s422", 1000, 400, 760, 190, "422", "読めるが、この中身では受けられない", 30));
@@ -295,12 +303,18 @@ V(31, v => {
 }, (v, t) => {
   const it = [["h", 31]]; FOUR.forEach((_, i) => it.push(["f" + i, `31@${(.1 + i * .1).toFixed(2)}`, "pop"]));
   it.push(["s400", 33, "pop"], ["j1", "33@.4"], ["ex", "33@.5"], ["s422", 34, "pop"], ["j2", "34@.4"], ["fut", "34@.7"]);
-  play(v, t, it, [["f0", 33, 34], ["f5", 34], ["f0", 32, "32@.5"], ["f3", "32@.5", 33]]);
+  it.push(["fixme", "32@.2", "pop"]);
+  play(v, t, it, [["f0", 33, 34], ["f5", 34]]);
+  q(v, "fixme").style.opacity = Math.min(+q(v, "fixme").style.opacity, 1 - seg(t, L(33) - .2, L(33) + .2));
+  FOUR.forEach((_, i) => { const e = q(v, "f" + i); if (t > P(32, .5) && t < L(33)) e.style.transform = `translateY(${-14 * Math.abs(Math.sin((t - P(32, .5)) * 3 + i))}px)`; });
 }, 2);
 
 V(35, v => {
   el(v, SLIP("a", 160, 150, 760, 220, "401", "誰なのか、確かめられない", 34));
   el(v, SLIP("b", 1000, 150, 760, 220, "403", "分かったけれど、通さない", 34));
+  el(v, tag("ra", 180, 390, "会員証がない・期限切れ", "var(--gray)"));
+  el(v, tag("rb", 1020, 390, "会員証はあるが、入れない部屋", "var(--gray)"));
+  el(v, text("how", 160, 660, 760, "ブラウザやプログラムは、この行で確かめ方を知る", "font-size:32px;color:var(--blue)"));
   el(v, CODE("r", 160, 420, `HTTP/1.1 401 Unauthorized\n<span data-k="wa">WWW-Authenticate: Bearer</span>`, "font-size:36px"));
   el(v, tag("wt", 160, 600, "「この方法で本人確認を」の行", "var(--acc)"));
   el(v, text("re", 1000, 430, 760, "確かめ直しても、結果は変わらない", "font-size:34px;color:#DC2626"));
@@ -308,9 +322,11 @@ V(35, v => {
   el(v, `<div class="abs" data-k="fog" style="left:1000px;top:620px;width:760px;height:280px;border-radius:24px;background:rgba(203,213,225,.75)"></div>`);
   el(v, text("hide", 160, 740, 760, `403だと「何かある」ことは伝わる<br>→ 404で、${ACCS("あること自体を隠す")}`, "font-size:36px"));
 }, (v, t) => {
-  play(v, t, [["a", 35, "pop"], ["b", "35@.4", "pop"], ["r", 37], ["wt", "37@.6"], ["re", "39@.5"], ["hide", 40], ["house", 41, "pop"]], [["a", 36, "36@.5"], ["b", "36@.5", 37], ["b", 40, 41]]);
+  play(v, t, [["a", 35, "pop"], ["b", "35@.4", "pop"], ["ra", "36@.2"], ["rb", "36@.6"], ["r", 37], ["wt", "37@.6"], ["how", 38], ["re", "39@.5"], ["hide", 40], ["house", 41, "pop"]], [["a", 36, "36@.5"], ["b", "36@.5", 37], ["b", 40, 41]]);
   mark(v, "wa", t > P(37, .5) && t < E(39));
   q(v, "fog").style.opacity = seg(t, P(41, .3), P(41, .8)) * .9;
+  ["ra", "rb"].forEach(k => q(v, k).style.opacity = Math.min(+q(v, k).style.opacity, 1 - seg(t, L(37) - .2, L(37) + .2)));
+  q(v, "how").style.opacity = Math.min(+q(v, "how").style.opacity, 1 - seg(t, L(40) - .2, L(40) + .2));
 }, 2);
 
 V(42, v => {
@@ -355,6 +371,9 @@ V(51, v => {
   el(p, `<div class="p3cap" data-k="wr" style="left:72px;bottom:60px;font-size:40px;background:#fff;padding:12px 28px;border-radius:14px;border:4px solid #DC2626"></div>`);
   el(p, `<div class="p3cap" data-k="hg" style="font-size:90px">⌛</div>`);
   el(p, `<div class="p3cap" data-k="closed" style="font-size:38px;background:#FEF3C7;padding:8px 22px;border-radius:12px;border:4px solid #D99A1E">本日は受け付けられません</div>`);
+  ["遅い", "止まっている", "つながっていない"].forEach((s, i) => el(p, `<div class="p3cap" data-k="why${i}" style="font-size:34px;background:#fff;padding:6px 20px;border-radius:12px;border:3px solid #DC2626;color:#DC2626">${s}？</div>`));
+  el(p, `<div class="p3cap" data-k="tmp" style="font-size:34px;background:#E6F4EC;padding:6px 20px;border-radius:12px;border:3px solid var(--green);color:var(--green)">一時的 → 待てば直る見込み</div>`);
+  el(p, `<div class="p3cap" data-k="nc" style="font-size:34px;background:#fff;padding:6px 20px;border-radius:12px;border:3px solid var(--blue);color:var(--blue)">古いエラーの返事を、手元に残さない</div>`);
   el(p, `<div class="p3cap" data-k="note" style="right:72px;bottom:60px;font-size:36px;background:#fff;padding:12px 28px;border-radius:14px;border:3px solid var(--blue)"></div>`);
 }, (v, t) => {
   use3d(v);
@@ -369,9 +388,12 @@ V(51, v => {
   const hg = q(v, "hg"); hg.style.opacity = seg(t, P(56, .25), P(56, .35)) * (1 - seg(t, L(59), L(59) + .3)); tagAt(hg, r.nodes[2], -40, -200);
   hg.style.transform = `rotate(${Math.floor(Math.max(0, t - P(56, .25)) / 1.2) * 180}deg)`;
   const cl = q(v, "closed"); cl.style.opacity = seg(t, P(59, .2), P(59, .35)); tagAt(cl, r.nodes[2], -200, -240);
+  for (let i = 0; i < 3; i++) { const e = q(v, "why" + i); e.style.opacity = seg(t, P(58, .15 + i * .22), P(58, .25 + i * .22)) * (1 - seg(t, L(59), L(59) + .3)); tagAt(e, r.nodes[2], 80, -40 + i * 60); }
+  const tm = q(v, "tmp"); tm.style.opacity = seg(t, P(60, .3), P(60, .5)); tagAt(tm, r.nodes[2], -180, -300);
+  const nc = q(v, "nc"); nc.style.opacity = seg(t, P(61, .4), P(61, .6)); tagAt(nc, r.nodes[0], -60, -120);
   const N = [[L(52), L(53), "配達で言えば、中継所と奥の倉庫"], [L(57), L(59), "504なら、奥の処理が遅い・止まっている・つながっていない を疑う"], [L(60), E(61) + 5, "503の返事は、キャッシュに長く残さない"]];
-  const nc = N.find(([a, b]) => t >= a && t < b); const no = q(v, "note");
-  no.textContent = nc ? nc[2] : ""; no.style.opacity = nc ? seg(t, nc[0] + .1, nc[0] + .4) : 0;
+  const nn = N.find(([a, b]) => t >= a && t < b); const no = q(v, "note");
+  no.textContent = nn ? nn[2] : ""; no.style.opacity = nn ? seg(t, nn[0] + .1, nn[0] + .4) : 0;
 }, 3);
 
 // ---------- 5 画面とログで番号を読む ----------
@@ -385,7 +407,10 @@ V(62, v => {
   el(v, text("g2", 980, 780, 680, "APIが500 → サーバーを疑う", "font-size:36px;color:#DC2626"));
   el(v, note("ex", 260, 880, 1400, "例として作った行", "font-size:26px"));
 }, (v, t) => {
-  play(v, t, [["h", 62], ["tbl", 63, "pop"], ["ex", "63@.3"], ["g1", "64@.4"], ["g2", "64@.7"]], [["row2", "64@.3", "64@.7"], ["row3", "64@.7"]]);
+  const it = [["h", 62], ["tbl", 63, "pop"], ["ex", "63@.3"], ["g1", "64@.4"], ["g2", "64@.7"]];
+  ROWS.forEach((_, i) => it.push(["row" + i, `63@${(.15 + i * .12).toFixed(2)}`]));
+  play(v, t, it, [["row2", "64@.3", "64@.7"], ["row3", "64@.7"]]);
+  [0, 1, 4].forEach(i => { const e = q(v, "row" + i); if (t > L(64)) e.style.opacity = .3; });
   q(v, "col").style.background = t > P(63, .5) && t < L(64) ? "#FDE68A" : "transparent";
 }, 4);
 
@@ -426,14 +451,17 @@ V(70, v => {
 V(72, v => {
   el(v, text("h", 160, 100, 1600, "つまずき①: 失敗なのに 200", "font-size:46px"));
   el(v, CODE("r", 160, 220, `HTTP/1.1 <span data-k="n">200 OK</span>\n\n{"error": "見つかりません"}`, "font-size:38px"));
+  el(v, tag("ok", 560, 240, "番号は「成功」", "var(--green)"));
+  el(v, card("eye", 1040, 220, 720, 260, "人が読めば、エラーだと分かる……？", "font-size:38px;border-color:var(--gray)"));
   el(v, note("ex", 160, 470, 800, "例として作った返事", "font-size:26px;justify-content:flex-start"));
   svg(v, 1920, 1080, `<g data-k="mon"><rect x="1040" y="220" width="720" height="260" rx="20" fill="#fff" stroke="var(--line)" stroke-width="4"/><polyline points="1080,420 1200,418 1320,421 1440,419 1560,420 1720,418" fill="none" stroke="var(--green)" stroke-width="7"/><text x="1080" y="270" font-size="30" font-weight="700" fill="#6B7280">見張りのグラフ: 全部成功</text></g>`);
   el(v, card("miss", 1040, 520, 720, 120, "障害に気づけない", "font-size:38px;border-color:#DC2626"));
   el(v, card("soft", 160, 700, 1600, 130, `検索エンジン: 中身がエラーで番号が200 → ${ACCS("ソフト404")}`, "font-size:40px"));
   el(v, card("fix", 160, 860, 1600, 120, "見つからないなら、404を返す", "font-size:40px;border-color:var(--green)"));
 }, (v, t) => {
-  play(v, t, [["h", 72], ["r", 73], ["ex", "73@.4"], ["mon", 75], ["miss", "75@.4", "pop"], ["soft", 76, "pop"], ["fix", "76@.6", "pop"]], [["miss", 75]]);
+  play(v, t, [["h", 72], ["r", 73], ["ex", "73@.4"], ["ok", "73@.5", "pop"], ["eye", 74, "pop"], ["mon", 75], ["miss", "75@.4", "pop"], ["soft", 76, "pop"], ["fix", "76@.6", "pop"]], [["miss", 75]]);
   mark(v, "n", t > P(73, .3) && t < E(74));
+  q(v, "eye").style.opacity = Math.min(+q(v, "eye").style.opacity, 1 - seg(t, L(75) - .2, L(75) + .2));
 }, 5);
 
 V(77, v => {
@@ -467,9 +495,10 @@ V(83, v => {
   SUM.forEach(([c, s], i) => { el(v, SLIP("c" + i, 120, 110 + i * 150, 220, 130, c, "", 28)); el(v, card("s" + i, 370, 110 + i * 150, 1430, 130, s, "font-size:34px;justify-content:flex-start;padding-left:36px")); });
   ["先頭の1桁で、直す側の見当が付く", "401は本人確認、403は許可なし", "失敗なのに200を返さない"].forEach((s, i) => el(v, card("p" + i, 120, 740 + i * 105, 1680, 90, s, "font-size:36px;justify-content:flex-start;padding-left:40px;border-color:var(--green)")));
 }, (v, t) => {
-  const it = []; SUM.forEach((_, i) => { const s = `83@${(.1 + i * .2).toFixed(2)}`; it.push(["c" + i, s, "pop"], ["s" + i, s]); });
-  it.push(["p0", "84@.6"], ["p1", 85], ["p2", "85@.5"]);
+  const it = []; SUM.forEach((_, i) => { const s = i ? `83@${(i * .2).toFixed(2)}` : 83; it.push(["c" + i, s, "pop"], ["s" + i, s]); });
+  it.push(["p0", 84], ["p1", 85], ["p2", "85@.5"]);
   play(v, t, it, [["c3", 84, "84@.9"], ["s3", 84, "84@.9"]]);
+  [0, 1, 2].forEach(i => { if (t > P(84, .1) && t < E(84)) { q(v, "c" + i).style.opacity = .35; q(v, "s" + i).style.opacity = .35; } });
 });
 
 
